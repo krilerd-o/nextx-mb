@@ -4664,6 +4664,24 @@ const Map<String, String> enStrings = {
   'ไม่เท่ากับ': 'is not',
   'ไม่ใช่': 'No',
   'ไอแซคเติมจากนามบัตร — ตรวจสอบก่อนส่ง': 'Filled by Isaac from the card — check before submitting',
+  // คะแนนลงเวลา
+  'คะแนนลงเวลา': 'Attendance points',
+  'คะแนนสะสมและประวัติ': 'Points balance and history',
+  'คะแนนสะสมและโบนัส': 'Points and bonuses',
+  'บริษัทยังไม่เปิดใช้คะแนนลงเวลา': 'Attendance points are not enabled for this company yet',
+  'วิธีได้คะแนน': 'How to earn points',
+  'ประวัติการได้รับคะแนน': 'Points history',
+  'ยังไม่มีคะแนน — เช็คอินตรงเวลาเพื่อรับคะแนนแรก!': 'No points yet — check in on time to earn your first points!',
+  'คะแนนสะสม': 'Points balance',
+  'คะแนน': 'Points',
+  'สัปดาห์นี้พลาดโบนัสแล้ว — สัปดาห์หน้าสู้ใหม่': 'Bonus missed this week — try again next week',
+  'เช็คอินตรงเวลา': 'On-time check-in',
+  'เข้า-ออกตรงเวลา': 'On time in & out',
+  'ไม่นับวันหยุดที่บริษัทกำหนด': 'Company holidays are not counted',
+  '🎉 ได้โบนัสตรงเวลาครบสัปดาห์!': '🎉 Perfect week bonus!',
+  'คะแนนจะคำนวณเมื่อซิงค์': 'Points are calculated once it syncs',
+  'ลงเวลาครบทั้งวัน': 'Full day attendance',
+  'ปรับคะแนนโดยผู้ดูแล': 'Adjusted by admin',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -5031,6 +5049,23 @@ const Map<String, String> enPatterns = {
   'ค้าง {} รายการ · แตะเพื่อส่งตอนนี้': '{} waiting · tap to send now',
   'โปรไฟล์ → {}': 'Profile → {}',
   'เหลือ {} ครั้ง': '{} tries left',
+  // คะแนนลงเวลา
+  'วันทำงาน {} เวลา {}–{} น.': 'Work days {}, {}–{}',
+  'เช็คอินไม่เกิน {} น. รับ +{}': 'Check in by {}: +{}',
+  'เช็คอิน รับ +{}': 'Check in: +{}',
+  'เช็คเอาท์ตั้งแต่ {} น. รับ +{}': 'Check out from {}: +{}',
+  'เช็คเอาท์ รับ +{}': 'Check out: +{}',
+  'เข้า-ออกตรงเวลาในวันเดียวกัน รับเพิ่ม +{}': 'On time in & out the same day: +{} more',
+  '{} ครบทุกวันทำงานในสัปดาห์ รับโบนัส +{}': '{} every work day of the week: +{} bonus',
+  'ครบสัปดาห์! ได้โบนัส +{} แล้ว': 'Perfect week! +{} bonus earned',
+  'ตรงเวลาอีก {} วัน รับโบนัส +{}': '{} more on-time day(s) for a +{} bonus',
+  '+{} คะแนน': '+{} points',
+  'คะแนนสะสม {}': 'Balance {} points',
+  'ของวันที่ {}': 'for {}',
+  '{} คะแนน': '{} points',
+  'เข้างานไม่เกิน {}': 'Check in by {}',
+  'โบนัสตรงเวลาครบสัปดาห์ ({} – {})': 'Perfect week bonus ({} – {})',
+  'ปรับคะแนนโดยผู้ดูแล: {}': 'Adjusted by admin: {}',
 };
 
 /// Record history lines (`lib/core/history_events.dart`): past-tense English

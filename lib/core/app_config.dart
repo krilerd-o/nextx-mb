@@ -1541,15 +1541,19 @@ class AppConfig extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> pendingPunches() async =>
       (await _offlineQueue.load()).where((e) => e['type'] == 'punch').toList();
 
+  /// Attendance points the last online [punch] earned (`{total, balance, awarded:[…]}`), or null.
+  Map<String, dynamic>? _lastPunchPoints;
+  Map<String, dynamic>? get lastPunchPoints => _lastPunchPoints;
+
   /// Clock in/out. Without network, on a server with feature `offline_attendance`,
   /// the device time is saved and sent later — returns `true` when queued.
   Future<bool> punch({required bool clockIn, required double lat, required double lng, String? address}) async {
+    _lastPunchPoints = null;
     try {
-      if (clockIn) {
-        await apiClient.clockIn(latitude: lat, longitude: lng, address: address);
-      } else {
-        await apiClient.clockOut(latitude: lat, longitude: lng, address: address);
-      }
+      final res = clockIn
+          ? await apiClient.clockIn(latitude: lat, longitude: lng, address: address)
+          : await apiClient.clockOut(latitude: lat, longitude: lng, address: address);
+      _lastPunchPoints = asStringKeyedMap(res['points']);
       return false;
     } on ApiException catch (e) {
       if (e.statusCode != 0 || !(_serverInfo?.has('offline_attendance') ?? false)) rethrow;

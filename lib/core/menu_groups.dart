@@ -181,6 +181,7 @@ const kMenuGroups = <MenuGroupDef>[
           menuKeys: [MenuAccess.attendance, MenuAccess.leave, MenuAccess.leaveManagement],
         ),
         MenuItemDef(id: 'attendance', title: 'ลงเวลาเข้า-ออก', subtitle: 'เข้างาน / ออกงาน', icon: NxI.clock, route: AppRoutes.attendance, menuKeys: [MenuAccess.attendance]),
+        MenuItemDef(id: 'hr-points', title: 'คะแนนลงเวลา', subtitle: 'คะแนนสะสมและประวัติ', icon: NxI.medal, route: AppRoutes.hrPoints, menuKeys: [MenuAccess.attendance]),
         MenuItemDef(id: 'leave', title: 'ขอลา', subtitle: 'ขอลาและดูสถานะ', icon: NxI.calendarCheck, route: AppRoutes.leaveList, menuKeys: [MenuAccess.leave, MenuAccess.leaveManagement]),
         MenuItemDef(
           id: 'attendance-report',

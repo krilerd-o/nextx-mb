@@ -55,6 +55,8 @@ List<String>? requiredMenusFor(String path) {
         return const [MenuAccess.attendanceReport, MenuAccess.hrDashboard];
       }
       if (segs.length >= 2 && segs[1] == 'attendance') return const [MenuAccess.attendance];
+      // คะแนนลงเวลา: whoever can clock in sees their own points.
+      if (segs.length >= 2 && segs[1] == 'points') return const [MenuAccess.attendance];
       if (segs.length >= 2 && segs[1] == 'leave') {
         return const [MenuAccess.leave, MenuAccess.leaveManagement];
       }

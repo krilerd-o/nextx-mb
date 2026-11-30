@@ -24,6 +24,7 @@ import '../../screens/crm/field_gallery_screen.dart';
 import '../../screens/hub/business_hub_screen.dart';
 import '../../screens/hr/attendance_screen.dart';
 import '../../screens/hr/attendance_report_screen.dart';
+import '../../screens/hr/points_screen.dart';
 import '../../screens/hr/leave_screen.dart';
 import '../../screens/jobs/my_jobs_screen.dart';
 import '../../screens/module/module_hub_screen.dart';
@@ -240,6 +241,10 @@ GoRouter createAppRouter(AppConfig config) {
       GoRoute(
         path: AppRoutes.attendance,
         builder: (_, _) => const AttendanceScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.hrPoints,
+        builder: (_, _) => const HrPointsScreen(),
       ),
       GoRoute(
         path: AppRoutes.leaveList,

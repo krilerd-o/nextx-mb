@@ -197,6 +197,7 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     if (segs.length >= 2 && segs[1] == 'leave-management') return AppRoutes.leave(tab: 'approve', id: id);
     if (segs.length >= 2 && segs[1] == 'leave') return AppRoutes.leave(tab: 'mine', id: id);
     if (segs.length >= 2 && segs[1] == 'attendance-report') return AppRoutes.attendanceReport;
+    if (segs.length >= 2 && segs[1] == 'points') return AppRoutes.hrPoints;
     return AppRoutes.attendance;
   }
 

@@ -1226,6 +1226,29 @@ class ApiClient {
     }));
   }
 
+  /// คะแนนลงเวลา (NEXTX `GET /api/hr/points/me/summary`): `{enabled, balance,
+  /// earned_this_month, earned_this_week, today, week:{days, achieved, …}, rules}`.
+  Future<Map<String, dynamic>?> getHrPointsSummary() async {
+    final data = _dataMap(await _send('GET', '/api/hr/points/me/summary'));
+    return asStringKeyedMap(data['summary']);
+  }
+
+  /// Points history, newest first (`items` + `has_more`).
+  Future<({List<Map<String, dynamic>> items, bool hasMore})> getHrPointsHistory({
+    String? dateFrom,
+    String? dateTo,
+    int limit = 30,
+    int offset = 0,
+  }) async {
+    final data = _dataMap(await _send('GET', '/api/hr/points/me/history', query: {
+      'limit': limit,
+      'offset': offset,
+      'date_from': ?dateFrom,
+      'date_to': ?dateTo,
+    }));
+    return (items: extractMapList(data['items']), hasMore: data['has_more'] == true);
+  }
+
   Future<List<Map<String, dynamic>>> getLeaveTypes() async {
     final env = await _send('GET', '/api/hr/leave-types');
     return extractMapList(env['data']);
