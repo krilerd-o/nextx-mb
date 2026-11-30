@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
@@ -11,6 +12,8 @@ import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_place_panel.dart';
 import '../calendar/visit_check_sheet.dart' show thaiDateTime, stayDuration;
 import 'attendance_punch_sheet.dart';
+import 'points_widgets.dart';
+import '../../core/navigation/app_routes.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../../widgets/nx_surface_card.dart';
 import '../../core/error_reporting.dart';
@@ -28,6 +31,7 @@ class AttendanceScreen extends StatefulWidget {
 class _AttendanceScreenState extends State<AttendanceScreen> {
   final _location = LocationService();
   Map<String, dynamic>? _summary;
+  Map<String, dynamic>? _points;
   List<Map<String, dynamic>> _history = [];
   bool _busy = false;
   bool _loading = true;
@@ -78,9 +82,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       } catch (e, s) {
       ErrorReporting.report(e, s);
     }
+      // คะแนนลงเวลา — optional: older servers / points off just hide the card.
+      Map<String, dynamic>? points;
+      try {
+        points = await api.getHrPointsSummary();
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _summary = summary;
+          _points = points;
           _history = history;
           _loading = false;
         });
@@ -227,6 +237,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                       ),
                     ]),
                   ),
+                  if (_points?['enabled'] == true) ...[
+                    const SizedBox(height: 12),
+                    _PointsCard(points: _points!, onTap: () => context.push(AppRoutes.hrPoints)),
+                  ],
                   if (_pending.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     NxSurfaceCard(
@@ -319,6 +333,65 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// Balance + this week's bonus progress; taps through to คะแนนลงเวลา.
+class _PointsCard extends StatelessWidget {
+  const _PointsCard({required this.points, required this.onTap});
+  final Map<String, dynamic> points;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final week = points['week'] is Map ? Map<String, dynamic>.from(points['week'] as Map) : null;
+    final today = points['today'] is Map ? Map<String, dynamic>.from(points['today'] as Map) : const <String, dynamic>{};
+    final deadline = today['checkin_deadline']?.toString();
+    return NxSurfaceCard(
+      key: const ValueKey('att-points'),
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: const LinearGradient(colors: [pointsOrange, pointsGold]),
+                ),
+                child: const Icon(NxI.medal, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(tr('คะแนนสะสม'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  Text(
+                    tr('${pointsInt(points['balance'])} คะแนน'),
+                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+                  ),
+                ]),
+              ),
+              if (today['is_working_day'] == true && deadline != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(color: pointsOrange.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                  child: Text(
+                    tr('เข้างานไม่เกิน $deadline'),
+                    style: theme.textTheme.labelSmall?.copyWith(color: pointsOrange, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              const SizedBox(width: 4),
+              Icon(NxI.caretRight, size: 18, color: cs.outline),
+            ]),
+            if (week != null) ...[
+              const SizedBox(height: 14),
+              PointsWeekStrip(week: week, compact: true),
+            ],
+      ]),
     );
   }
 }

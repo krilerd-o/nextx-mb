@@ -15,6 +15,7 @@ import '../../services/location_service.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_map_view.dart';
+import 'points_widgets.dart';
 import '../calendar/visit_check_sheet.dart' show CheckInfoRow, CheckPhotoButton, thaiDateTime, stayDuration;
 
 /// What a clock in / out recorded (the caller refreshes its view).
@@ -28,6 +29,7 @@ class PunchResult {
     this.queued = false,
     this.photos = 0,
     this.photoError = false,
+    this.points,
   });
   final bool clockIn;
   final DateTime at;
@@ -37,6 +39,9 @@ class PunchResult {
   final bool queued;
   final int photos;
   final bool photoError;
+
+  /// Attendance points this punch earned (`{total, balance, awarded}`), when online.
+  final Map<String, dynamic>? points;
 }
 
 /// "ลงเวลาเข้า / ออก" window: live map, date-time, coordinates and address,
@@ -192,6 +197,7 @@ class _PunchBodyState extends State<_PunchBody> {
           queued: queued,
           photos: sent,
           photoError: photoError || (queued && _photos.isNotEmpty),
+          points: queued ? null : config.lastPunchPoints,
         );
         _step = _Step.done;
       });
@@ -382,12 +388,14 @@ class _PunchBodyState extends State<_PunchBody> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(tr('ไม่มีสัญญาณ — จะส่งอัตโนมัติเมื่อกลับมาออนไลน์ (ใช้เวลาจริงที่บันทึก)'), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
           ),
+        if (r.points != null) Center(child: PointsEarnedBadge(points: r.points!)),
         const SizedBox(height: 18),
         CheckInfoRow(icon: NxI.clock, label: 'เวลา', value: thaiDateTime(toThai(r.at)), strong: true),
         CheckInfoRow(icon: NxI.crosshair, label: 'พิกัด', value: '${r.lat.toStringAsFixed(6)}, ${r.lng.toStringAsFixed(6)}'),
         if ((r.address ?? '').isNotEmpty) CheckInfoRow(icon: NxI.mapPin, label: 'สถานที่', value: r.address!),
         if (!r.clockIn && widget.clockedInAt != null)
           CheckInfoRow(icon: NxI.timer, label: 'รวมเวลาทำงาน', value: stayDuration(widget.clockedInAt!, toThai(r.at))),
+        if (r.queued) const CheckInfoRow(icon: NxI.star, label: 'คะแนน', value: 'คะแนนจะคำนวณเมื่อซิงค์'),
         if (r.photos > 0) CheckInfoRow(icon: NxI.image, label: 'รูปถ่าย', value: '${r.photos} รูป · เก็บใน ไฟล์ › หลักฐานลงเวลา'),
         if (r.photoError)
           CheckInfoRow(

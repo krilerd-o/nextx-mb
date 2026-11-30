@@ -28,6 +28,7 @@ class AppRoutes {
   static const String whatsNew = '/whats-new';
   static const String devices = '/devices';
   static const String attendance = '/hr/attendance';
+  static const String hrPoints = '/hr/points';
   static const String leaveList = '/hr/leave';
   static const String leaveRequest = '/hr/leave/request';
 
