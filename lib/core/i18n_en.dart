@@ -4682,6 +4682,7 @@ const Map<String, String> enStrings = {
   'คะแนนจะคำนวณเมื่อซิงค์': 'Points are calculated once it syncs',
   'ลงเวลาครบทั้งวัน': 'Full day attendance',
   'ปรับคะแนนโดยผู้ดูแล': 'Adjusted by admin',
+  'ยังลงเวลาได้ ระบบจะบันทึกระยะไว้ให้ HR': 'You can still clock in — the distance is recorded for HR',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -5066,6 +5067,9 @@ const Map<String, String> enPatterns = {
   'เข้างานไม่เกิน {}': 'Check in by {}',
   'โบนัสตรงเวลาครบสัปดาห์ ({} – {})': 'Perfect week bonus ({} – {})',
   'ปรับคะแนนโดยผู้ดูแล: {}': 'Adjusted by admin: {}',
+  'อยู่ในพื้นที่ {} · {}': 'At {} · {}',
+  'นอกพื้นที่ {} · {}': 'Outside {} · {}',
+  'นอกพื้นที่ · {}': 'Outside the office area · {}',
 };
 
 /// Record history lines (`lib/core/history_events.dart`): past-tense English

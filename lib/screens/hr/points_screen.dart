@@ -168,8 +168,8 @@ class _HrPointsScreenState extends State<HrPointsScreen> {
                                     Container(
                                       width: 28,
                                       height: 28,
-                                      decoration: BoxDecoration(color: pointsOrange.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(9)),
-                                      child: Icon(icon, size: 15, color: pointsOrange),
+                                      decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(9)),
+                                      child: Icon(icon, size: 15, color: cs.primary),
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
@@ -192,7 +192,7 @@ class _HrPointsScreenState extends State<HrPointsScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
                         child: Column(
                           children: [
-                            Icon(NxI.star, size: 36, color: pointsGold.withValues(alpha: 0.7)),
+                            Icon(NxI.star, size: 36, color: cs.primary.withValues(alpha: 0.5)),
                             const SizedBox(height: 8),
                             Text(tr('ยังไม่มีคะแนน — เช็คอินตรงเวลาเพื่อรับคะแนนแรก!'), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
                           ],
@@ -272,7 +272,7 @@ class _SectionTitle extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(text, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+            child: Text(text, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
           ),
           if (trailing != null) Text(trailing!, style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
@@ -288,18 +288,25 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final s = summary;
-    Widget chip(String label, int v) => Expanded(
+    // Same as the attendance "today" card: accent-tinted surface, radius 26.
+    Widget stat(IconData icon, String label, int v, Color color) => Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(16)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(color: cs.surface.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(16)),
+        child: Row(
           children: [
-            Text(label, style: theme.textTheme.labelSmall?.copyWith(color: Colors.white.withValues(alpha: 0.85))),
-            Text(
-              '+$v',
-              style: theme.textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w800),
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('+$v', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                  Text(label, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                ],
+              ),
             ),
           ],
         ),
@@ -307,46 +314,58 @@ class _Hero extends StatelessWidget {
     );
     return Container(
       key: const ValueKey('points-hero'),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        gradient: const LinearGradient(colors: [pointsOrange, pointsGold], begin: Alignment.topLeft, end: Alignment.bottomRight),
-        boxShadow: [BoxShadow(color: pointsOrange.withValues(alpha: 0.28), blurRadius: 22, offset: const Offset(0, 8))],
+        borderRadius: BorderRadius.circular(26),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color.alphaBlend(cs.primary.withValues(alpha: 0.12), cs.surfaceContainerHighest), cs.surfaceContainerHighest],
+        ),
       ),
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned(right: -18, top: -18, child: Icon(NxI.medal, size: 120, color: Colors.white.withValues(alpha: 0.13))),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
             children: [
-              Text(tr('คะแนนสะสม'), style: theme.textTheme.labelLarge?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
-              const SizedBox(height: 2),
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: pointsInt(s?['balance']).toDouble()),
-                duration: const Duration(milliseconds: 900),
-                curve: Curves.easeOutCubic,
-                builder: (context, v, _) => Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      '${v.round()}',
-                      key: const ValueKey('points-balance'),
-                      style: theme.textTheme.displaySmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w900),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(tr('คะแนน'), style: theme.textTheme.titleMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
-                  ],
+              Expanded(
+                child: Text(
+                  tr('คะแนนสะสม'),
+                  style: theme.textTheme.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w700),
                 ),
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  chip(tr('เดือนนี้'), pointsInt(s?['earned_this_month'])),
-                  const SizedBox(width: 10),
-                  chip(tr('สัปดาห์นี้'), pointsInt(s?['earned_this_week'])),
-                ],
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                child: Icon(NxI.medal, size: 20, color: cs.primary),
               ),
+            ],
+          ),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: pointsInt(s?['balance']).toDouble()),
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeOutCubic,
+            builder: (context, v, _) => Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  '${v.round()}',
+                  key: const ValueKey('points-balance'),
+                  style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(width: 6),
+                Text(tr('คะแนน'), style: theme.textTheme.titleSmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              stat(NxI.calendarCheck, tr('เดือนนี้'), pointsInt(s?['earned_this_month']), pointsSuccess),
+              const SizedBox(width: 10),
+              stat(NxI.star, tr('สัปดาห์นี้'), pointsInt(s?['earned_this_week']), cs.primary),
             ],
           ),
         ],
@@ -364,7 +383,7 @@ class _HistoryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final delta = pointsInt(row['delta']);
-    final (icon, color) = pointsEntryStyle(row['entry_type']?.toString());
+    final (icon, color) = pointsEntryStyle(row['entry_type']?.toString(), cs);
     final at = parseThai(row['created_at']);
     final time = at == null ? '' : '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
     final workDate = row['work_date']?.toString();
@@ -404,7 +423,7 @@ class _HistoryRow extends StatelessWidget {
             children: [
               Text(
                 '${delta > 0 ? '+' : ''}$delta',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900, color: delta >= 0 ? pointsGreen : cs.error),
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: delta >= 0 ? pointsSuccess : cs.error),
               ),
               Text(tr('คงเหลือ ${pointsInt(row['balance_after'])}'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
             ],
