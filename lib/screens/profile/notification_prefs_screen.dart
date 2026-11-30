@@ -10,6 +10,7 @@ import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../services/api_client.dart';
+import '../calls/full_screen_call_prompt.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_skeleton.dart';
@@ -566,6 +567,7 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
               onTap: () => context.push(AppRoutes.notifications),
             ),
             const BirthdayReminderTile(),
+            const FullScreenCallTile(),
           ],
         ),
       ),

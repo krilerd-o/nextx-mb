@@ -4664,6 +4664,12 @@ const Map<String, String> enStrings = {
   'ไม่เท่ากับ': 'is not',
   'ไม่ใช่': 'No',
   'ไอแซคเติมจากนามบัตร — ตรวจสอบก่อนส่ง': 'Filled by Isaac from the card — check before submitting',
+  'ให้สายเรียกเข้าขึ้นเต็มจอ': 'Show incoming calls full screen',
+  'ตอนนี้สายเรียกเข้าขึ้นเป็นแถบแจ้งเตือนด้านบน เปิดสิทธิ์เพื่อให้ขึ้นเต็มจอแม้ล็อกเครื่องอยู่': 'Incoming calls now appear as a banner at the top. Allow full screen so they show even when the phone is locked',
+  'เปิดสิทธิ์': 'Allow',
+  'สายเรียกเข้าแบบเต็มจอ': 'Full-screen incoming calls',
+  'เปิดแล้ว · สายเรียกเข้าขึ้นเต็มจอแม้ล็อกเครื่อง': 'On · incoming calls cover the screen even when locked',
+  'ปิดอยู่ · สายเรียกเข้าจะขึ้นเป็นแถบด้านบนแทน': 'Off · incoming calls show as a banner at the top',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

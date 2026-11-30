@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../realtime_service.dart';
 import 'call_media.dart';
+import 'full_screen_call_permission.dart';
 
 /// Shown when my call / captions moved to another device of mine (rtc:ended / stt:moved reason 'moved').
 const callMovedNotice = 'สายนี้ย้ายไปอุปกรณ์อื่นแล้ว';
@@ -317,6 +318,7 @@ class CallService extends ChangeNotifier {
 
   Future<void> _cleanup() async {
     final id = callId;
+    final talked = startedAt != null;
     for (final sid in [...participants.keys]) {
       await _closePeer(sid);
     }
@@ -331,6 +333,8 @@ class CallService extends ChangeNotifier {
     startedAt = null;
     if (id != null) await _system.end(id);
     notifyListeners();
+    // After the first real call: once, suggest letting incoming calls cover the screen (Android 14+).
+    if (talked) unawaited(FullScreenCallPermission.instance.onCallEnded());
   }
 
   // ---- public API ---------------------------------------------------------
