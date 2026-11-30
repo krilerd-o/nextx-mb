@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../core/i18n.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_status_stepper.dart' show kNxStepPassedGreen;
 
 /// คะแนนลงเวลา — shared pieces for the points screen, the attendance card and
 /// the punch success screen. Data comes from NEXTX `/api/hr/points/*`.
 
-const pointsGold = Color(0xFFF59E0B);
-const pointsOrange = Color(0xFFEA580C);
-const pointsGreen = Color(0xFF16A34A);
+// App standard: accent = the user's theme colour (cs.primary); green / amber only
+// for success / warning, like the other HR screens.
+const pointsSuccess = kNxStepPassedGreen;
+const pointsWarning = Color(0xFFF59E0B);
 
 int pointsInt(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 
@@ -35,12 +37,12 @@ String addMinutesHm(String hm, int mins) {
 }
 
 /// Icon + colour per ledger `entry_type`.
-(IconData, Color) pointsEntryStyle(String? type) => switch (type) {
-  'checkin' => (NxI.signIn, pointsGreen),
-  'checkout' => (NxI.signOut, const Color(0xFF0284C7)),
-  'complete_day' => (NxI.calendarCheck, const Color(0xFF7C3AED)),
-  'weekly_bonus' => (NxI.medal, pointsGold),
-  _ => (NxI.gear, const Color(0xFF64748B)),
+(IconData, Color) pointsEntryStyle(String? type, ColorScheme cs) => switch (type) {
+  'checkin' => (NxI.signIn, pointsSuccess),
+  'checkout' => (NxI.signOut, cs.primary),
+  'complete_day' => (NxI.calendarCheck, cs.tertiary),
+  'weekly_bonus' => (NxI.medal, pointsWarning),
+  _ => (NxI.gear, cs.outline),
 };
 
 /// Readable rules ("how to earn points") from the server config.
@@ -114,15 +116,10 @@ class PointsWeekStrip extends StatelessWidget {
       final date = d['date']?.toString() ?? '';
       final dayNum = date.length >= 10 ? int.tryParse(date.substring(8, 10)) ?? 0 : 0;
       final (Color bg, Color fg, Color border, Widget child) = switch (status) {
-        'ok' => (pointsGreen, Colors.white, pointsGreen, Icon(NxI.check, size: size * 0.5, color: Colors.white)),
+        'ok' => (pointsSuccess, Colors.white, pointsSuccess, Icon(NxI.check, size: size * 0.5, color: Colors.white)),
         'miss' => (cs.errorContainer, cs.onErrorContainer, cs.errorContainer, Icon(NxI.x, size: size * 0.45, color: cs.onErrorContainer)),
-        'today' => (cs.surface, pointsOrange, pointsOrange, Text('$dayNum')),
-        'holiday' => (
-          const Color(0xFFE0F2FE),
-          const Color(0xFF0284C7),
-          const Color(0xFFE0F2FE),
-          Icon(NxI.star, size: size * 0.45, color: const Color(0xFF0284C7)),
-        ),
+        'today' => (cs.surface, cs.primary, cs.primary, Text('$dayNum')),
+        'holiday' => (cs.tertiary.withValues(alpha: 0.14), cs.tertiary, Colors.transparent, Icon(NxI.star, size: size * 0.45, color: cs.tertiary)),
         'off' => (Colors.transparent, cs.outline, Colors.transparent, Text('$dayNum')),
         _ => (cs.surfaceContainerHighest, cs.onSurfaceVariant, cs.surfaceContainerHighest, Text('$dayNum')),
       };
@@ -166,20 +163,20 @@ class PointsWeekStrip extends StatelessWidget {
                 value: v,
                 minHeight: 8,
                 backgroundColor: cs.surfaceContainerHighest,
-                color: achieved ? pointsGold : (possible ? pointsGreen : cs.outline),
+                color: achieved ? cs.primary : (possible ? pointsSuccess : cs.outline),
               ),
             ),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              Icon(achieved ? NxI.sparkle : NxI.medal, size: 16, color: achieved ? pointsGold : cs.onSurfaceVariant),
+              Icon(achieved ? NxI.sparkle : NxI.medal, size: 16, color: achieved ? cs.primary : cs.onSurfaceVariant),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   caption,
                   key: const ValueKey('points-week-caption'),
-                  style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: achieved ? pointsOrange : cs.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: achieved ? cs.primary : cs.onSurfaceVariant),
                 ),
               ),
             ],
@@ -202,6 +199,7 @@ class PointsEarnedBadge extends StatelessWidget {
     final total = pointsInt(points['total']);
     if (total <= 0) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final awarded = [
       for (final a in (points['awarded'] as List? ?? const []))
         if (a is Map) Map<String, dynamic>.from(a),
@@ -222,19 +220,18 @@ class PointsEarnedBadge extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
-          gradient: const LinearGradient(colors: [pointsOrange, pointsGold], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          boxShadow: [BoxShadow(color: pointsGold.withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6))],
+          color: Color.alphaBlend(cs.primary.withValues(alpha: 0.12), cs.surfaceContainerHighest),
         ),
         child: Column(
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(bonus ? NxI.medal : NxI.starFill, color: Colors.white, size: 26),
+                Icon(bonus ? NxI.medal : NxI.starFill, color: cs.primary, size: 24),
                 const SizedBox(width: 8),
                 Text(
                   tr('+$total คะแนน'),
-                  style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w900),
+                  style: theme.textTheme.headlineSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w800),
                 ),
               ],
             ),
@@ -243,19 +240,19 @@ class PointsEarnedBadge extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
                   tr('🎉 ได้โบนัสตรงเวลาครบสัปดาห์!'),
-                  style: theme.textTheme.titleSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800),
+                  style: theme.textTheme.titleSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w700),
                 ),
               ),
             const SizedBox(height: 4),
             Text(
               lines.join(' · '),
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.92)),
+              style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             if (points['balance'] != null)
-              Text(
-                tr('คะแนนสะสม ${pointsInt(points['balance'])}'),
-                style: theme.textTheme.labelMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(tr('คะแนนสะสม ${pointsInt(points['balance'])}'), style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
               ),
           ],
         ),

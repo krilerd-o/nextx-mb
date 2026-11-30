@@ -8,6 +8,7 @@ import 'package:nextx_mobile/core/navigation/app_routes.dart';
 import 'package:nextx_mobile/core/navigation/notification_deep_link.dart';
 import 'package:nextx_mobile/core/navigation/route_access.dart';
 import 'package:nextx_mobile/core/session_state.dart';
+import 'package:nextx_mobile/screens/hr/attendance_places.dart';
 import 'package:nextx_mobile/screens/hr/attendance_punch_sheet.dart';
 import 'package:nextx_mobile/screens/hr/attendance_screen.dart';
 import 'package:nextx_mobile/screens/hr/points_screen.dart';
@@ -227,5 +228,69 @@ void main() {
   test('points notification opens the points screen; same access as attendance', () {
     expect(notificationDeepLink('/hr/points', extra: 'hr_points'), AppRoutes.hrPoints);
     expect(requiredMenusFor(AppRoutes.hrPoints), contains('attendance'));
+  });
+
+  testWidgets('clock in outside the office → warned before, flagged after (not blocked)', (tester) async {
+    await _pump(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showAttendancePunchSheet(context, clockIn: true, location: _FakeGps()),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+      {
+        'GET /api/hr/attendance/places': {
+          'places': [
+            {'id': 'hq', 'name': 'สำนักงานใหญ่', 'lat': 13.7646, 'lng': 100.5393, 'radius_m': 200},
+          ],
+        },
+        'POST /api/hr/attendance/clock-in': {
+          'attendance': {'id': 1},
+          'location_check': {
+            'place': {'id': 'hq', 'name': 'สำนักงานใหญ่'},
+            'distance_m': 2002,
+            'inside': false,
+            'radius_m': 200,
+          },
+        },
+      },
+    );
+    await tester.tap(find.text('open'));
+    await _settle(tester);
+    expect(find.text('นอกพื้นที่ สำนักงานใหญ่ · 2.0 กม.'), findsOneWidget);
+    expect(find.text('ยังลงเวลาได้ ระบบจะบันทึกระยะไว้ให้ HR'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('punch-confirm')));
+    await _settle(tester);
+    expect(find.text('ลงเวลาเข้าสำเร็จ'), findsOneWidget);
+    expect(find.text('นอกพื้นที่ สำนักงานใหญ่ · 2.0 กม.'), findsOneWidget);
+  });
+
+  testWidgets('attendance history marks a punch made outside the office', (tester) async {
+    await _pump(tester, const AttendanceScreen(), {
+      'GET /api/hr/attendance/summary': {'summary': null},
+      'GET /api/hr/attendance': [
+        {'id': 1, 'work_date': '2026-11-27', 'clock_in_at': '2026-11-27T02:21:00Z', 'clock_in_outside': 1, 'clock_in_distance_m': 2002},
+      ],
+    });
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('att-row-outside')), findsOneWidget);
+    expect(find.text('นอกพื้นที่ · 2.0 กม.'), findsOneWidget);
+  });
+
+  test('nearest office: inside wins, distance in metres', () {
+    final near = nearestAttendancePlace(
+      [
+        {'name': 'A', 'lat': 13.7466, 'lng': 100.5393, 'radius_m': 200},
+        {'name': 'B', 'lat': 13.8, 'lng': 100.6, 'radius_m': 300},
+      ],
+      13.7468,
+      100.5395,
+    )!;
+    expect(near['inside'], isTrue);
+    expect((near['place'] as Map)['name'], 'A');
+    expect(near['distance_m'], lessThan(50));
   });
 }

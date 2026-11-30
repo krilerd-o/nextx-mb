@@ -1226,6 +1226,12 @@ class ApiClient {
     }));
   }
 
+  /// สถานที่ลงเวลา: offices with radius (NEXTX `GET /api/hr/attendance/places`).
+  Future<List<Map<String, dynamic>>> getAttendancePlaces() async {
+    final data = _dataMap(await _send('GET', '/api/hr/attendance/places'));
+    return extractMapList(data['places']);
+  }
+
   /// คะแนนลงเวลา (NEXTX `GET /api/hr/points/me/summary`): `{enabled, balance,
   /// earned_this_month, earned_this_week, today, week:{days, achieved, …}, rules}`.
   Future<Map<String, dynamic>?> getHrPointsSummary() async {
