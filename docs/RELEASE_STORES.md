@@ -73,6 +73,23 @@ Settings → Secrets and variables → Actions ทุกตัวไม่บั
    - **Location permission**: ใช้ขณะใช้งานแอปเท่านั้น (เช็คอิน ลงเวลา)
    - Privacy policy URL
 5. ภาพหน้าจอ: มือถือ 1080×1920 ขึ้นไป, แท็บเล็ต 7" และ 10", มือถือจอพับ (แนะนำ)
+6. ข้อความหน้าร้าน (ชื่อ / คำอธิบายสั้น / คำอธิบายเต็ม / การตั้งค่า Store): ดู `PLAY_STORE_LISTING.md`
+7. หน้า **Store listing** และ **Store settings** ต้องใช้สิทธิ์ "จัดการการแสดงข้อมูลสินค้าใน Store"
+   — ถ้าบัญชีที่ใช้ไม่ใช่เจ้าของ ให้เจ้าของเพิ่มสิทธิ์ใน ผู้ใช้และสิทธิ์ ก่อน
+
+**ค่าที่ได้แล้ว (30 พ.ย. 2569)**
+
+| รายการ | ค่า |
+|---|---|
+| App signing key (Google) SHA-256 | `4A:FF:DB:CF:55:5B:37:77:B9:25:94:48:9A:AE:21:02:60:22:C1:C3:31:09:49:3D:62:2D:2C:21:67:83:9F:24` |
+| Upload key SHA-1 | `B7:D2:43:40:80:98:2E:33:A9:C4:36:19:1F:B7:AA:2D:F4:6E:F3:A9` |
+| Internal testing opt-in | `https://play.google.com/apps/internaltest/4700790774694539257` |
+
+- SHA-256 ข้างบนต้องไปอยู่ใน env `ANDROID_APP_SHA256` ของเซิร์ฟเวอร์ (ตอนนี้ `assetlinks.json` ยังเป็นค่าตัวอย่าง)
+- SHA-1 ของ **App signing key** (ไม่ใช่ upload key) ใช้สร้าง Android OAuth client — คัดลอกจาก App integrity → การลงนามแอป
+- ไฟล์ upload keystore และรหัสผ่านเก็บนอก git — ห้ามทำหาย (ถ้าหายต้องขอรีเซ็ต upload key กับ Google)
+- ตั้ง secret จาก Windows PowerShell ให้ใช้ `gh secret set NAME --body "<value>"` — ถ้า pipe ค่าเข้า stdin
+  PowerShell 5.1 จะเติม CRLF ท้ายค่า ทำให้ `keytool` เปิด keystore ไม่ได้ใน CI
 
 ## 4. App Store (iPhone / iPad)
 
@@ -92,8 +109,17 @@ Settings → Secrets and variables → Actions ทุกตัวไม่บั
    - บัญชีทดสอบสำหรับผู้ตรวจ (เป็นผู้ใช้ทดสอบ ไม่ใช่บัญชีลูกค้าจริง)
    - หมายเหตุถึงผู้ตรวจ: ลบบัญชีได้ที่ โปรไฟล์ → บัญชีและความปลอดภัย → ลบบัญชี
      และเหตุผลที่ใช้ `UIBackgroundModes` → `audio` (ข้อความในข้อ 7.2)
-6. ภาพหน้าจอ: iPhone 6.9" หรือ 6.7", iPhone 6.5", iPad 13"
+6. ภาพหน้าจอ (ขนาดที่ App Store Connect รับจริง ณ พ.ย. 2569):
+   - iPhone with Dynamic Island (medium display): **1206×2622** หรือ 1179×2556
+   - iPad 13": **2064×2752** หรือ 2048×2732
+   - ต้องเป็นภาพ RGB ไม่มี alpha channel — PNG ที่มีความโปร่งใสจะขึ้น "Your file couldn't be saved"
+   - ชุดที่ใช้ส่งรอบแรกอยู่นอก git: `store-assets/iphone-6.3/`, `store-assets/ipad-13/`
 7. iPad รองรับ Split View / Stage Manager แล้ว (`UIRequiresFullScreen = false`) ทดสอบหน้าสองช่องที่หลายขนาดหน้าต่าง
+8. Pricing and Availability: ฟรี, ปิด Apple Silicon Mac และ Apple Vision Pro (ยังไม่ได้ทดสอบ),
+   ไม่เปิดขายจีนแผ่นดินใหญ่ (ยังไม่มีเลข ICP)
+9. เลขเวอร์ชันบนหน้า App Store ต้องตรงกับ build ที่แนบ (`pubspec.yaml` → CFBundleShortVersionString)
+
+**สถานะ (30 พ.ย. 2569):** iOS 0.9.2 (build 245) ส่ง App Review แล้ว · App Store Connect app id `6832173903`
 
 ### 4.1 ส่งขึ้น TestFlight (ไม่ต้อง merge)
 
