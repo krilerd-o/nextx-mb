@@ -16,6 +16,15 @@ Play Console → เนื้อหาแอป → **สิทธิ์สำ�
 4. รัน `powershell -ExecutionPolicy Bypass -File scripts\record_fgs_demo.ps1` แล้วทำตามขั้นตอนบนจอ
    ไฟล์อยู่ที่ `D:\NEXTX Kit\release\fgs-videos`
 
+**เครื่องที่ไม่มี `screenrecord`** (เช่น Huawei/HarmonyOS) สคริปต์จะหยุดพร้อมแจ้ง — ให้ใช้ตัวอัดหน้าจอของเครื่อง
+(ปัดแผงควบคุม → บันทึกหน้าจอ) อัดทีละคลิปตามขั้นตอนเดียวกัน แล้วตั้งชื่อไฟล์ตามตาราง
+ก่อนอัปโหลดให้เปิดดูทุกคลิป ตัดช่วงที่เห็นชื่อ/ข้อความของคนจริงออก (เช่น หน้ารายการแชท)
+
+## สถานะ
+
+ส่งแล้ว 1 ธ.ค. 2569 พร้อม Production build 12:
+`1` https://youtu.be/J28k7XVf3-I · `2` https://youtu.be/8KifxUwLctY · `3` https://youtu.be/pBV5bMZkPSE
+
 ## อัปโหลด YouTube
 
 ตั้ง **Visibility: Unlisted** · Made for kids: **No** · ปิดโฆษณา · ไม่จำกัดอายุ

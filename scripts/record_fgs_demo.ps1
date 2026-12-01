@@ -18,6 +18,11 @@ $devices = (& $Adb devices) -match "`tdevice$"
 if (-not $devices) { throw 'No phone found. Plug it in by USB, allow USB debugging on the phone, then run again.' }
 Write-Host "Phone: $($devices[0].Split("`t")[0])" -ForegroundColor Green
 Write-Host 'Use a TEST account and sample data only - these videos go to Google.' -ForegroundColor Yellow
+# Some vendors (e.g. Huawei/HarmonyOS) strip screenrecord from the shell.
+$probe = & $Adb shell 'command -v screenrecord || echo MISSING'
+if ($probe -match 'MISSING') {
+    throw 'This phone has no adb screenrecord. Use the phone''s own Screen Recorder (control panel) instead - see docs/FGS_VIDEOS.md.'
+}
 
 $clips = @(
     @{ File = '1-phone-call.mp4'; Title = 'FOREGROUND_SERVICE_PHONE_CALL (voice call)'; Steps = @(
@@ -53,9 +58,11 @@ foreach ($c in $clips) {
     & $Adb shell pkill -INT screenrecord 2>$null | Out-Null
     Wait-Job $job -Timeout 10 | Out-Null; Remove-Job $job -Force
     Start-Sleep 2
-    & $Adb pull $remote (Join-Path $OutDir $c.File) | Out-Null
+    $local = Join-Path $OutDir $c.File
+    & $Adb pull $remote $local | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $local)) { throw "Recording failed: $($c.File) was not created on the phone." }
     & $Adb shell rm $remote | Out-Null
-    Write-Host "Saved $(Join-Path $OutDir $c.File)" -ForegroundColor Green
+    Write-Host "Saved $local" -ForegroundColor Green
 }
 Write-Host ''
 Write-Host "Done. Upload the 3 files to YouTube as Unlisted (titles: docs/FGS_VIDEOS.md), then send the links." -ForegroundColor Green
