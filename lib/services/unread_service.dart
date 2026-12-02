@@ -25,15 +25,33 @@ int parseUnreadSummary(Map<String, dynamic> summary) {
 class UnreadNotifications extends ChangeNotifier {
   UnreadNotifications._() {
     _sub = RealtimeService.instance.on('notification').listen((_) => bump());
+    // Missed events while the socket was down: re-read the real count.
+    _reconnect = RealtimeService.instance.on(RealtimeService.connectedEvent).listen((_) => refreshIfBound());
   }
   static final UnreadNotifications instance = UnreadNotifications._();
 
   // ignore: unused_field
   late final StreamSubscription<RealtimeEvent> _sub;
+  // ignore: unused_field
+  late final StreamSubscription<RealtimeEvent> _reconnect;
   int _count = 0;
   ApiClient? _api;
 
   int get count => _count;
+
+  /// A chat room / customer conversation was opened: its bell rows are read
+  /// now (like the web), then the badge shows the server's count again.
+  Future<void> markReadByLink(ApiClient api, List<String> paths, String id) async {
+    var changed = 0;
+    for (final p in paths) {
+      try {
+        changed += await api.markNotificationsReadByLink(p, linkId: id);
+      } catch (e) {
+        debugPrint('[unread] read-by-link $p: $e');
+      }
+    }
+    if (changed > 0 || _count > 0) await refresh(api);
+  }
 
   void _set(int v) {
     final next = v < 0 ? 0 : v;

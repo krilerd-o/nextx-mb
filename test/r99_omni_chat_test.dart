@@ -317,6 +317,10 @@ void main() {
       expect(find.text('สวัสดีครับ'), findsOneWidget);
       expect(find.text('ข้อความที่ยังไม่อ่าน'), findsOneWidget);
       expect(OmniOpenConversation.id, '11');
+      final read = a.calls.where((c) => c.path == '/api/notifications/read-by-link').map((c) => _json(c)).toList();
+      expect(read, [
+        {'link_path': '/social-platform', 'link_id': '11'},
+      ]);
       await tester.enterText(find.byKey(const ValueKey('chat-input')), 'ราคา 990 บาทค่ะ');
       await _settle(tester, 5);
       await tester.tap(find.byKey(const ValueKey('chat-send')));

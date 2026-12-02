@@ -452,8 +452,8 @@ void main() {
       expect(PushNavigation.instance.pendingBusinessId, isNull);
     });
 
-    test('iOS shows a push with a notification part itself: no second banner', () {
-      expect(shouldShowLocalForeground(ios: true, hasNotification: true), isFalse);
+    test('the app draws every foreground banner itself (iOS presentation alert is off)', () {
+      expect(shouldShowLocalForeground(ios: true, hasNotification: true), isTrue);
       expect(shouldShowLocalForeground(ios: true, hasNotification: false), isTrue);
       expect(shouldShowLocalForeground(ios: false, hasNotification: true), isTrue);
     });
@@ -467,12 +467,12 @@ void main() {
       expect(shown, 1);
       await onForegroundPush({'event': 'work_assigned', 'badge': '7'}, hasNotification: true, ios: true, currentBusinessId: '1', show: show);
       expect(unread.count, 7);
-      expect(shown, 1, reason: 'iOS shows it itself');
+      expect(shown, 2, reason: 'iOS: the app shows it (one banner)');
       await onForegroundPush({'event': 'chat_message', 'business_id': '99'}, hasNotification: true, ios: false, currentBusinessId: '1', show: show);
       expect(unread.count, 7, reason: 'another Space');
       await onForegroundPush({'type': 'call_incoming', 'call_id': 'c1'}, hasNotification: false, ios: false, currentBusinessId: '1', show: show);
       expect(unread.count, 7);
-      expect(shown, 2);
+      expect(shown, 3);
       unread.clear();
     });
   });

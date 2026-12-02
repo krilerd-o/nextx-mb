@@ -110,11 +110,15 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   List<Map<String, dynamic>> _searchHits = const [];
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
+  String? _prevOpenConversation;
 
   @override
   void initState() {
     super.initState();
+    _prevOpenConversation = OmniOpenConversation.id;
     OmniOpenConversation.id = widget.conversationId;
+    // Opening the chat reads its notifications (bell + app badge), like the web.
+    unawaited(UnreadNotifications.instance.markReadByLink(_api, const ['/social-platform'], widget.conversationId));
     // Read now: dispose sends 'left' without touching context.
     _myName;
     _myId;
@@ -147,7 +151,8 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
 
   @override
   void dispose() {
-    if (OmniOpenConversation.id == widget.conversationId) OmniOpenConversation.id = null;
+    // Back to the conversation underneath (if any): its pushes stay quiet.
+    if (OmniOpenConversation.id == widget.conversationId) OmniOpenConversation.id = _prevOpenConversation;
     for (final s in _subs) {
       s.cancel();
     }

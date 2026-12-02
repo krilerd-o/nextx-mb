@@ -26,6 +26,20 @@ import '../../widgets/nx_split_view.dart';
 import 'chat_room_screen.dart';
 import 'chat_search_screen.dart';
 
+/// Realtime events that change the chat list: a message in the open room,
+/// a chat notification (message / mention in any other room), a room change.
+bool isChatListEvent(RealtimeEvent e) {
+  if (e.type == 'new_message' || e.type == 'room_updated') return true;
+  if (e.type != 'notification') return false;
+  final d = e.data;
+  final meta = d['meta'] is Map ? d['meta'] as Map : const {};
+  final event = '${meta['event'] ?? d['event'] ?? d['notify_event'] ?? ''}';
+  if (event.startsWith('chat_')) return true;
+  final type = '${d['type'] ?? ''}';
+  final link = '${d['link_path'] ?? ''}';
+  return (type == 'chat' || type == 'mention' || type == 'file') && (link.startsWith('/camp') || link.startsWith('/community-chat'));
+}
+
 /// Chat list like LINE / Slack: avatar, name (the other person for DMs), last message with sender,
 /// time, unread badge, starred first, muted. Long press = mute / star / mark read.
 class ChatHomeScreen extends StatefulWidget {
@@ -43,6 +57,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   List<Map<String, dynamic>> _rooms = const [];
   final Map<String, Map<String, dynamic>> _overrides = {}; // local muted / starred / read until the next load
   StreamSubscription<RealtimeEvent>? _sub;
+  StreamSubscription<RealtimeEvent>? _reconnect;
   Timer? _debounce;
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
@@ -50,16 +65,21 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   @override
   void initState() {
     super.initState();
-    // New messages anywhere → refresh the list (debounced for bursts).
-    _sub = RealtimeService.instance.on('new_message').listen((_) {
+    // New messages anywhere → refresh the list (debounced for bursts). The
+    // server sends `new_message` only to the room on screen; other rooms show
+    // up as a chat `notification`, and `room_updated` covers new / renamed rooms.
+    _sub = RealtimeService.instance.events.where(isChatListEvent).listen((_) {
       _debounce?.cancel();
       _debounce = Timer(const Duration(milliseconds: 1200), _reload);
     });
+    // Back after the socket was down: messages may have been missed.
+    _reconnect = RealtimeService.instance.on(RealtimeService.connectedEvent).listen((_) => _reload());
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    _reconnect?.cancel();
     _debounce?.cancel();
     super.dispose();
   }

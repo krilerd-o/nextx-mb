@@ -648,14 +648,61 @@ class AppConfig extends ChangeNotifier {
       debugPrint('server info: $e');
     });
     if (_session.isLoggedIn) {
+      // Each step on its own: opening the app offline (refreshSession fails)
+      // must still connect live chat and push — the socket reconnects by itself
+      // and [ensureLive] retries the rest when the network is back.
+      var live = true;
       try {
         await refreshSession();
+        _liveNeedsRetry = false;
+      } catch (e) {
+        // Only "could not reach the server" keeps going offline; any other
+        // failure (rejected / broken session) stays as before: nothing starts.
+        live = _isOfflineError(e);
+        _liveNeedsRetry = live;
+      }
+      if (live && _session.isLoggedIn) {
         _connectRealtime();
-        await flushOfflineQueue();
-        await DevicePushService.instance.sync(this);
-        notifyListeners();
-      } catch (_) {}
+        try {
+          await flushOfflineQueue();
+        } catch (_) {}
+        try {
+          await DevicePushService.instance.sync(this);
+        } catch (_) {}
+      }
+      notifyListeners();
     }
+  }
+
+  /// The start-up session refresh failed (offline): redo it and push sync later.
+  bool _liveNeedsRetry = false;
+
+  static bool _isOfflineError(Object e) =>
+      (e is ApiException && e.statusCode == 0) ||
+      (e is DioException &&
+          (e.type == DioExceptionType.connectionError ||
+              e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.sendTimeout ||
+              e.type == DioExceptionType.receiveTimeout));
+
+  /// Back online / back to the app: make sure live chat, unread counts and
+  /// push registration are up (the app may have started offline).
+  Future<void> ensureLive() async {
+    if (!_session.isLoggedIn) return;
+    if (!RealtimeService.instance.isActive) _connectRealtime();
+    if (!_liveNeedsRetry) return;
+    try {
+      await refreshSession();
+      _liveNeedsRetry = false;
+    } catch (_) {
+      return;
+    }
+    if (!_session.isLoggedIn) return;
+    _connectRealtime();
+    try {
+      await DevicePushService.instance.sync(this);
+    } catch (_) {}
+    notifyListeners();
   }
 
   void _jsonSearchHistory(String? raw) {
@@ -1929,6 +1976,9 @@ class AppConfig extends ChangeNotifier {
     final token = await _secure.read(key: _spaceTokenKey(sp.id));
     if (token == null || token.isEmpty) return null;
     final api = ApiClient(dio: Dio(BaseOptions(baseUrl: sp.baseUrl, connectTimeout: const Duration(seconds: 10))));
+    final fake = debugSpaceAdapter?.call(sp);
+    // ignore: invalid_use_of_visible_for_testing_member
+    if (fake != null) api.debugSetHttpAdapter(fake);
     api.attachSession(
       baseUrl: sp.baseUrl,
       accessToken: token,
@@ -1937,6 +1987,25 @@ class AppConfig extends ChangeNotifier {
       packageCode: sp.packageCode,
     );
     return api;
+  }
+
+  /// Tests: the HTTP adapter of another Space's client ([spaceClient]).
+  @visibleForTesting
+  static HttpClientAdapter? Function(Space sp)? debugSpaceAdapter;
+
+  /// Other signed-in accounts on this phone (not the active one).
+  bool get hasOtherSpaces => _spaces.any((s) => s.id != _activeSpaceId);
+
+  /// Clients of every other signed-in account — push registration keeps them
+  /// all on this device's token (see DevicePushService).
+  Future<List<ApiClient>> otherSpaceClients() async {
+    final out = <ApiClient>[];
+    for (final sp in _spaces) {
+      if (sp.id == _activeSpaceId) continue;
+      final api = await spaceClient(sp);
+      if (api != null) out.add(api);
+    }
+    return out;
   }
 
   /// "Delete" a Space = sign out of it (server logout + local token removed).

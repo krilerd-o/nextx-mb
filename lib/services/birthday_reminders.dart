@@ -63,7 +63,7 @@ class BirthdayReminders {
       // Same plugin instance as push: keep the same tap → deep link handler.
       await _plugin.initialize(
         const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings('@drawable/ic_stat_notify'),
           iOS: DarwinInitializationSettings(),
         ),
         // Push banners shown in the foreground carry their data as JSON.

@@ -410,7 +410,8 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
       _saving = false;
       if (_again) {
         _again = false;
-        if (mounted) unawaited(_flush());
+        // Still send the last change when the screen was left meanwhile.
+        unawaited(_flush(silent: !mounted));
       }
     }
   }
