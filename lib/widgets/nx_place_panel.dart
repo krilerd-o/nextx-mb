@@ -80,7 +80,7 @@ class _PlacePanelState extends State<_PlacePanel> {
         children: [
           Text(tr(widget.title), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
-          if (_hasPoint) NxMapView(me: LatLng(widget.lat!, widget.lng!), height: 180),
+          if (_hasPoint) NxMapView(me: LatLng(widget.lat!, widget.lng!), height: 180, lite: true),
           if (widget.at != null) CheckInfoRow(icon: NxI.clock, label: 'เวลา', value: thaiDateTime(widget.at!), strong: true),
           if (coords != null) CheckInfoRow(icon: NxI.crosshair, label: 'พิกัด', value: coords),
           if (_address != null)
