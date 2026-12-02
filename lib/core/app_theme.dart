@@ -9,7 +9,8 @@ import 'ui_font.dart';
 class AppTheme {
   AppTheme._();
 
-  static const Color primary = Color(0xFF6366F1);
+  /// Default accent (orange) — same as AppConfig.accentOptions[0].
+  static const Color primary = Color(0xFFEA580C);
 
   static const Color ink = Color(0xFF1C1C1E);
   static const Color inkSecondary = Color(0xFF6B7280);

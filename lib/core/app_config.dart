@@ -153,7 +153,7 @@ class AppConfig extends ChangeNotifier {
   bool _gettingStartedDone = false;
   List<String> _searchHistory = [];
   bool _ready = false;
-  int _accentIndex = 7; // indigo
+  int _accentIndex = 0; // orange (app default)
   String _uiLocaleCode = 'th';
   String _uiFontId = kDefaultUiFontId;
   double _uiScale = kDefaultUiScale;
@@ -580,10 +580,10 @@ class AppConfig extends ChangeNotifier {
     var accentKey = prefs.getString(_keyAccentKey);
     if (accentKey == null) {
       final legacy = prefs.getInt(_keyAccentIndex);
-      accentKey = legacy != null && legacy >= 0 && legacy < _legacyAccentKeys.length ? _legacyAccentKeys[legacy] : 'indigo';
+      accentKey = legacy != null && legacy >= 0 && legacy < _legacyAccentKeys.length ? _legacyAccentKeys[legacy] : 'orange';
     }
     final ai = accentKeys.indexOf(accentKey);
-    _accentIndex = ai < 0 ? accentKeys.indexOf('indigo') : ai;
+    _accentIndex = ai < 0 ? accentKeys.indexOf('orange') : ai;
     _uiLocaleCode = prefs.getString(_keyUiLocale) == 'en' ? 'en' : 'th';
     _uiFontId = resolveUiFontId(prefs.getString(_keyUiFont));
     _uiScale = resolveUiScale(prefs.getDouble(_keyUiScale));
