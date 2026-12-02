@@ -57,9 +57,6 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
   String _view = 'kanban';
   WsViewPrefs _views = WsViewPrefs.initial();
   List<Map<String, dynamic>> _sprints = [];
-
-  /// Cover banner folds away once the content scrolls (comes back at the top).
-  bool _coverFolded = false;
   NxListQuery _q = const NxListQuery();
   late final NxListPrefs _prefs = NxListPrefs('ws_board_${_boardId}_${context.read<AppConfig>().prefsScope}');
   final Set<String> _selected = {};
@@ -145,52 +142,6 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
     if (next == null || !mounted) return;
     setState(() => _board = {..._board, ...next});
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('บันทึกรูปปกและไอคอนแล้ว'))));
-  }
-
-  /// Cover picture strip under the header (only when the board has a cover).
-  Widget _coverStrip(BuildContext context) {
-    final api = context.read<AppConfig>().apiClient;
-    final has = boardImageUrl(_board, api.absoluteUrl) != null;
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      alignment: Alignment.topCenter,
-      child: !has || _coverFolded
-          ? const SizedBox(width: double.infinity)
-          : Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: GestureDetector(
-                onTap: _editLook,
-                child: ClipRRect(
-                  key: const ValueKey('ws-board-cover-strip'),
-                  borderRadius: BorderRadius.circular(18),
-                  child: SizedBox(
-                    height: 92,
-                    child: Stack(fit: StackFit.expand, children: [
-                      WsBoardVisual(board: _board, resolve: api.absoluteUrl),
-                      // Soft fade so the picture sits calmly above the tabs.
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Colors.transparent, Colors.black.withValues(alpha: 0.18)],
-                          ),
-                        ),
-                      ),
-                    ]),
-                  ),
-                ),
-              ),
-            ),
-    );
-  }
-
-  bool _onScroll(ScrollNotification n) {
-    if (n.metrics.axis != Axis.vertical) return false;
-    final fold = n.metrics.pixels > 24;
-    if (fold != _coverFolded) setState(() => _coverFolded = fold);
-    return false;
   }
 
   Future<void> _moveToSprint(Map<String, dynamic> item, String? sprintId) async {
@@ -569,7 +520,6 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       body: Column(
         children: [
           toolbar,
-          _coverStrip(context),
           WsViewTabs(
             views: _views.visible,
             value: _view,
@@ -590,7 +540,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
               ),
             ],
           ),
-          Expanded(child: NotificationListener<ScrollNotification>(onNotification: _onScroll, child: body)),
+          Expanded(child: body),
         ],
       ),
     );

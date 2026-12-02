@@ -445,19 +445,22 @@ void main() {
   });
 
   group('board look & polish', () {
-    testWidgets('board page: cover strip, status stripe on cards, cover & icon from the menu', (tester) async {
+    testWidgets('board page: no cover banner, status stripe on cards, cover & icon from the menu', (tester) async {
       final a = await pumpBoard(tester, extra: {
         'GET /api/boards/1': {'id': 1, 'code': 'QAM', 'name': '[QA] Mobile board', 'icon': 'rocket', 'color': '#F59E0B', 'image_url': '/uploads/boards/1/cover.png'},
         'POST /api/boards/upload-cover': {'url': '/uploads/boards/covers/new.png'},
         'PUT /api/boards/1': {'id': 1},
       });
-      expect(find.byKey(const ValueKey('ws-board-cover-strip')), findsOneWidget);
+      // No cover banner on the board page — the work starts right under the header.
+      expect(find.byKey(const ValueKey('ws-board-cover-strip')), findsNothing);
       await tapView(tester, 'kanban');
       expect(find.byKey(const ValueKey('ws-card-stripe')), findsWidgets);
 
       debugCommentFilePicker = (_) async => [(name: 'cover.jpg', bytes: Uint8List.fromList(List.filled(64, 1)), mime: 'image/jpeg')];
       addTearDown(() => debugCommentFilePicker = null);
-      await tester.tap(find.byKey(const ValueKey('ws-board-cover-strip')));
+      await tester.tap(find.byTooltip('เพิ่มเติม').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('รูปปกและไอคอน'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ws-look-gallery')));
       await _settle(tester, 4);
