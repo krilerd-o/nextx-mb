@@ -92,6 +92,72 @@ class _OmniChannelsScreenState extends State<OmniChannelsScreen> with ReloadOnBu
     }
   }
 
+  /// Older messages / media of the last N days (the web's "ซิงค์ย้อนหลัง").
+  Future<void> _syncHistory(OmniChannel ch) async {
+    final days = await showModalBottomSheet<int>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 4), child: Text(tr('ซิงค์ย้อนหลัง'), style: Theme.of(ctx).textTheme.titleMedium)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(tr('ดึงรูป/ไฟล์และข้อมูลที่ยังไม่ได้เก็บจากแพลตฟอร์ม อาจใช้เวลาหลายนาที'), style: Theme.of(ctx).textTheme.bodySmall),
+          ),
+          for (final d in const [7, 14, 30])
+            ListTile(key: ValueKey('omni-ch-history-$d'), leading: const Icon(NxI.clock), title: Text('$d ${tr('วันล่าสุด')}'), onTap: () => Navigator.pop(ctx, d)),
+        ]),
+      ),
+    );
+    if (days == null || !mounted) return;
+    setState(() => _busy[ch.id] = 'history');
+    try {
+      final r = await _api.omniSyncHistory(ch.id, sinceDays: days);
+      final ok = r['ok'] != false;
+      if (mounted) setState(() => _result[ch.id] = (ok: ok, text: tr(ok ? 'ซิงค์ย้อนหลังเสร็จแล้ว' : 'ซิงค์ย้อนหลังไม่สำเร็จ')));
+    } catch (e) {
+      if (mounted) setState(() => _result[ch.id] = (ok: false, text: formatApiError(e)));
+    } finally {
+      if (mounted) setState(() => _busy.remove(ch.id));
+    }
+  }
+
+  Future<void> _logs(OmniChannel ch) async {
+    final future = _api.getOmniSyncLogs(ch.id, limit: 20);
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.sizeOf(ctx).height * 0.6,
+        child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: future,
+          builder: (ctx, snap) {
+            if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+            final rows = snap.data ?? const [];
+            if (rows.isEmpty) return Center(child: Text(tr(snap.hasError ? 'โหลดประวัติไม่สำเร็จ' : 'ยังไม่มีประวัติการซิงค์')));
+            return ListView(children: [
+              Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(tr('ประวัติการซิงค์'), style: Theme.of(ctx).textTheme.titleMedium)),
+              for (final r in rows)
+                ListTile(
+                  dense: true,
+                  leading: Icon(r['ok'] == false || r['ok'] == 0 ? NxI.warningCircle : NxI.checkCircle,
+                      color: r['ok'] == false || r['ok'] == 0 ? Theme.of(ctx).colorScheme.error : const Color(0xFF16A34A)),
+                  title: Text(tr(switch ('${r['sync_type']}') { 'history' => 'ซิงค์ย้อนหลัง', 'health' => 'ตรวจสุขภาพ', 'test' => 'ทดสอบการเชื่อมต่อ', _ => 'ซิงค์' })),
+                  subtitle: Text([
+                    if (r['created_at'] != null) chatRoomTime('${r['created_at']}'),
+                    if ('${r['error'] ?? ''}'.isNotEmpty) '${r['error']}' else if (r['summary'] is String && '${r['summary']}'.isNotEmpty) '${r['summary']}',
+                  ].join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis),
+                ),
+            ]);
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _botProfile(OmniChannel ch) async {
     final future = _api.getOmniBotProfile(ch.id, refresh: true);
     await showModalBottomSheet<void>(
@@ -190,6 +256,8 @@ class _OmniChannelsScreenState extends State<OmniChannelsScreen> with ReloadOnBu
             ActionChip(key: ValueKey('omni-ch-sync-${ch.id}'), avatar: const Icon(NxI.arrowsClockwise, size: 16), label: Text(tr('ซิงค์ตอนนี้')), onPressed: busy == null ? () => _run(ch, 'sync') : null),
             ActionChip(key: ValueKey('omni-ch-test-${ch.id}'), avatar: const Icon(NxI.plug, size: 16), label: Text(tr('ทดสอบการเชื่อมต่อ')), onPressed: busy == null ? () => _run(ch, 'test') : null),
             ActionChip(key: ValueKey('omni-ch-health-${ch.id}'), avatar: const Icon(NxI.heartbeat, size: 16), label: Text(tr('ตรวจสุขภาพ')), onPressed: busy == null ? () => _run(ch, 'health') : null),
+            ActionChip(key: ValueKey('omni-ch-history-${ch.id}'), avatar: const Icon(NxI.clock, size: 16), label: Text(tr('ซิงค์ย้อนหลัง')), onPressed: busy == null ? () => _syncHistory(ch) : null),
+            ActionChip(key: ValueKey('omni-ch-logs-${ch.id}'), avatar: const Icon(NxI.listFilter, size: 16), label: Text(tr('ประวัติการซิงค์')), onPressed: () => _logs(ch)),
             if (ch.platformId == 'line' || ch.platformId == 'telegram')
               ActionChip(key: ValueKey('omni-ch-bot-${ch.id}'), avatar: const Icon(NxI.robot, size: 16), label: Text(tr('โปรไฟล์บอท')), onPressed: () => _botProfile(ch)),
           ]),

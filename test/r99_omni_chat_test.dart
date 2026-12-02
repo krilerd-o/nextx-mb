@@ -28,6 +28,7 @@ import 'package:nextx_mobile/services/realtime_service.dart';
 import 'package:nextx_mobile/screens/omni/omni_channels_screen.dart';
 import 'package:nextx_mobile/screens/omni/omni_conversation_screen.dart';
 import 'package:nextx_mobile/screens/omni/omni_inbox_screen.dart';
+import 'package:nextx_mobile/screens/omni/omni_pickers.dart';
 
 import 'support/fake_api.dart';
 
@@ -494,6 +495,109 @@ void main() {
       expect(m.progress, 0.4);
       expect(m.localFile, isNotNull);
       expect(OmniMessage({'_state': 'queued'}).queued, isTrue);
+    });
+  });
+
+  group('round 2 (B): same as the web', () {
+    test('categories, bot providers, coupon text', () {
+      final official = OmniConversation({'platform': 'line', 'conversation_category': 'official'});
+      final group = OmniConversation({..._convs[3]});
+      expect(official.category, 'official');
+      expect(group.category, 'group');
+      expect(const OmniListOptions(threadType: 'official').accepts(official), isTrue);
+      expect(const OmniListOptions(threadType: 'group').accepts(official), isFalse);
+      expect(const OmniListOptions(threadType: 'user').accepts(OmniConversation(_convs[0])), isTrue);
+      expect([for (final p in omniBotProviders('line')) p.$1], ['line_oa', 'kati']);
+      expect([for (final p in omniBotProviders('facebook')) p.$1], ['platform_native', 'kati']);
+      expect(OmniConversation({'platform': 'line'}).chatbotProviderEffective, 'line_oa');
+      final text = omniCouponText({'code': 'SALE10', 'discount_type': 'percent', 'discount_value': 10, 'min_subtotal': 500, 'ends_at': '2027-01-31T00:00:00Z'});
+      expect(text, contains('ลด 10%'));
+      expect(text, contains('ขั้นต่ำ ฿500'));
+      expect(text, contains('โค้ด: SALE10'));
+    });
+
+    testWidgets('quick replies fill {{customer_name}} / {{business_name}}', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]), extra: {
+        'GET /api/ai/knowledge': {
+          'items': [
+            {'id': 9, 'type': 'social_reply', 'title': 'ทักชื่อ', 'content': 'สวัสดีคุณ{{customer_name}} จาก {{business_name}}'},
+          ],
+        },
+      }, session: const SessionState(accessToken: 't', userId: '2', businessId: '1', businessName: 'ร้านดี', displayName: 'คุณบี', menusLoaded: true, menuKeys: ['social-platform']));
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), '/ทัก');
+      await _settle(tester, 6);
+      await tester.tap(find.byKey(const ValueKey('omni-quick-9')));
+      await _settle(tester, 3);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('chat-input'))).controller!.text, 'สวัสดีคุณสมชาย จาก ร้านดี');
+      await _settle(tester, 50);
+    });
+
+    testWidgets('"+" → File Manager sends the file by file_id; coupon fills the composer', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]), extra: {
+        'GET /api/files': {
+          'folders': [],
+          'files': [
+            {'id': 77, 'file_name': 'โบรชัวร์.pdf', 'mime_type': 'application/pdf', 'file_size': 2048, 'storage_path': 'files/b.pdf'},
+          ],
+          'breadcrumb': [],
+        },
+        'GET /api/commercial/store-coupons': {
+          'list': [
+            {'id': 3, 'code': 'NEW50', 'discount_type': 'fixed', 'discount_value': 50, 'is_active': true},
+            {'id': 4, 'code': 'OLD', 'discount_type': 'fixed', 'discount_value': 20, 'is_active': false},
+          ],
+        },
+      });
+      await tester.tap(find.byKey(const ValueKey('chat-plus')));
+      await _settle(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('chat-attach-x:file-manager')));
+      await _settle(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('omni-fm-file-77')));
+      await _settle(tester, 8);
+      final send = a.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/social/conversations/11/messages');
+      expect(_json(send)['file_id'], 77);
+
+      await tester.tap(find.byKey(const ValueKey('chat-plus')));
+      await _settle(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('chat-attach-x:coupon')));
+      await _settle(tester, 8);
+      expect(find.byKey(const ValueKey('omni-coupon-4')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('omni-coupon-3')));
+      await _settle(tester, 6);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('chat-input'))).controller!.text, contains('โค้ด: NEW50'));
+      await _settle(tester, 50);
+    });
+
+    testWidgets('bot provider choice while the chatbot is on', (tester) async {
+      final bot = _conv(11, name: 'สมชาย', bot: true);
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: bot), extra: {'GET /api/social/conversations/11': bot});
+      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await _settle(tester, 10);
+      await tester.tap(find.byKey(const ValueKey('omni-bot-provider-kati')));
+      await _settle(tester, 6);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['chatbot_provider'], 'kati');
+      await _settle(tester, 50);
+    });
+
+    testWidgets('channels: history sync for 30 days and the sync log', (tester) async {
+      final (a, _) = await _pump(tester, const OmniChannelsScreen(), extra: {
+        'POST /api/social/channels/5/sync-history': {'ok': true},
+        'GET /api/social/channels/5/sync-logs': {
+          'list': [
+            {'id': 1, 'sync_type': 'history', 'ok': true, 'created_at': _iso(const Duration(minutes: 3))},
+            {'id': 2, 'sync_type': 'manual', 'ok': false, 'error': 'token หมดอายุ', 'created_at': _iso(const Duration(hours: 1))},
+          ],
+        },
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-ch-history-5')));
+      await _settle(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('omni-ch-history-30')));
+      await _settle(tester, 8);
+      expect(_json(a.calls.lastWhere((c) => c.path.endsWith('/sync-history')))['since_days'], 30);
+      expect(find.textContaining('ซิงค์ย้อนหลังเสร็จแล้ว'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-ch-logs-5')));
+      await _settle(tester, 8);
+      expect(find.textContaining('token หมดอายุ'), findsOneWidget);
     });
   });
 }

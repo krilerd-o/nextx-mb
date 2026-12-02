@@ -27,6 +27,20 @@ extension OmniApi on ApiClient {
 
   Future<Map<String, dynamic>> omniHealthCheck(String id) async => _dataMap(await _send('POST', '/api/social/channels/$id/health-check'));
 
+  /// `POST /channels/:id/sync-history` — fetch older messages / media of the last [sinceDays] days.
+  Future<Map<String, dynamic>> omniSyncHistory(String id, {int sinceDays = 14, String mode = 'media'}) async =>
+      _dataMap(await _send('POST', '/api/social/channels/$id/sync-history', data: {'since_days': sinceDays, 'mode': mode}));
+
+  /// Store coupons that can still be used (`GET /api/commercial/store-coupons`).
+  Future<List<Map<String, dynamic>>> getOmniCoupons() async {
+    final d = _dataMap(await _send('GET', '/api/commercial/store-coupons'));
+    final now = DateTime.now();
+    return [
+      for (final c in extractMapList(d['list'] ?? d['items']))
+        if (c['is_active'] != false && c['is_active'] != 0 && (DateTime.tryParse('${c['ends_at'] ?? ''}')?.isAfter(now) ?? true)) c,
+    ];
+  }
+
   Future<List<Map<String, dynamic>>> getOmniSyncLogs(String id, {int limit = 10}) async =>
       extractMapList(_dataMap(await _send('GET', '/api/social/channels/$id/sync-logs', query: {'limit': '$limit'}))['list']);
 

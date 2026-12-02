@@ -309,6 +309,19 @@ class _InfoSheetState extends State<_InfoSheet> {
           value: c.chatbotOn,
           onChanged: _busy ? null : (v) => _patch({'chatbot_enabled': v}, local: {'chatbot_enabled': v, 'chatbot_active': v}),
         ),
+        if (c.chatbotOn)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final (k, l) in omniBotProviders(c.platformId))
+                ChoiceChip(
+                  key: ValueKey('omni-bot-provider-$k'),
+                  label: Text(tr(l)),
+                  selected: c.chatbotProviderEffective == k,
+                  onSelected: _busy ? null : (_) => _patch({'chatbot_provider': k}, local: {'chatbot_provider': k, 'chatbot_provider_effective': k}),
+                ),
+            ]),
+          ),
         section('ลูกค้าใน CRM'),
         if (c.crmId != null && c.crmModule != null)
           ListTile(

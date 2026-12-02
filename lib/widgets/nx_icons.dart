@@ -256,6 +256,7 @@ class NxI {
   static const plug = LucideIcons300.plug;
   static const botMessage = LucideIcons300.botMessageSquare;
   static const listFilter = LucideIcons300.listFilter;
+  static const ticket = LucideIcons300.ticket;
   static const userCheck = LucideIcons300.userCheck;
   static const wandSparkles = LucideIcons300.wandSparkles;
 

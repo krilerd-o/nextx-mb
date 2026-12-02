@@ -744,7 +744,7 @@ class _OmniFilterSheetState extends State<OmniFilterSheet> {
           ],
           section('ประเภทแชท'),
           Wrap(spacing: 8, children: [
-            for (final (k, l) in const [('user', 'แชทส่วนตัว'), ('group', 'กลุ่ม')])
+            for (final (k, l) in kOmniCategories)
               FilterChip(
                 key: ValueKey('omni-filter-thread-$k'),
                 label: Text(tr(l)),

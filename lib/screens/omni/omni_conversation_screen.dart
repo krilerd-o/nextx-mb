@@ -24,6 +24,7 @@ import '../../widgets/nx_skeleton.dart';
 import '../chat/room/chat_composer.dart';
 import 'omni_composer_extras.dart';
 import 'omni_conversation_info.dart';
+import 'omni_pickers.dart';
 import 'omni_message_bubble.dart';
 import 'omni_widgets.dart';
 
@@ -482,13 +483,52 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, stickerPackageId: pkg, stickerId: sid), queue: {'sticker': [pkg, sid]});
   }
 
+  /// A file that is already in File Manager: no upload, send by `file_id`.
+  Future<void> _sendFromFileManager() async {
+    final f = await showOmniFileManagerPicker(context);
+    if (f == null || !mounted) return;
+    final fileId = f['id'] is num ? (f['id'] as num).toInt() : int.tryParse('${f['id']}');
+    if (fileId == null) return;
+    final name = '${f['file_name'] ?? f['name'] ?? 'file'}';
+    final mime = '${f['mime_type'] ?? ''}';
+    final cid = _clientId();
+    _addLocal({
+      ..._me(),
+      'id': cid,
+      'content': '',
+      'message_type': mime.startsWith('image/') ? 'image' : 'file',
+      '_state': 'sending',
+      '_fm': fileId,
+      'attachments': [
+        {'url': f['storage_path'] != null ? '/uploads/${f['storage_path']}' : f['url'], 'file_name': name, 'mime_type': mime, 'file_size': f['file_size']},
+      ],
+    });
+    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, fileId: fileId));
+  }
+
+  Future<void> _pickCoupon() async {
+    final text = await showOmniCouponPicker(context);
+    if (text == null || !mounted) return;
+    _fillComposer(_controller.text.trim().isEmpty ? text : '${_controller.text.trim()}\n\n$text');
+  }
+
+  /// `{{customer_name}}` / `{{business_name}}` in saved replies (same as the web).
+  String _applyVars(String text) {
+    final s = context.read<AppConfig>().session;
+    final vars = {'customer_name': _conv.name, 'business_name': s.businessName ?? ''};
+    return text.replaceAllMapped(RegExp(r'\{\{(\w+)\}\}'), (m) => vars[m[1]] ?? m[0]!);
+  }
+
   Future<void> _retry(OmniMessage m) async {
     final cid = m.id;
     _setLocal(cid, {'_state': 'sending', '_offline': false, '_progress': null});
     final body = m.raw['_body'];
     final file = m.raw['_file'];
     final sticker = m.raw['_sticker'];
-    if (body is Map) {
+    final fm = m.raw['_fm'];
+    if (fm is int) {
+      await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, fileId: fm));
+    } else if (body is Map) {
       await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: '${body['content']}', replyToId: body['reply']?.toString()));
     } else if (file is ({Uint8List bytes, String name})) {
       await _deliver(cid, () => _uploadAndSend(cid, file));
@@ -928,7 +968,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     final scope = context.read<AppConfig>().businessScope;
     Widget? above;
     if (_slashQuery != null && _quickReplies != null) {
-      above = OmniQuickReplyList(items: _quickReplies!, query: _slashQuery!, onPick: _fillComposer);
+      above = OmniQuickReplyList(items: _quickReplies!, query: _slashQuery!, onPick: (t) => _fillComposer(_applyVars(t)));
     } else if (_aiSuggestions != null) {
       above = OmniSuggestionBar(loading: _aiLoading, suggestions: _aiSuggestions!, onPick: _fillComposer, onClose: () => setState(() => _aiSuggestions = null));
     }
@@ -946,6 +986,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
               'body': OmniMessage(_replyTo!).text.isEmpty ? tr(omniKindLabel(OmniMessage(_replyTo!).type)) : OmniMessage(_replyTo!).text,
             },
       onCancelReply: () => setState(() => _replyTo = null),
+      extraAttach: [
+        ChatAttachExtra(key: 'file-manager', icon: NxI.folder, label: 'คลังไฟล์', color: const Color(0xFF6366F1), onTap: _sendFromFileManager),
+        ChatAttachExtra(key: 'coupon', icon: NxI.ticket, label: 'คูปอง', color: const Color(0xFFEC4899), onTap: _pickCoupon),
+      ],
       extraTools: [
         if (_aiOn('ai_suggest_reply')) IconButton(
           key: const ValueKey('omni-ai-suggest'),

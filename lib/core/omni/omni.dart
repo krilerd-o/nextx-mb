@@ -84,6 +84,12 @@ class OmniConversation {
   /// `user` (1:1), `group`, `room` (LINE) — from the server's addThreadType.
   String get threadType => (_str(raw['thread_type']) ?? _str(raw['source_type']) ?? 'user').toLowerCase();
   bool get isGroup => threadType == 'group' || threadType == 'room' || threadType == 'supergroup';
+
+  /// Web tab: `friend` | `group` | `official` | `openchat` (server `conversation_category`).
+  String get category => (_str(raw['conversation_category']) ?? (isGroup ? 'group' : 'friend')).toLowerCase();
+
+  /// Bot used when the chatbot is on: `line_oa` | `platform_native` | `kati`.
+  String get chatbotProviderEffective => (_str(raw['chatbot_provider_effective']) ?? chatbotProvider ?? (platformId == 'line' ? 'line_oa' : 'platform_native')).toLowerCase();
   String? get crmModule => _str(raw['crm_related_module']);
   String? get crmId => _str(raw['crm_related_id']);
   String? get crmLabel => _str(raw['crm_related_label']);
@@ -116,7 +122,7 @@ class OmniListOptions {
   const OmniListOptions({this.platform, this.threadType, this.pinnedOnly = false, this.chatbotOnly = false, this.hideUnfollowed = false});
   final String? platform;
 
-  /// `user` (1:1 only) or `group` (groups / rooms).
+  /// Chat category: `friend` (1:1) | `group` | `official` | `openchat`. (`user` = friend.)
   final String? threadType;
   final bool pinnedOnly;
   final bool chatbotOnly;
@@ -136,8 +142,10 @@ class OmniListOptions {
 
   bool accepts(OmniConversation c) {
     if (platform != null && c.platformId != platform) return false;
-    if (threadType == 'user' && c.isGroup) return false;
-    if (threadType == 'group' && !c.isGroup) return false;
+    if (threadType != null) {
+      final want = threadType == 'user' ? 'friend' : threadType;
+      if (c.category != want) return false;
+    }
     if (pinnedOnly && !c.pinned) return false;
     if (chatbotOnly && !c.chatbotOn) return false;
     if (hideUnfollowed && c.unfollowed) return false;
@@ -282,6 +290,14 @@ class OmniMessage {
     return null;
   }
 }
+
+/// Chat categories shown in the filter sheet (the web's tabs).
+const kOmniCategories = [('friend', 'แชทส่วนตัว'), ('group', 'กลุ่ม'), ('official', 'บัญชีทางการ'), ('openchat', 'OpenChat')];
+
+/// Bots a platform can use (NEXTX `allowedChatbotProviders`).
+List<(String, String)> omniBotProviders(String platformId) => platformId == 'line'
+    ? const [('line_oa', 'LINE OA (ตอบอัตโนมัติใน LINE OA Manager)'), ('kati', 'KATI Bot')]
+    : const [('platform_native', 'บอทของแพลตฟอร์ม'), ('kati', 'KATI Bot')];
 
 /// Label for a message kind without a body of its own (list preview, reply quote).
 String omniKindLabel(String type) => switch (type) {
