@@ -9,7 +9,7 @@ import '../../core/i18n.dart';
 import '../../core/thai_time.dart';
 import '../../core/workspace_models.dart';
 import '../../widgets/app_bottom_sheet.dart';
-import '../../widgets/comments/nx_comment_composer.dart';
+import '../../widgets/comments/nx_comment_composer.dart' show NxMentionField, PickedCommentFile, pickCommentFiles, kCommentMaxFileBytes, kCommentMaxFiles;
 import '../../widgets/comments/nx_comments_controller.dart';
 import '../../widgets/fields/nx_field_chrome.dart';
 import '../../widgets/nx_confirm_sheet.dart';
@@ -396,30 +396,6 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
     setState(() => _when = DateTime(d.year, d.month, d.day, t?.hour ?? _when.hour, t?.minute ?? _when.minute));
   }
 
-  Future<void> _pickStatus() async {
-    if (widget.lockedStatusId != null) return;
-    HapticFeedback.selectionClick();
-    final picked = await showAppBottomSheet<String>(
-      context: context,
-      title: tr('สถานะหลังลงเวลา'),
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final s in widget.statuses)
-            ListTile(
-              key: ValueKey('ws-log-status-${s.id}'),
-              leading: Container(width: 12, height: 12, decoration: BoxDecoration(color: s.color, shape: BoxShape.circle)),
-              title: Text(s.label),
-              subtitle: s.id == widget.currentStatusId ? Text(tr('สถานะปัจจุบัน')) : null,
-              trailing: s.id == _status ? const Icon(NxI.check) : null,
-              onTap: () => Navigator.pop(context, s.id),
-            ),
-          const SizedBox(height: 12),
-        ]),
-      ),
-    );
-    if (picked != null && mounted) setState(() => _status = picked);
-  }
-
   void _submit() {
     final m = parseDuration(_spent.text);
     if (m == null) {
@@ -449,197 +425,348 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
     );
   }
 
+  /// "Started" and "remaining" are rarely changed — folded away under "ตัวเลือกเพิ่มเติม".
+  bool _more = false;
+
+  bool get _startedNow => thaiNow().difference(_when).inMinutes.abs() < 2;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     String two(int n) => n.toString().padLeft(2, '0');
     final spentNow = parseDuration(_spent.text) ?? 0;
-    final current = widget.statuses.where((s) => s.id == _status).firstOrNull;
-    final showSummary = !widget.edit && (widget.logged != null || widget.estimate != null);
+    final logged = widget.logged;
+    final est = widget.estimate ?? 0;
+    final whenText = _startedNow ? tr('ตอนนี้') : '${_when.day}/${_when.month} ${two(_when.hour)}:${two(_when.minute)}';
+    final remainText = _remain.text.trim().isEmpty ? '—' : _remain.text.trim();
+    Widget label(String t) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(tr(t), style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurfaceVariant)),
+        );
+
     return SingleChildScrollView(
       // showAppBottomSheet already lifts the sheet above the keyboard.
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (showSummary) ...[
-            // One line + bar: logged (with this entry) against the estimate.
-            Container(
-              key: const ValueKey('ws-log-summary'),
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-              decoration: BoxDecoration(color: cs.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(16)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  Text(tr('ลงแล้ว'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-                  const SizedBox(width: 6),
-                  Text(formatMinutes((widget.logged ?? 0) + spentNow), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: cs.primary)),
-                  const Spacer(),
-                  if ((widget.estimate ?? 0) > 0)
-                    Text('${tr('ประมาณ')} ${formatMinutes(widget.estimate)}', style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-                ]),
-                if ((widget.estimate ?? 0) > 0) ...[
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: math.min(1, ((widget.logged ?? 0) + spentNow) / widget.estimate!),
-                      minHeight: 6,
-                      color: (widget.logged ?? 0) + spentNow > widget.estimate! ? cs.error : const Color(0xFF10B981),
-                      backgroundColor: cs.surface,
+          // ① How long — one big field, quick amounts right under it.
+          TextField(
+            key: const ValueKey('ws-log-spent'),
+            controller: _spent,
+            autofocus: widget.minutes == null && widget.comment == null,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800, color: cs.primary),
+            decoration: InputDecoration(
+              hintText: '0m',
+              hintStyle: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800, color: cs.outlineVariant),
+              errorText: _error,
+              errorMaxLines: 2,
+              filled: true,
+              fillColor: cs.primary.withValues(alpha: 0.06),
+              contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: cs.primary, width: 1.5)),
+            ),
+            onChanged: (_) => setState(() {
+              _error = null;
+              _autoRemain();
+            }),
+          ),
+          const SizedBox(height: 8),
+          Row(children: [
+            for (final (m, l) in const [(15, '+15m'), (30, '+30m'), (60, '+1h'), (120, '+2h'), (240, '+4h')])
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: InkWell(
+                    key: ValueKey('ws-log-add-$m'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _chip(m),
+                    child: Container(
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.8)),
+                      ),
+                      child: Text(l, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600)),
                     ),
                   ),
-                ],
-              ]),
-            ),
-            const SizedBox(height: 12),
-          ],
-          // Time spent | remaining side by side, quick amounts in one scrolling row below.
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: TextField(
-                key: const ValueKey('ws-log-spent'),
-                controller: _spent,
-                autofocus: widget.minutes == null && widget.comment == null,
-                decoration: InputDecoration(
-                  labelText: '${tr('เวลาที่ใช้')} *',
-                  hintText: '1h 30m',
-                  errorText: _error,
-                  errorMaxLines: 2,
-                  prefixIcon: const Icon(NxI.timer, size: 20),
                 ),
-                onChanged: (_) => setState(() {
-                  _error = null;
-                  _autoRemain();
-                }),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                key: const ValueKey('ws-log-remaining'),
-                controller: _remain,
-                decoration: InputDecoration(
-                  labelText: tr('คงเหลือ'),
-                  hintText: '2h',
-                  // Worked out from the time spent until the user types their own.
-                  suffixText: _remainBase != null && !_remainTouched ? tr('อัตโนมัติ') : null,
-                  suffixStyle: theme.textTheme.labelSmall?.copyWith(color: cs.primary),
-                ),
-                onChanged: (_) => setState(() => _remainTouched = true),
-              ),
-            ),
           ]),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (final (m, l) in const [(15, '+15m'), (30, '+30m'), (60, '+1h'), (120, '+2h'), (240, '+4h'), (480, '+8h')])
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    label: Text(l),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _chip(m),
-                  ),
-                ),
-            ]),
-          ),
+          if (!widget.edit && logged != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              key: const ValueKey('ws-log-summary'),
+              est > 0
+                  ? '${tr('รวมแล้ว')} ${formatMinutes(logged + spentNow)} / ${tr('ประมาณ')} ${formatMinutes(est)}'
+                  : '${tr('รวมแล้ว')} ${formatMinutes(logged + spentNow)}',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: est > 0 && logged + spentNow > est ? cs.error : cs.onSurfaceVariant,
+              ),
+            ),
+          ],
+
+          // ② Status after logging — tap a colour, no extra sheet.
           if (_showStatus) ...[
-            const SizedBox(height: 10),
-            NxOutlinedTapField(
-              key: const ValueKey('ws-log-status'),
-              label: 'สถานะหลังลงเวลา',
-              isEmpty: current == null,
-              prefixIcon: Icon(NxI.flag, color: current?.color),
-              suffixIcon: widget.lockedStatusId != null ? const Icon(NxI.lock) : const Icon(NxI.caretDown),
-              onTap: widget.lockedStatusId != null ? null : _pickStatus,
-              child: current == null
-                  ? const SizedBox.shrink()
-                  : Row(children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                        decoration: BoxDecoration(color: current.color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(8)),
-                        child: Text(current.label, style: TextStyle(color: current.color, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 18),
+            label('สถานะหลังลงเวลา'),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final s in widget.statuses)
+                () {
+                  final on = s.id == _status;
+                  final locked = widget.lockedStatusId != null && s.id != widget.lockedStatusId;
+                  return Opacity(
+                    opacity: locked ? 0.4 : 1,
+                    child: InkWell(
+                      key: ValueKey('ws-log-status-${s.id}'),
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: locked || widget.lockedStatusId != null
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _status = s.id);
+                            },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: on ? s.color : s.color.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (on) ...[const Icon(NxI.check, size: 14, color: Colors.white), const SizedBox(width: 4)],
+                          Text(
+                            s.label,
+                            style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700, color: on ? Colors.white : s.color),
+                          ),
+                        ]),
                       ),
-                      if (_status != widget.currentStatusId) ...[
-                        const SizedBox(width: 8),
-                        Flexible(child: Text(tr('จะเปลี่ยนสถานะเมื่อบันทึก'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant))),
-                      ],
-                    ]),
-            ),
+                    ),
+                  );
+                }(),
+            ]),
           ],
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(
-              child: NxOutlinedTapField(
-                label: 'เริ่มทำเมื่อ',
-                isEmpty: false,
-                prefixIcon: const Icon(NxI.calendarBlank),
-                suffixIcon: const Icon(NxI.caretDown),
-                onTap: _pickWhen,
-                child: Text('${_when.day}/${_when.month}/${uiYear(_when.year)} ${two(_when.hour)}:${two(_when.minute)}'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            ActionChip(
-              key: const ValueKey('ws-log-now'),
-              avatar: const Icon(NxI.clock, size: 16),
-              label: Text(tr('ตอนนี้')),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                setState(() => _when = thaiNow());
-              },
-            ),
-          ]),
-          const SizedBox(height: 12),
-          if (widget.comment != null) ...[
-            Text.rich(
-              TextSpan(children: [
-                TextSpan(text: tr('รายละเอียดงาน'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                TextSpan(text: '  ${tr('(ไม่บังคับ · จะเป็นคอมเมนต์ในงาน)')}', style: TextStyle(color: cs.onSurfaceVariant)),
-              ]),
-              style: theme.textTheme.labelMedium,
-            ),
-            const SizedBox(height: 6),
-            NxCommentComposer(
-              controller: widget.comment!,
-              showSend: false,
-              hint: 'ทำอะไรไปบ้าง — พิมพ์ @ เพื่อกล่าวถึง แนบรูปหรือไฟล์ได้',
-            ),
-          ] else ...[
+
+          // ③ What was done — becomes a comment on the task.
+          const SizedBox(height: 18),
+          label('ทำอะไรไปบ้าง'),
+          if (widget.comment != null)
+            _LogNote(controller: widget.comment!)
+          else ...[
             TextField(
               key: const ValueKey('ws-log-desc'),
               controller: _desc,
               minLines: 2,
               maxLines: 5,
-              decoration: InputDecoration(labelText: tr('รายละเอียดงาน')),
+              decoration: InputDecoration(
+                hintText: tr('รายละเอียดงาน'),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+              ),
             ),
             if (widget.edit)
               CheckboxListTile(
                 key: const ValueKey('ws-log-update-comment'),
                 contentPadding: EdgeInsets.zero,
+                dense: true,
                 controlAffinity: ListTileControlAffinity.leading,
                 value: widget.hasComment == true && _updateComment,
                 onChanged: widget.hasComment == true ? (v) => setState(() => _updateComment = v ?? false) : null,
                 title: Text(tr('อัปเดตคอมเมนต์ด้วย')),
-                subtitle: Text(
-                  tr(widget.hasComment == true ? 'แก้ข้อความในคอมเมนต์ที่สร้างตอนลงเวลานี้ให้ตรงกัน' : 'การลงเวลานี้ไม่มีคอมเมนต์ที่ผูกไว้'),
-                  style: theme.textTheme.bodySmall,
-                ),
+                subtitle: widget.hasComment == true ? null : Text(tr('การลงเวลานี้ไม่มีคอมเมนต์ที่ผูกไว้'), style: theme.textTheme.bodySmall),
               ),
           ],
-          const SizedBox(height: 14),
+
+          // ④ Rarely changed: when it started, time remaining.
+          const SizedBox(height: 10),
+          InkWell(
+            key: const ValueKey('ws-log-more'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _more = !_more),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+              child: Row(children: [
+                Icon(NxI.slidersHorizontal, size: 16, color: cs.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _more ? tr('ตัวเลือกเพิ่มเติม') : '${tr('เริ่ม')}: $whenText${_remainBase != null || _remain.text.isNotEmpty ? ' · ${tr('คงเหลือ')} $remainText' : ''}',
+                    style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+                AnimatedRotation(turns: _more ? 0.5 : 0, duration: const Duration(milliseconds: 180), child: Icon(NxI.caretDown, size: 16, color: cs.onSurfaceVariant)),
+              ]),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            alignment: Alignment.topCenter,
+            child: !_more
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Column(children: [
+                      Row(children: [
+                        Expanded(
+                          child: NxOutlinedTapField(
+                            label: 'เริ่มทำเมื่อ',
+                            isEmpty: false,
+                            prefixIcon: const Icon(NxI.calendarBlank, size: 20),
+                            onTap: _pickWhen,
+                            child: Text('${_when.day}/${_when.month}/${uiYear(_when.year)}  ${two(_when.hour)}:${two(_when.minute)}'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ActionChip(
+                          key: const ValueKey('ws-log-now'),
+                          avatar: const Icon(NxI.clock, size: 16),
+                          label: Text(tr('ตอนนี้')),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _when = thaiNow());
+                          },
+                        ),
+                      ]),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const ValueKey('ws-log-remaining'),
+                        controller: _remain,
+                        decoration: InputDecoration(
+                          labelText: tr('เวลาคงเหลือ'),
+                          hintText: '2h',
+                          prefixIcon: const Icon(NxI.timer, size: 20),
+                          suffixText: _remainBase != null && !_remainTouched ? tr('อัตโนมัติ') : null,
+                          suffixStyle: theme.textTheme.labelSmall?.copyWith(color: cs.primary),
+                        ),
+                        onChanged: (_) => setState(() => _remainTouched = true),
+                      ),
+                    ]),
+                  ),
+          ),
+          const SizedBox(height: 12),
           KeyedSubtree(
             key: const ValueKey('ws-log-save'),
             child: NxHeroCta(
-              label: widget.edit ? 'บันทึก' : (spentNow > 0 ? '${tr('บันทึก')} ${formatMinutes(spentNow)}' : 'ลงเวลา'),
+              label: widget.edit ? 'บันทึก' : (spentNow > 0 ? '${tr('ลงเวลา')} ${formatMinutes(spentNow)}' : 'ลงเวลา'),
               onPressed: _submit,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Compact note box for the time log: one rounded field with the attach / mention
+/// buttons inside it and small file chips — posted as the task comment on save.
+class _LogNote extends StatelessWidget {
+  const _LogNote({required this.controller});
+  final NxCommentsController controller;
+
+  Future<void> _attach(BuildContext context, String source) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    List<PickedCommentFile> files;
+    try {
+      files = await pickCommentFiles(context, source);
+    } catch (_) {
+      messenger?.showSnackBar(SnackBar(content: Text(tr('เปิดกล้อง / คลังรูปไม่ได้'))));
+      return;
+    }
+    files = files.where((f) => f.bytes.length <= kCommentMaxFileBytes).toList();
+    final room = kCommentMaxFiles - controller.uploads.length;
+    if (files.length > room) files = files.take(room < 0 ? 0 : room).toList();
+    if (files.isNotEmpty) controller.addFiles(files);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([controller, controller.focus]),
+      builder: (context, _) {
+        final c = controller;
+        final focused = c.focus.hasFocus;
+        Widget tool(String key, IconData icon, String tip, VoidCallback onTap) => IconButton(
+              key: ValueKey(key),
+              tooltip: tr(tip),
+              visualDensity: VisualDensity.compact,
+              iconSize: 19,
+              color: cs.onSurfaceVariant,
+              onPressed: onTap,
+              icon: Icon(icon),
+            );
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.fromLTRB(12, 6, 4, 2),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: focused ? cs.primary : cs.outlineVariant.withValues(alpha: 0.6), width: focused ? 1.5 : 1),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            NxMentionField(
+              controller: c,
+              text: c.text,
+              focus: c.focus,
+              fieldKey: const ValueKey('ws-log-comment-input'),
+              hint: 'พิมพ์ @ เพื่อกล่าวถึง (ไม่บังคับ)',
+              suggestionsAbove: false,
+              // One box only: the field itself has no frame inside the note box.
+              decoration: InputDecoration(
+                hintText: tr('พิมพ์ @ เพื่อกล่าวถึง (ไม่บังคับ)'),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+            ),
+            if (c.uploads.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, right: 8),
+                child: Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final u in c.uploads)
+                    InputChip(
+                      key: ValueKey('ws-log-file-${u.name}'),
+                      visualDensity: VisualDensity.compact,
+                      avatar: u.status == NxUploadStatus.uploading
+                          ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, value: u.progress > 0 ? u.progress : null))
+                          : Icon(u.status == NxUploadStatus.failed ? NxI.warningCircle : (u.isImage ? NxI.image : NxI.file), size: 16, color: u.status == NxUploadStatus.failed ? cs.error : null),
+                      label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 120), child: Text(u.name, overflow: TextOverflow.ellipsis)),
+                      onPressed: u.status == NxUploadStatus.failed ? () => c.retry(u) : null,
+                      onDeleted: () => c.remove(u),
+                    ),
+                ]),
+              ),
+            Row(children: [
+              tool('ws-log-attach-camera', NxI.camera, 'ถ่ายรูป', () => _attach(context, 'camera')),
+              tool('ws-log-attach-gallery', NxI.images, 'เลือกรูป', () => _attach(context, 'gallery')),
+              tool('ws-log-attach-file', NxI.paperclip, 'แนบไฟล์', () => _attach(context, 'file')),
+              if (c.api.mentionUsers != null) tool('ws-log-mention', NxI.at, 'กล่าวถึง (@)', c.typeAt),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    tr('โพสต์เป็นคอมเมนต์'),
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+              ),
+            ]),
+          ]),
+        );
+      },
     );
   }
 }

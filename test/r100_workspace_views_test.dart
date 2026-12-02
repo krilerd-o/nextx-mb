@@ -378,17 +378,21 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ws-log-time')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ws-log-summary')), findsOneWidget);
-      expect(find.text('3h'), findsWidgets, reason: 'remaining = estimate 4h − logged 1h');
+      expect(find.textContaining('เริ่ม: ตอนนี้ · คงเหลือ 3h'), findsOneWidget, reason: 'folded line: remaining = estimate 4h − logged 1h');
       await tester.enterText(find.byKey(const ValueKey('ws-log-spent')), '1h 30m');
       await tester.pump();
-      expect(find.text('1h 30m'), findsWidgets);
-      expect(find.text('อัตโนมัติ'), findsOneWidget);
-      await tester.ensureVisible(find.byKey(const ValueKey('ws-log-status')));
-      await tester.tap(find.byKey(const ValueKey('ws-log-status')));
-      await tester.pumpAndSettle();
+      expect(find.textContaining('เริ่ม: ตอนนี้ · คงเหลือ 1h 30m'), findsOneWidget, reason: 'worked out from the time spent');
+      expect(find.text('รวมแล้ว 2h 30m / ประมาณ 4h'), findsOneWidget);
+      // Status: tap a colour pill directly.
+      await tester.ensureVisible(find.byKey(const ValueKey('ws-log-status-2')));
       await tester.tap(find.byKey(const ValueKey('ws-log-status-2')));
+      await tester.pump();
+      // Started / remaining are folded away until asked for.
+      expect(find.byKey(const ValueKey('ws-log-now')), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('ws-log-more')));
+      await tester.tap(find.byKey(const ValueKey('ws-log-more')));
       await tester.pumpAndSettle();
-      expect(find.text('จะเปลี่ยนสถานะเมื่อบันทึก'), findsOneWidget);
+      expect(find.text('อัตโนมัติ'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('ws-log-now')));
       await tester.enterText(find.byKey(const ValueKey('ws-log-comment-input')), 'แก้หน้า login เสร็จแล้ว');
       await tester.pump();
@@ -431,7 +435,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('ws-log-edit-4')));
       await tester.tap(find.byKey(const ValueKey('ws-log-edit-4')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('ws-log-status')), findsNothing, reason: 'like the web, no status when editing');
+      expect(find.byKey(const ValueKey('ws-log-status-2')), findsNothing, reason: 'like the web, no status when editing');
       await tester.enterText(find.byKey(const ValueKey('ws-log-desc')), 'แก้ไขแล้ว');
       await tester.ensureVisible(find.byKey(const ValueKey('ws-log-update-comment')));
       expect(tester.widget<CheckboxListTile>(find.byKey(const ValueKey('ws-log-update-comment'))).value, isTrue);
