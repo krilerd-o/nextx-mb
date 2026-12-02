@@ -317,21 +317,6 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
             allowSavedViews: false,
             searchHint: 'ค้นหาบอร์ด',
             onChanged: (q) => setState(() => _query = q),
-            // Sort and cards / list live next to search in the header.
-            extraActions: [
-              NxChromeAction(id: 'ws-sort', icon: NxI.sortAscending, tooltip: 'เรียงตาม', pinned: true, onTap: _pickSort),
-              NxChromeAction(
-                id: 'ws-layout',
-                icon: _grid ? NxI.rows : NxI.squaresFour,
-                tooltip: _grid ? 'แสดงเป็นรายการ' : 'แสดงเป็นการ์ด',
-                pinned: true,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _grid = !_grid);
-                  _savePref((p) => p.setBool(_kGrid, _grid));
-                },
-              ),
-            ],
           ),
         NxRefreshBar(visible: _refreshing),
         Expanded(
@@ -349,11 +334,12 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     return NxScrollScaffold(
       header: NxAppHeader(
         title: 'Workspace',
-        actions: [
-          IconButton(
-            tooltip: tr('ถังขยะ'),
-            icon: const Icon(NxI.trash),
-            onPressed: () async {
+        // Rarely used — behind ⋯ so the header stays calm.
+        menu: [
+          NxHeaderMenuItem(
+            label: 'ถังขยะ',
+            icon: NxI.trash,
+            onTap: () async {
               await nxPush<void>(context, const WorkspaceTrashScreen());
               if (mounted) _load();
             },
@@ -600,31 +586,64 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
       children: [
-        SegmentedButton<String>(
-          key: const ValueKey('ws-boards-filter'),
-          showSelectedIcon: false,
-          style: const ButtonStyle(visualDensity: VisualDensity.compact),
-          segments: [
-            for (final f in const ['active', 'pinned', 'archived'])
-              ButtonSegment(
-                value: f,
-                label: FittedBox(fit: BoxFit.scaleDown, child: Text('${tr(filterLabels[f]!)} ${counts[f]}', key: ValueKey('ws-boards-$f'))),
-              ),
-          ],
-          selected: {_boardFilter},
-          onSelectionChanged: (v) {
-            HapticFeedback.selectionClick();
-            setState(() => _boardFilter = v.first);
-          },
-        ),
+        // One quiet row: status pills on the left, sort + cards/list on the right.
         Padding(
-          padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
-          child: Text(
-            '${tr('เรียงตาม')}: ${tr(sortLabels[_sort]!)}${_pins.isEmpty ? '' : ' · ${tr('ปักหมุดอยู่บนสุด')}'}',
-            style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+            for (final f in const ['active', 'pinned', 'archived'])
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: InkWell(
+                  key: ValueKey('ws-boards-$f'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _boardFilter = f);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: _boardFilter == f ? cs.onSurface : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      counts[f]! > 0 || f == 'active' ? '${tr(filterLabels[f]!)} ${counts[f]}' : tr(filterLabels[f]!),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: _boardFilter == f ? cs.surface : cs.onSurfaceVariant,
+                        fontWeight: _boardFilter == f ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+                ]),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('ws-boards-sort'),
+              tooltip: '${tr('เรียงตาม')}: ${tr(sortLabels[_sort]!)}',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(NxI.sortAscending, size: 20, color: _sort == 'recent' ? cs.onSurfaceVariant : cs.primary),
+              onPressed: _pickSort,
+            ),
+            IconButton(
+              key: const ValueKey('ws-boards-layout'),
+              tooltip: tr(_grid ? 'แสดงเป็นรายการ' : 'แสดงเป็นการ์ด'),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(_grid ? NxI.rows : NxI.squaresFour, size: 20, color: cs.onSurfaceVariant),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                setState(() => _grid = !_grid);
+                _savePref((p) => p.setBool(_kGrid, _grid));
+              },
+            ),
+          ]),
         ),
-        const SizedBox(height: 6),
         if (_error != null && _boards == null)
           Padding(padding: const EdgeInsets.all(24), child: Text(tr(_error!), textAlign: TextAlign.center)),
         if (_boards != null && boards.isEmpty)

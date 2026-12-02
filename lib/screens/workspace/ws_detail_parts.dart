@@ -457,13 +457,6 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
     final spentNow = parseDuration(_spent.text) ?? 0;
     final current = widget.statuses.where((s) => s.id == _status).firstOrNull;
     final showSummary = !widget.edit && (widget.logged != null || widget.estimate != null);
-    Widget stat(String label, String value, {Color? color}) => Expanded(
-          child: Column(children: [
-            Text(value, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: color)),
-            Text(tr(label), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-          ]),
-        );
-    final remainShown = parseDuration(_remain.text);
     return SingleChildScrollView(
       // showAppBottomSheet already lifts the sheet above the keyboard.
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -472,54 +465,86 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (showSummary) ...[
+            // One line + bar: logged (with this entry) against the estimate.
             Container(
               key: const ValueKey('ws-log-summary'),
-              padding: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
               decoration: BoxDecoration(color: cs.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(16)),
-              child: Row(children: [
-                stat('ลงแล้ว', formatMinutes((widget.logged ?? 0) + spentNow), color: cs.primary),
-                stat('คงเหลือ', remainShown == null && _remain.text.trim() != '0m' ? '—' : formatMinutes(remainShown ?? 0)),
-                stat('เวลาประมาณ', (widget.estimate ?? 0) > 0 ? formatMinutes(widget.estimate) : '—'),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Text(tr('ลงแล้ว'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  const SizedBox(width: 6),
+                  Text(formatMinutes((widget.logged ?? 0) + spentNow), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: cs.primary)),
+                  const Spacer(),
+                  if ((widget.estimate ?? 0) > 0)
+                    Text('${tr('ประมาณ')} ${formatMinutes(widget.estimate)}', style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                ]),
+                if ((widget.estimate ?? 0) > 0) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: math.min(1, ((widget.logged ?? 0) + spentNow) / widget.estimate!),
+                      minHeight: 6,
+                      color: (widget.logged ?? 0) + spentNow > widget.estimate! ? cs.error : const Color(0xFF10B981),
+                      backgroundColor: cs.surface,
+                    ),
+                  ),
+                ],
               ]),
             ),
             const SizedBox(height: 12),
           ],
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (m, l) in const [(15, '+15m'), (30, '+30m'), (60, '+1h'), (120, '+2h'), (240, '+4h')])
-                ActionChip(label: Text(l), onPressed: () => _chip(m)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('ws-log-spent'),
-            controller: _spent,
-            autofocus: widget.minutes == null && widget.comment == null,
-            decoration: InputDecoration(
-              labelText: '${tr('เวลาที่ใช้')} *',
-              hintText: '1h 30m',
-              errorText: _error,
-              prefixIcon: const Icon(NxI.timer),
-              helperText: tr('ใช้ w สัปดาห์ · d วัน · h ชั่วโมง · m นาที'),
+          // Time spent | remaining side by side, quick amounts in one scrolling row below.
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('ws-log-spent'),
+                controller: _spent,
+                autofocus: widget.minutes == null && widget.comment == null,
+                decoration: InputDecoration(
+                  labelText: '${tr('เวลาที่ใช้')} *',
+                  hintText: '1h 30m',
+                  errorText: _error,
+                  errorMaxLines: 2,
+                  prefixIcon: const Icon(NxI.timer, size: 20),
+                ),
+                onChanged: (_) => setState(() {
+                  _error = null;
+                  _autoRemain();
+                }),
+              ),
             ),
-            onChanged: (_) => setState(() {
-              _error = null;
-              _autoRemain();
-            }),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            key: const ValueKey('ws-log-remaining'),
-            controller: _remain,
-            decoration: InputDecoration(
-              labelText: tr('เวลาคงเหลือ (ไม่บังคับ)'),
-              hintText: '2h',
-              prefixIcon: const Icon(NxI.timer),
-              helperText: _remainBase == null ? null : tr(_remainTouched ? 'ใช้ค่าที่คุณกำหนด' : 'คำนวณให้อัตโนมัติจากเวลาที่ใช้'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                key: const ValueKey('ws-log-remaining'),
+                controller: _remain,
+                decoration: InputDecoration(
+                  labelText: tr('คงเหลือ'),
+                  hintText: '2h',
+                  // Worked out from the time spent until the user types their own.
+                  suffixText: _remainBase != null && !_remainTouched ? tr('อัตโนมัติ') : null,
+                  suffixStyle: theme.textTheme.labelSmall?.copyWith(color: cs.primary),
+                ),
+                onChanged: (_) => setState(() => _remainTouched = true),
+              ),
             ),
-            onChanged: (_) => setState(() => _remainTouched = true),
+          ]),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final (m, l) in const [(15, '+15m'), (30, '+30m'), (60, '+1h'), (120, '+2h'), (240, '+4h'), (480, '+8h')])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ActionChip(
+                    label: Text(l),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _chip(m),
+                  ),
+                ),
+            ]),
           ),
           if (_showStatus) ...[
             const SizedBox(height: 10),

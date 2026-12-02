@@ -431,9 +431,9 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       prefs: _prefs,
       liveSearch: true,
       searchHint: 'ค้นหารหัส / ชื่องาน',
-      quickGroup: 'scope',
       groups: _groups,
-      resultCount: _loading ? null : tasks.length,
+      // Count only while searching / filtering — otherwise it is just noise.
+      resultCount: _loading || _q.isEmpty ? null : tasks.length,
       // Folded: the view switch becomes one header icon showing the current view.
       extraActions: [
         NxChromeAction(
@@ -511,7 +511,26 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       body: Column(
         children: [
           toolbar,
-          WsViewTabs(views: _views.visible, value: _view, onChanged: _setView, onManage: _manageViews),
+          WsViewTabs(
+            views: _views.visible,
+            value: _view,
+            onChanged: _setView,
+            onManage: _manageViews,
+            leading: [
+              WsToggleChip(
+                key: const ValueKey('ws-mine-toggle'),
+                label: 'ของฉัน',
+                icon: NxI.user,
+                on: _q.has('scope', 'mine'),
+                onTap: () {
+                  final g = _groups.firstWhere((g) => g.key == 'scope');
+                  final q = _q.toggle(g, 'mine');
+                  setState(() => _q = q);
+                  _prefs.saveQuery(q.copyWith(q: ''));
+                },
+              ),
+            ],
+          ),
           Expanded(child: body),
         ],
       ),

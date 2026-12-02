@@ -286,9 +286,13 @@ void main() {
       expect(find.text('[QA] งาน Alpha'), findsOneWidget);
       expect(find.text('[QA] งาน Beta'), findsOneWidget);
       expect(find.text('[QA] งาน Beta เสร็จ'), findsNothing, reason: 'done work is hidden by default');
+      await tester.ensureVisible(find.byKey(const ValueKey('ws-view-kanban')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('ws-view-kanban')));
       await _settle(tester, 6);
       expect(find.byKey(const ValueKey('ws-allspace-columns')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('ws-view-calendar')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('ws-view-calendar')));
       await _settle(tester, 6);
       expect(find.byKey(const ValueKey('ws-calendar')), findsOneWidget);
@@ -347,7 +351,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('ws-log-spent')), '1h 30m');
       await tester.pump();
       expect(find.text('1h 30m'), findsWidgets);
-      expect(find.text('คำนวณให้อัตโนมัติจากเวลาที่ใช้'), findsOneWidget);
+      expect(find.text('อัตโนมัติ'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const ValueKey('ws-log-status')));
       await tester.tap(find.byKey(const ValueKey('ws-log-status')));
       await tester.pumpAndSettle();

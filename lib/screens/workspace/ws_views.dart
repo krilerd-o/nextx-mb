@@ -98,12 +98,15 @@ class WsViewPrefs {
 /// Scrolling tab row of views (web `SpaceNavTabs`), with a button to show / hide /
 /// reorder tabs at the end.
 class WsViewTabs extends StatefulWidget {
-  const WsViewTabs({super.key, required this.views, required this.value, required this.onChanged, this.onManage});
+  const WsViewTabs({super.key, required this.views, required this.value, required this.onChanged, this.onManage, this.leading = const []});
 
   final List<WsViewDef> views;
   final String value;
   final ValueChanged<String> onChanged;
   final VoidCallback? onManage;
+
+  /// Small toggles before the tabs (e.g. "ของฉัน"), set off by a thin divider.
+  final List<Widget> leading;
 
   @override
   State<WsViewTabs> createState() => _WsViewTabsState();
@@ -136,10 +139,14 @@ class _WsViewTabsState extends State<WsViewTabs> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
         child: Row(children: [
+          if (widget.leading.isNotEmpty) ...[
+            ...widget.leading,
+            Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 6), color: cs.outlineVariant),
+          ],
           for (final v in views)
             Padding(
               key: v.id == value ? _selected : null,
-              padding: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.only(right: 2),
               child: Semantics(
                 button: true,
                 selected: v.id == value,
@@ -155,11 +162,12 @@ class _WsViewTabsState extends State<WsViewTabs> {
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     curve: Curves.easeOutCubic,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    height: 34,
+                    padding: EdgeInsets.symmetric(horizontal: v.id == value ? 14 : 8),
                     decoration: BoxDecoration(
-                      color: v.id == value ? cs.primary : cs.surfaceContainerHighest.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: v.id == value ? cs.primary : cs.outlineVariant.withValues(alpha: 0.6)),
+                      // Only the open view is filled; the rest stay quiet text.
+                      color: v.id == value ? cs.primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(17),
                     ),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(v.icon, size: 16, color: v.id == value ? cs.onPrimary : cs.onSurfaceVariant),
@@ -185,6 +193,48 @@ class _WsViewTabsState extends State<WsViewTabs> {
               onPressed: onManage,
             ),
         ]),
+      ),
+    );
+  }
+}
+
+/// Compact on / off pill for the tab row (e.g. "ของฉัน").
+class WsToggleChip extends StatelessWidget {
+  const WsToggleChip({super.key, required this.label, required this.icon, required this.on, required this.onTap});
+
+  final String label;
+  final IconData icon;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Semantics(
+      button: true,
+      toggled: on,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(17),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: on ? cs.primaryContainer : Colors.transparent,
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: on ? cs.primary.withValues(alpha: 0.5) : cs.outlineVariant),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(on ? NxI.checkCircle : icon, size: 15, color: on ? cs.primary : cs.onSurfaceVariant),
+            const SizedBox(width: 4),
+            Text(tr(label), style: theme.textTheme.labelMedium?.copyWith(color: on ? cs.primary : cs.onSurface, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
+          ]),
+        ),
       ),
     );
   }

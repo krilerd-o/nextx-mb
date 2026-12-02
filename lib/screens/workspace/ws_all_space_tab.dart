@@ -42,7 +42,7 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
   List<Map<String, dynamic>>? _items;
   Object? _error;
   String _view = 'list';
-  NxListQuery _q = const NxListQuery(filters: {'status': {'open'}});
+  NxListQuery _q = const NxListQuery();
   static const _kView = 'ws_allspace_view';
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
@@ -93,9 +93,10 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
     final boardIds = {for (final it in items) '${it['board_id']}'};
     return [
       const NxFilterGroup(key: 'scope', label: 'ขอบเขต', multi: false, options: [NxFilterOption('mine', 'ของฉัน')]),
-      const NxFilterGroup(key: 'status', label: 'สถานะ', multi: false, options: [
-        NxFilterOption('open', 'ยังไม่เสร็จ'),
-        NxFilterOption('done', 'เสร็จแล้ว'),
+      // Finished work is hidden unless asked for (not a "filter" the user has to clear).
+      const NxFilterGroup(key: 'status', label: 'งานที่เสร็จแล้ว', multi: false, options: [
+        NxFilterOption('with_done', 'แสดงรวมด้วย'),
+        NxFilterOption('done', 'เฉพาะที่เสร็จ'),
       ]),
       NxFilterGroup(key: 'board', label: 'บอร์ด', options: [
         for (final b in widget.boards)
@@ -115,13 +116,14 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
 
   List<Map<String, dynamic>> get _shown {
     final me = context.read<AppConfig>().session.userId ?? '';
+    final hideDone = _q.values('status').isEmpty;
     return nxApplyLocalQuery<Map<String, dynamic>>(
-      _items ?? const [],
+      [for (final t in _items ?? const <Map<String, dynamic>>[]) if (!hideDone || !wsIsDone(t, const {})) t],
       _q,
       text: (t) => '${wsKey(t)} ${t['title'] ?? ''} ${t['board_name'] ?? ''}',
       filters: {
         'scope': (t, v) => !v.contains('mine') || '${t['assignee_id']}' == me,
-        'status': (t, v) => v.contains('done') ? wsIsDone(t, const {}) : !wsIsDone(t, const {}),
+        'status': (t, v) => v.contains('done') ? wsIsDone(t, const {}) : true,
         'board': (t, v) => v.contains('${t['board_id']}'),
         'assignee': (t, v) => v.contains('${t['assignee_id']}'),
         'priority': (t, v) => v.contains('${t['priority'] ?? 'medium'}'),
@@ -150,9 +152,8 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
       liveSearch: true,
       allowSavedViews: false,
       searchHint: 'ค้นหางานทุกบอร์ด',
-      quickGroup: 'scope',
       groups: _groups,
-      resultCount: items == null ? null : shown.length,
+      resultCount: items == null || _q.isEmpty ? null : shown.length,
       sorts: const [
         NxSortOption('due', 'ครบกำหนดก่อน'),
         NxSortOption('priority', 'ความสำคัญสูงก่อน'),
@@ -179,7 +180,20 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
     }
     return Column(children: [
       toolbar,
-      WsViewTabs(views: kWsAllSpaceViews, value: _view, onChanged: _setView),
+      WsViewTabs(
+        views: kWsAllSpaceViews,
+        value: _view,
+        onChanged: _setView,
+        leading: [
+          WsToggleChip(
+            key: const ValueKey('ws-allspace-mine'),
+            label: 'ของฉัน',
+            icon: NxI.user,
+            on: _q.has('scope', 'mine'),
+            onTap: () => setState(() => _q = _q.toggle(_groups.firstWhere((g) => g.key == 'scope'), 'mine')),
+          ),
+        ],
+      ),
       Expanded(child: body),
     ]);
   }
