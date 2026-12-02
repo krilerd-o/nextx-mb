@@ -78,7 +78,7 @@ class OmniMessageBubble extends StatelessWidget {
             borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
           ),
           child: Text(
-            rt.isEmpty ? omniKindLabel('${reply['message_type'] ?? ''}') : rt,
+            rt.isEmpty ? tr(omniKindLabel('${reply['message_type'] ?? ''}')) : rt,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 12, color: fg.withValues(alpha: 0.85)),
@@ -95,14 +95,54 @@ class OmniMessageBubble extends StatelessWidget {
         SizedBox(
           width: 120,
           height: 120,
-          child: url == null ? Center(child: Text(omniKindLabel('sticker'))) : ChatNetworkImage(urls: api.chatFileUrls(url), fit: BoxFit.contain),
+          child: url == null ? Center(child: Text(tr(omniKindLabel('sticker')))) : ChatNetworkImage(urls: api.chatFileUrls(url), fit: BoxFit.contain),
         ),
         plain: true,
       );
     }
 
     final loc = m.type == 'location' ? m.location : null;
-    if (loc != null) {
+    final local = m.localFile;
+    if (local is ({Uint8List bytes, String name}) && atts.isEmpty) {
+      // Still on the phone (sending / failed): show what is going out, with upload progress.
+      final isImage = RegExp(r'\.(jpe?g|png|gif|webp)$', caseSensitive: false).hasMatch(local.name);
+      children.add(ClipRRect(
+        key: ValueKey('omni-local-${m.id}'),
+        borderRadius: BorderRadius.circular(12),
+        child: isImage
+            ? ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220, maxHeight: 240),
+                child: Image.memory(local.bytes, fit: BoxFit.cover, cacheWidth: 600, gaplessPlayback: true),
+              )
+            : Container(
+                padding: const EdgeInsets.all(10),
+                color: fg.withValues(alpha: 0.1),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(NxI.file, color: fg, size: 22),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(local.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 13))),
+                ]),
+              ),
+      ));
+      if (m.pending) {
+        children.add(Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: SizedBox(
+            width: 180,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                key: ValueKey('omni-progress-${m.id}'),
+                value: m.progress,
+                minHeight: 4,
+                color: fg,
+                backgroundColor: fg.withValues(alpha: 0.25),
+              ),
+            ),
+          ),
+        ));
+      }
+    } else if (loc != null) {
       children.add(_LocationCard(lat: loc.lat, lng: loc.lng, title: loc.title, fg: fg));
     } else if (atts.isNotEmpty) {
       final images = [for (final a in atts) if (a.kind == 'image' || a.kind == 'sticker') a];
@@ -140,7 +180,7 @@ class OmniMessageBubble extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(NxI.downloadSimple, size: 18, color: fg),
             const SizedBox(width: 6),
-            Text('${omniKindLabel(m.type)} · ${tr('แตะเพื่อโหลด')}', style: TextStyle(color: fg, fontSize: 13)),
+            Flexible(child: Text('${tr(omniKindLabel(m.type))} · ${tr('แตะเพื่อโหลด')}', style: TextStyle(color: fg, fontSize: 13))),
           ]),
         ),
       ));
@@ -165,6 +205,10 @@ class OmniMessageBubble extends StatelessWidget {
             ? OmniHighlightText(text: text, query: highlightQuery!, style: style, maxLines: 400)
             : SelectableText(text, style: style, onTap: null),
       ));
+      final link = RegExp(r'https?://[^\s<>"]+').firstMatch(text)?.group(0);
+      if (link != null && m.localState == null && !link.contains('maps.google.')) {
+        children.add(Padding(padding: const EdgeInsets.only(top: 6), child: ChatLinkPreview(url: link, mine: out)));
+      }
     }
 
     final bubble = Container(
@@ -192,7 +236,7 @@ class OmniMessageBubble extends StatelessWidget {
           if (out) ...[
             const SizedBox(width: 4),
             Icon(
-              m.pending ? NxI.clock : (m.failed || m.notDelivered ? NxI.warningCircle : NxI.check),
+              m.pending || m.queued ? NxI.clock : (m.failed || m.notDelivered ? NxI.warningCircle : NxI.check),
               size: 12,
               color: m.failed || m.notDelivered ? const Color(0xFFFFE4E6) : fg.withValues(alpha: 0.85),
             ),
@@ -219,6 +263,16 @@ class OmniMessageBubble extends StatelessWidget {
             child: Text(m.senderName!, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: platform.color)),
           ),
         content,
+        if (m.queued)
+          Padding(
+            key: ValueKey('omni-queued-${m.id}'),
+            padding: const EdgeInsets.only(top: 3),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(NxI.wifiOff, size: 13, color: cs.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Text(tr('รอส่ง · จะส่งเองเมื่อกลับมาออนไลน์'), style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+            ]),
+          ),
         if (m.failed || m.notDelivered)
           Padding(
             padding: const EdgeInsets.only(top: 3),

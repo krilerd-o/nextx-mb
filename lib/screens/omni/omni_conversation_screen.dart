@@ -11,7 +11,10 @@ import '../../core/nx_motion.dart';
 import '../../core/nx_network.dart';
 import '../../core/omni/omni.dart';
 import '../../core/thai_time.dart';
+import '../../core/business_switch_reload.dart';
 import '../../services/api_client.dart';
+import '../../services/omni/omni_send_queue.dart';
+import '../../services/unread_service.dart';
 import '../../services/realtime_service.dart';
 import '../../widgets/ai_consent_gate.dart';
 import '../../widgets/nx_icons.dart';
@@ -56,7 +59,7 @@ class OmniConversationScreen extends StatefulWidget {
   State<OmniConversationScreen> createState() => _OmniConversationScreenState();
 }
 
-class _OmniConversationScreenState extends State<OmniConversationScreen> {
+class _OmniConversationScreenState extends State<OmniConversationScreen> with ReloadOnBusinessSwitch {
   late OmniConversation _conv = OmniConversation({'id': widget.conversationId, ...?widget.initial});
   List<OmniMessage> _messages = const [];
   bool _loading = true;
@@ -70,15 +73,23 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
   final _controller = TextEditingController();
   final _scroll = ScrollController();
   final List<StreamSubscription<RealtimeEvent>> _subs = [];
+  StreamSubscription<({String clientId, String conversationId, Map<String, dynamic> result})>? _queueSub;
   int _newBelow = 0;
   int _localSeq = 0;
   Timer? _readTimer;
+  final Set<String> _hydrateTried = {};
 
   // composer extras
   List<Map<String, dynamic>>? _quickReplies;
   String? _slashQuery;
   bool _aiLoading = false;
   List<String>? _aiSuggestions;
+
+  // AI features the business turned on (GET /api/ai/settings → settings.ai_summarize / ai_suggest_reply).
+  // Unknown (not loaded / old server) = shown; the server still checks.
+  static final Map<String, ({DateTime at, Map<String, dynamic> flags})> _aiFlags = {};
+  Map<String, dynamic>? _ai;
+  bool _aiOn(String key) => _ai == null || _ai![key] != false;
 
   // in-chat search
   bool _searchOpen = false;
@@ -98,9 +109,12 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
       ..add(RealtimeService.instance.on('social:message').listen(_onRealtimeMessage))
       ..add(RealtimeService.instance.on('social:conversation_updated').listen(_onRealtimeConversation))
       ..add(RealtimeService.instance.on(RealtimeService.connectedEvent).listen((_) => _refreshLatest()));
+    _queueSub = OmniSendQueue.instance.sent.listen(_onQueueSent);
     NxNetwork.instance.online.addListener(_onOnline);
+    watchBusiness();
     _load(focus: widget.focusMessageId);
     _loadConversation();
+    _loadAiFlags();
   }
 
   @override
@@ -109,15 +123,39 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
     for (final s in _subs) {
       s.cancel();
     }
+    _queueSub?.cancel();
     NxNetwork.instance.online.removeListener(_onOnline);
     _readTimer?.cancel();
+    OmniUnread.instance.refreshSoon();
     _controller.dispose();
     _scroll.dispose();
     _searchC.dispose();
     super.dispose();
   }
 
+  /// Another business was picked: this customer chat belongs to the old one.
+  @override
+  void onBusinessSwitched() {
+    if (widget.embedded) return; // the inbox clears its own detail pane
+    if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+  }
+
   // ---- loading
+
+  Future<void> _loadAiFlags() async {
+    final biz = context.read<AppConfig>().session.businessId ?? '';
+    final hit = _aiFlags[biz];
+    if (hit != null && DateTime.now().difference(hit.at) < const Duration(minutes: 10)) {
+      setState(() => _ai = hit.flags);
+      return;
+    }
+    try {
+      final d = await _api.getAiSettings();
+      final flags = d['settings'] is Map ? Map<String, dynamic>.from(d['settings'] as Map) : d;
+      _aiFlags[biz] = (at: DateTime.now(), flags: flags);
+      if (mounted) setState(() => _ai = flags);
+    } catch (_) {}
+  }
 
   Future<void> _loadConversation() async {
     try {
@@ -138,14 +176,35 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
       final page = await _api.getOmniMessages(widget.conversationId, limit: 40, focusMessageId: focus);
       if (!mounted) return;
       final list = page['list'] as List<Map<String, dynamic>>;
+      final s = context.read<AppConfig>().session;
+      final queued = await OmniSendQueue.instance.forConversation(widget.conversationId, userId: s.userId, businessId: s.businessId);
+      if (!mounted) return;
       setState(() {
-        _messages = omniMergeMessages(const [], list);
+        _messages = omniMergeMessages(const [], [
+          ...list,
+          for (final q in queued)
+            {
+              ..._me(),
+              'id': q['client_id'],
+              'content': q['content'] ?? '',
+              'message_type': q['sticker'] != null ? 'sticker' : 'text',
+              '_state': 'queued',
+              if (q['sticker'] is List) ...{
+                '_sticker': q['sticker'],
+                'attachments': [
+                  {'url': omniStickerUrl('${(q['sticker'] as List).last}'), 'kind': 'sticker', 'file_name': 'sticker.png', 'mime_type': 'image/png'},
+                ],
+              },
+            },
+        ]);
         _hasMore = page['has_more'] == true;
         _dividerBeforeId = page['unread_divider_before_id']?.toString();
         _loading = false;
         _highlightId = focus;
       });
       if (_conv.unread > 0) _changed({'unread_count': 0});
+      OmniUnread.instance.refreshSoon();
+      _autoHydrate();
       if (focus != null) {
         Timer(const Duration(seconds: 3), () {
           if (mounted) setState(() => _highlightId = null);
@@ -180,9 +239,28 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
         _messages = omniMergeMessages(_messages, page['list'] as List<Map<String, dynamic>>);
         _hasMore = page['has_more'] == true;
       });
+      _autoHydrate();
     } catch (_) {
     } finally {
       if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
+  /// Media the platform keeps only for a while (LINE): fetch it into File Manager as soon as the
+  /// message is on screen, instead of waiting for a tap. Once per message per visit.
+  Future<void> _autoHydrate() async {
+    const media = {'image', 'video', 'audio', 'file'};
+    final ids = [
+      for (final m in _messages)
+        if (!m.outgoing && m.localState == null && !m.unsent && media.contains(m.type) && m.attachments.isEmpty && !_hydrateTried.contains(m.id)) m.id,
+    ].take(10).toList();
+    if (ids.isEmpty) return;
+    _hydrateTried.addAll(ids);
+    try {
+      await _api.hydrateOmniMediaBatch(widget.conversationId, ids);
+      if (mounted) await _refreshLatest();
+    } catch (_) {
+      // Tap to load still works.
     }
   }
 
@@ -236,9 +314,24 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
 
   void _onOnline() {
     if (!NxNetwork.instance.online.value) return;
-    // Back online: resend what failed while offline.
+    // Back online: text / stickers wait in the phone's queue; files that failed offline retry here.
+    final s = context.read<AppConfig>().session;
+    unawaited(OmniSendQueue.instance.flush(_api, userId: s.userId, businessId: s.businessId));
     for (final m in _messages.where((m) => m.failed && m.raw['_offline'] == true).toList()) {
       _retry(m);
+    }
+  }
+
+  void _onQueueSent(({String clientId, String conversationId, Map<String, dynamic> result}) e) {
+    if (!mounted || e.conversationId != widget.conversationId) return;
+    final msg = e.result['message'];
+    if (msg is Map) {
+      setState(() => _messages = omniMergeMessages(_messages, [
+            {...Map<String, dynamic>.from(msg), 'client_id': e.clientId, if (e.result['delivered'] == false) '_delivered': false},
+          ]));
+    } else {
+      _setLocal(e.clientId, {'_state': 'failed'});
+      if (e.result['error'] != null) _snack('${e.result['error']}');
     }
   }
 
@@ -263,9 +356,23 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
   }
 
   /// Sends one prepared body; [local] is the optimistic bubble already shown.
-  Future<void> _deliver(String clientId, Future<Map<String, dynamic>> Function() send) async {
+  /// [queue] (text / sticker): saved on the phone when offline and sent when back online.
+  Future<void> _deliver(String clientId, Future<Map<String, dynamic>> Function() send, {Map<String, dynamic>? queue}) async {
     if (!NxNetwork.instance.online.value) {
-      _setLocal(clientId, {'_state': 'failed', '_offline': true});
+      if (queue != null) {
+        final s = context.read<AppConfig>().session;
+        await OmniSendQueue.instance.add({
+          ...queue,
+          'client_id': clientId,
+          'conversation_id': widget.conversationId,
+          'user_id': s.userId,
+          'business_id': s.businessId,
+          'sent_at': DateTime.now().toIso8601String(),
+        });
+        _setLocal(clientId, {'_state': 'queued'});
+      } else {
+        _setLocal(clientId, {'_state': 'failed', '_offline': true});
+      }
       return;
     }
     try {
@@ -320,7 +427,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
       '_body': {'content': t, 'reply': reply?['id']},
       if (reply != null) 'reply_to': {'content': reply['content'], 'message_type': reply['message_type']},
     });
-    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: t, replyToId: reply?['id']?.toString()));
+    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: t, replyToId: reply?['id']?.toString()), queue: {'content': t, 'reply_to': reply?['id']});
   }
 
   Future<void> _sendFiles(List<ChatPickedFile> files) async {
@@ -335,12 +442,25 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
                   ? 'audio'
                   : 'file';
       _addLocal({..._me(), 'id': cid, 'content': '', 'message_type': kind, '_state': 'sending', '_file': f, 'attachments': const []});
-      await _deliver(cid, () async {
-        final fileId = await _api.uploadOmniFile(MultipartFile.fromBytes(f.bytes, filename: f.name));
-        if (fileId == null) throw StateError('อัปโหลดไฟล์ไม่สำเร็จ');
-        return _api.sendOmniMessage(widget.conversationId, fileId: fileId);
-      });
+      await _deliver(cid, () => _uploadAndSend(cid, f));
     }
+  }
+
+  /// Upload to File Manager (progress on the bubble), then send with its `file_id`.
+  Future<Map<String, dynamic>> _uploadAndSend(String cid, ({Uint8List bytes, String name}) f) async {
+    var shown = -1;
+    final fileId = await _api.uploadOmniFile(
+      MultipartFile.fromBytes(f.bytes, filename: f.name),
+      onSendProgress: (sent, total) {
+        if (total <= 0 || !mounted) return;
+        final pct = (sent * 20 ~/ total); // 5% steps
+        if (pct == shown) return;
+        shown = pct;
+        _setLocal(cid, {'_progress': sent / total});
+      },
+    );
+    if (fileId == null) throw StateError('อัปโหลดไฟล์ไม่สำเร็จ');
+    return _api.sendOmniMessage(widget.conversationId, fileId: fileId);
   }
 
   Future<void> _sendSticker() async {
@@ -359,23 +479,19 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
         {'url': omniStickerUrl(sid), 'kind': 'sticker', 'file_name': 'sticker.png', 'mime_type': 'image/png'},
       ],
     });
-    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, stickerPackageId: pkg, stickerId: sid));
+    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, stickerPackageId: pkg, stickerId: sid), queue: {'sticker': [pkg, sid]});
   }
 
   Future<void> _retry(OmniMessage m) async {
     final cid = m.id;
-    _setLocal(cid, {'_state': 'sending', '_offline': false});
+    _setLocal(cid, {'_state': 'sending', '_offline': false, '_progress': null});
     final body = m.raw['_body'];
     final file = m.raw['_file'];
     final sticker = m.raw['_sticker'];
     if (body is Map) {
       await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: '${body['content']}', replyToId: body['reply']?.toString()));
     } else if (file is ({Uint8List bytes, String name})) {
-      await _deliver(cid, () async {
-        final fileId = await _api.uploadOmniFile(MultipartFile.fromBytes(file.bytes, filename: file.name));
-        if (fileId == null) throw StateError('อัปโหลดไฟล์ไม่สำเร็จ');
-        return _api.sendOmniMessage(widget.conversationId, fileId: fileId);
-      });
+      await _deliver(cid, () => _uploadAndSend(cid, file));
     } else if (sticker is List && sticker.length == 2) {
       await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, stickerPackageId: '${sticker[0]}', stickerId: '${sticker[1]}'));
     }
@@ -684,7 +800,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
         ]),
       ),
       actions: [
-        IconButton(key: const ValueKey('omni-conv-summary'), tooltip: tr('ไอแซคสรุปแชท'), icon: Icon(NxI.sparkle, color: cs.primary), onPressed: _summarize),
+        if (_aiOn('ai_summarize')) IconButton(key: const ValueKey('omni-conv-summary'), tooltip: tr('ไอแซคสรุปแชท'), icon: Icon(NxI.sparkle, color: cs.primary), onPressed: _summarize),
         IconButton(
           key: const ValueKey('omni-conv-search'),
           tooltip: tr('ค้นหาในแชท'),
@@ -827,11 +943,11 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
           ? null
           : {
               'sender_name': OmniMessage(_replyTo!).outgoing ? tr('เรา') : (OmniMessage(_replyTo!).senderName ?? c.name),
-              'body': OmniMessage(_replyTo!).text.isEmpty ? omniKindLabel(OmniMessage(_replyTo!).type) : OmniMessage(_replyTo!).text,
+              'body': OmniMessage(_replyTo!).text.isEmpty ? tr(omniKindLabel(OmniMessage(_replyTo!).type)) : OmniMessage(_replyTo!).text,
             },
       onCancelReply: () => setState(() => _replyTo = null),
       extraTools: [
-        IconButton(
+        if (_aiOn('ai_suggest_reply')) IconButton(
           key: const ValueKey('omni-ai-suggest'),
           tooltip: tr('ไอแซคช่วยร่างคำตอบ'),
           visualDensity: VisualDensity.compact,

@@ -1,6 +1,7 @@
 import 'nx_swr_cache.dart';
 import 'isaac_menu.dart';
 import 'menu_hub_prefs.dart';
+import '../services/omni/omni_send_queue.dart';
 import '../services/calls/call_setup.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -825,6 +826,7 @@ class AppConfig extends ChangeNotifier {
     _listenPermissionsChanged();
     UnreadNotifications.instance.refresh(apiClient);
     PendingApprovals.instance.refresh(apiClient, userId: _session.userId);
+    if (_session.canAccess('social-platform')) OmniUnread.instance.refresh(apiClient);
     bindCalls(this);
     unawaited(syncServerLanguage());
   }
@@ -1598,6 +1600,12 @@ class AppConfig extends ChangeNotifier {
     if (_session.isLoggedIn) {
       unawaited(LeadRegisterQueue.instance.flush(apiClient).catchError((Object e) {
         debugPrint('[lead-register-queue] flush: $e');
+        return 0;
+      }));
+    }
+    if (_session.isLoggedIn) {
+      unawaited(OmniSendQueue.instance.flush(apiClient, userId: _session.userId, businessId: _session.businessId).catchError((Object e) {
+        debugPrint('[omni-queue] flush: $e');
         return 0;
       }));
     }

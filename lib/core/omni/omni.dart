@@ -251,10 +251,19 @@ class OmniMessage {
   String? get senderPicture => _str(raw['sender_picture_url']);
   Map<String, dynamic>? get replyTo => raw['reply_to'] is Map ? Map<String, dynamic>.from(raw['reply_to'] as Map) : null;
 
-  /// Local send state: `sending` | `failed` | null (on the server).
+  /// Local send state: `sending` | `queued` | `failed` | null (on the server).
   String? get localState => _str(raw['_state']);
   bool get failed => localState == 'failed';
   bool get pending => localState == 'sending';
+
+  /// Typed offline: waits on the phone until the network is back (OmniSendQueue).
+  bool get queued => localState == 'queued';
+
+  /// Upload progress 0..1 while a file is being sent.
+  double? get progress => raw['_progress'] is num ? (raw['_progress'] as num).toDouble() : null;
+
+  /// The picked file of a bubble that is still being sent (local preview).
+  Object? get localFile => raw['_file'];
 
   /// Server said it was saved but the platform refused it.
   bool get notDelivered => raw['_delivered'] == false;

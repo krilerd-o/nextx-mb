@@ -16,6 +16,7 @@ import '../../core/nx_page_route.dart';
 import '../../core/omni/omni.dart';
 import '../../services/api_client.dart';
 import '../../services/realtime_service.dart';
+import '../../services/unread_service.dart';
 import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_overlay_panel.dart';
@@ -238,6 +239,7 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
     try {
       // Opening the newest page is what marks a conversation read on the server.
       await _api.getOmniMessages(c.id, limit: 1);
+      OmniUnread.instance.refreshSoon();
     } catch (_) {}
   }
 
@@ -255,6 +257,8 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
   Future<void> _quickActions(OmniConversation c) async {
     HapticFeedback.mediumImpact();
     final mine = c.isMine(_me);
+    // The last few messages, without marking the chat read.
+    final recent = _api.getOmniMessages(c.id, limit: 4, peek: true).then((p) => [for (final m in p['list'] as List<Map<String, dynamic>>) OmniMessage(m)]);
     final pick = await showNxBlurPanel<String>(
       context: context,
       builder: (ctx) {
@@ -275,6 +279,44 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
                   ]),
                 ),
               ]),
+            ),
+            FutureBuilder<List<OmniMessage>>(
+              future: recent,
+              builder: (ctx, snap) {
+                final list = snap.data ?? const <OmniMessage>[];
+                if (snap.connectionState != ConnectionState.done) {
+                  return const Padding(padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6), child: LinearProgressIndicator(minHeight: 2));
+                }
+                if (list.isEmpty) return const SizedBox.shrink();
+                final cs = theme.colorScheme;
+                return Container(
+                  key: const ValueKey('omni-qa-preview'),
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: cs.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(14)),
+                  child: Column(children: [
+                    for (final m in list)
+                      Align(
+                        alignment: m.outgoing ? Alignment.centerRight : Alignment.centerLeft,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          constraints: const BoxConstraints(maxWidth: 260),
+                          decoration: BoxDecoration(
+                            color: m.outgoing ? c.platform.color : cs.surface,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            m.text.isNotEmpty ? m.text : tr(omniKindLabel(m.type)),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: m.outgoing ? Colors.white : cs.onSurface),
+                          ),
+                        ),
+                      ),
+                  ]),
+                );
+              },
             ),
             ListTile(key: const ValueKey('omni-qa-open'), leading: const Icon(NxI.chatCircle), title: Text(tr('เปิดแชท')), onTap: () => Navigator.pop(ctx, 'open')),
             if (!mine) ListTile(key: const ValueKey('omni-qa-take'), leading: const Icon(NxI.userCheck), title: Text(tr('รับเรื่องเอง')), onTap: () => Navigator.pop(ctx, 'take')),

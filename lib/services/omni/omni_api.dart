@@ -3,6 +3,14 @@ part of '../api_client.dart';
 /// Omni Chat — NEXTX `/api/social/*` (customer chats on LINE / Facebook / Telegram), the same
 /// endpoints as the web `/social-platform`. Needs the `social-platform` menu on the server.
 extension OmniApi on ApiClient {
+  /// `GET /api/menu-counts` → `counts['social-platform']` (unread customer messages of this business).
+  Future<int> getOmniUnreadCount() async {
+    final d = _dataMap(await _send('GET', '/api/menu-counts'));
+    final c = d['counts'] is Map ? d['counts'] as Map : d;
+    final v = c['social-platform'];
+    return v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
+  }
+
   // ---- channels
 
   Future<List<Map<String, dynamic>>> getOmniChannels() async => extractMapList(_dataMap(await _send('GET', '/api/social/channels'))['list']);
@@ -55,11 +63,13 @@ extension OmniApi on ApiClient {
 
   /// Oldest first. Opening the newest page marks the conversation read on the server.
   /// → `{list, has_more, before_id, unread_divider_before_id}`.
-  Future<Map<String, dynamic>> getOmniMessages(String conversationId, {int limit = 40, String? beforeId, String? focusMessageId}) async {
+  /// [peek]: read without marking the conversation read (inbox preview).
+  Future<Map<String, dynamic>> getOmniMessages(String conversationId, {int limit = 40, String? beforeId, String? focusMessageId, bool peek = false}) async {
     final d = _dataMap(await _send('GET', '/api/social/conversations/$conversationId/messages', query: {
       'limit': '$limit',
       'before_id': ?beforeId,
       'focus_message_id': ?focusMessageId,
+      if (peek) 'peek': '1',
     }));
     return {...d, 'list': extractMapList(d['list'])};
   }
@@ -94,6 +104,12 @@ extension OmniApi on ApiClient {
   /// Download media the platform keeps only for a while (LINE content API) into File Manager.
   Future<Map<String, dynamic>> hydrateOmniMedia(String conversationId, String messageId) async =>
       _dataMap(await _send('POST', '/api/social/conversations/$conversationId/messages/$messageId/hydrate-media'));
+
+  Future<Map<String, dynamic>> hydrateOmniMediaBatch(String conversationId, List<String> messageIds) async =>
+      _dataMap(await _send('POST', '/api/social/conversations/$conversationId/hydrate-media-batch', data: {
+        'message_ids': [for (final id in messageIds) int.tryParse(id) ?? id],
+        'limit': messageIds.length.clamp(1, 20),
+      }));
 
   // ---- LINE groups
 

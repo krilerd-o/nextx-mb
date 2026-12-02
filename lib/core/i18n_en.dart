@@ -4690,6 +4690,7 @@ const Map<String, String> enStrings = {
   'ปรับคะแนนโดยผู้ดูแล': 'Adjusted by admin',
   'ยังลงเวลาได้ ระบบจะบันทึกระยะไว้ให้ HR': 'You can still clock in — the distance is recorded for HR',
   // Omni Chat
+  'รอส่ง · จะส่งเองเมื่อกลับมาออนไลน์': 'Waiting · sends when you\'re back online',
   'Omni Chat': 'Omni Chat',
   'แชทลูกค้า LINE · Facebook · Telegram': 'Customer chats on LINE · Facebook · Telegram',
   'ซิงค์เสร็จแล้ว': 'Sync finished',

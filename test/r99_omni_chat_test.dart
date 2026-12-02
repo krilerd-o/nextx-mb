@@ -2,6 +2,7 @@
 // realtime merge, deep links and push routing, menu gating, inbox, conversation (send, files,
 // chatbot take-over, quick replies), info sheet (assign / pin / CRM link), channels.
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +18,11 @@ import 'package:nextx_mobile/core/navigation/notification_deep_link.dart';
 import 'package:nextx_mobile/core/navigation/route_access.dart';
 import 'package:nextx_mobile/core/omni/omni.dart';
 import 'package:nextx_mobile/core/session_state.dart';
+import 'package:nextx_mobile/core/nx_network.dart';
 import 'package:nextx_mobile/core/shell_tabs.dart';
+import 'package:nextx_mobile/services/omni/omni_send_queue.dart';
+import 'package:nextx_mobile/services/unread_service.dart';
+import 'package:nextx_mobile/services/api_client.dart';
 import 'package:nextx_mobile/services/device_push_service.dart';
 import 'package:nextx_mobile/services/realtime_service.dart';
 import 'package:nextx_mobile/screens/omni/omni_channels_screen.dart';
@@ -395,6 +400,100 @@ void main() {
       await _settle(tester, 6);
       expect(find.textContaining('เชื่อมต่อไม่สำเร็จ'), findsOneWidget);
       expect(find.textContaining('token หมดอายุ'), findsOneWidget);
+    });
+  });
+
+  group('round 2 (A): ready to use', () {
+    tearDown(() => NxNetwork.instance.online.value = true);
+
+    test('menu / tab badge: server count from menu-counts', () async {
+      final api = ApiClient()..debugSetHttpAdapter(FakeNextxAdapter({'GET /api/menu-counts': {'counts': {'social-platform': 7, 'community-chat': 2}}}));
+      await OmniUnread.instance.refresh(api);
+      expect(OmniUnread.instance.count, 7);
+      expect(menuItemCounter('omni-chat')!.count(), 7);
+      expect(menuItemCounter('approvals'), isNotNull);
+      expect(menuItemCounter('lead'), isNull);
+      OmniUnread.instance.reset();
+    });
+
+    testWidgets('offline: text waits on the phone, then goes out when back online', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
+      await OmniSendQueue.instance.clearForTest();
+      NxNetwork.instance.online.value = false;
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'ส่งตอนออฟไลน์');
+      await _settle(tester, 5);
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await _settle(tester, 6);
+      expect(find.text('รอส่ง · จะส่งเองเมื่อกลับมาออนไลน์'), findsOneWidget);
+      expect(OmniSendQueue.instance.pending.value, 1);
+      expect(a.calls.where((c) => c.method == 'POST' && c.path.endsWith('/messages')), isEmpty);
+      NxNetwork.instance.online.value = true;
+      await _settle(tester, 10);
+      final sent = a.calls.where((c) => c.method == 'POST' && c.path == '/api/social/conversations/11/messages').toList();
+      expect(sent, hasLength(1));
+      expect(_json(sent.first)['content'], 'ส่งตอนออฟไลน์');
+      expect(OmniSendQueue.instance.pending.value, 0);
+      expect(find.text('รอส่ง · จะส่งเองเมื่อกลับมาออนไลน์'), findsNothing);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('a queued message shows again after reopening the chat', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await OmniSendQueue.instance.add({'client_id': 'local-q1', 'conversation_id': '11', 'user_id': '2', 'business_id': '1', 'content': 'ค้างไว้'});
+      NxNetwork.instance.online.value = false;
+      final config = AppConfig()..debugOverrideSession(_agent);
+      config.apiClient.debugSetHttpAdapter(FakeNextxAdapter(_base()));
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: OmniConversationScreen(conversationId: '11', initial: _convs[0]))));
+      await _settle(tester, 8);
+      expect(find.text('ค้างไว้'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-queued-local-q1')), findsOneWidget);
+      await OmniSendQueue.instance.clearForTest();
+      await _settle(tester, 50);
+    });
+
+    testWidgets('media the platform has not handed over loads by itself', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]), extra: {
+        'GET /api/social/conversations/11/messages': {
+          'list': [
+            {'id': 200, 'direction': 'in', 'content': '[รูปภาพ]', 'message_type': 'image', 'sent_at': _iso(const Duration(minutes: 1)), 'attachments': []},
+          ],
+          'has_more': false,
+        },
+        'POST /api/social/conversations/11/hydrate-media-batch': {'ok': true},
+      });
+      final call = a.calls.firstWhere((c) => c.path == '/api/social/conversations/11/hydrate-media-batch');
+      expect(_json(call)['message_ids'], [200]);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('AI turned off by the business: no ✨ buttons', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]), extra: {
+        'GET /api/ai/settings': {'settings': {'ai_summarize': false, 'ai_suggest_reply': false}},
+      });
+      expect(find.byKey(const ValueKey('omni-conv-summary')), findsNothing);
+      expect(find.byKey(const ValueKey('omni-ai-suggest')), findsNothing);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('long press shows the last messages without marking the chat read', (tester) async {
+      final (a, _) = await _pump(tester, const OmniInboxScreen());
+      await tester.longPress(find.byKey(const ValueKey('omni-conv-11')));
+      await _settle(tester, 8);
+      final peek = a.calls.lastWhere((c) => c.path == '/api/social/conversations/11/messages');
+      expect(peek.queryParameters['peek'], '1');
+      expect(find.byKey(const ValueKey('omni-qa-preview')), findsOneWidget);
+      await _settle(tester, 30);
+    });
+
+    test('upload progress and local file on the bubble', () {
+      final m = OmniMessage({'id': 'local-1', '_state': 'sending', '_progress': 0.4, '_file': (bytes: Uint8List(3), name: 'a.png')});
+      expect(m.pending, isTrue);
+      expect(m.progress, 0.4);
+      expect(m.localFile, isNotNull);
+      expect(OmniMessage({'_state': 'queued'}).queued, isTrue);
     });
   });
 }
