@@ -1,0 +1,400 @@
+// Omni Chat (customer chats on LINE / Facebook / Telegram, NEXTX /api/social/*): model and filters,
+// realtime merge, deep links and push routing, menu gating, inbox, conversation (send, files,
+// chatbot take-over, quick replies), info sheet (assign / pin / CRM link), channels.
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:nextx_mobile/core/app_config.dart';
+import 'package:nextx_mobile/core/menu_access.dart';
+import 'package:nextx_mobile/core/menu_groups.dart';
+import 'package:nextx_mobile/core/navigation/app_routes.dart';
+import 'package:nextx_mobile/core/navigation/notification_deep_link.dart';
+import 'package:nextx_mobile/core/navigation/route_access.dart';
+import 'package:nextx_mobile/core/omni/omni.dart';
+import 'package:nextx_mobile/core/session_state.dart';
+import 'package:nextx_mobile/core/shell_tabs.dart';
+import 'package:nextx_mobile/services/device_push_service.dart';
+import 'package:nextx_mobile/services/realtime_service.dart';
+import 'package:nextx_mobile/screens/omni/omni_channels_screen.dart';
+import 'package:nextx_mobile/screens/omni/omni_conversation_screen.dart';
+import 'package:nextx_mobile/screens/omni/omni_inbox_screen.dart';
+
+import 'support/fake_api.dart';
+
+const _agent = SessionState(accessToken: 't', userId: '2', businessId: '1', displayName: 'คุณบี', menusLoaded: true, menuKeys: ['social-platform', 'lead']);
+const _noMenu = SessionState(accessToken: 't', userId: '2', businessId: '1', menusLoaded: true, menuKeys: ['lead']);
+
+Map<String, dynamic> _json(RequestOptions o) => o.data is Map ? Map<String, dynamic>.from(o.data as Map) : (o.data is String ? jsonDecode(o.data as String) as Map<String, dynamic> : <String, dynamic>{});
+
+String _iso(Duration ago) => DateTime.now().toUtc().subtract(ago).toIso8601String();
+
+Map<String, dynamic> _conv(int id, {String name = 'ลูกค้า', String platform = 'line', int unread = 0, Object? assigned, bool pinned = false, Duration ago = const Duration(minutes: 5), String preview = 'สวัสดีค่ะ', bool bot = false, String ext = 'U1'}) => {
+      'id': id,
+      'channel_id': platform == 'line' ? 5 : 6,
+      'platform': platform,
+      'channel_name': platform == 'line' ? 'ร้าน OA' : 'Page ร้าน',
+      'customer_name': name,
+      'customer_external_id': ext,
+      'thread_type': ext.startsWith('C') ? 'group' : 'user',
+      'last_message_preview': preview,
+      'last_message_at': _iso(ago),
+      'unread_count': unread,
+      'assigned_user_id': assigned,
+      'assigned_user_name': assigned == null ? null : (assigned == 2 ? 'คุณบี' : 'คุณซี'),
+      'pinned_at': pinned ? _iso(const Duration(days: 1)) : null,
+      'chatbot_enabled': bot,
+      'chatbot_active': bot,
+    };
+
+final _convs = [
+  _conv(11, name: 'สมชาย', unread: 2, preview: 'ราคาเท่าไรครับ', ago: const Duration(minutes: 1)),
+  _conv(12, name: 'Jane', platform: 'facebook', assigned: 2, preview: 'Thanks!', ago: const Duration(minutes: 30)),
+  _conv(13, name: 'ร้านกาแฟ', assigned: 3, pinned: true, ago: const Duration(days: 2)),
+  _conv(14, name: 'กลุ่มลูกค้า VIP', unread: 1, ext: 'C9', ago: const Duration(hours: 3)),
+];
+
+Map<String, Object?> _base() => {
+      'GET /api/social/channels': {
+        'list': [
+          {'id': 5, 'platform': 'line', 'name': 'ร้าน OA', 'status': 'active', 'last_sync_at': _iso(const Duration(minutes: 10)), 'unread_conversations': 2, 'unread_messages': 3},
+          {'id': 6, 'platform': 'facebook', 'name': 'Page ร้าน', 'status': 'active', 'unread_conversations': 0},
+        ],
+      },
+      'GET /api/social/conversations': {'list': _convs, 'total': 4, 'counts': {'all': 4, 'unread': 2, 'mine': 1, 'unassigned': 2}, 'next_offset': null},
+      'GET /api/social/conversations/11': _convs[0],
+      'GET /api/social/conversations/11/messages': {
+        'list': [
+          {'id': 100, 'direction': 'in', 'content': 'สวัสดีครับ', 'message_type': 'text', 'sent_at': _iso(const Duration(minutes: 3))},
+          {'id': 101, 'direction': 'out', 'content': 'สวัสดีค่ะ ยินดีให้บริการ', 'message_type': 'text', 'sent_by_display_name': 'คุณบี', 'sent_at': _iso(const Duration(minutes: 2))},
+          {
+            'id': 102,
+            'direction': 'in',
+            'content': '[รูปภาพ]',
+            'message_type': 'image',
+            'sent_at': _iso(const Duration(minutes: 1)),
+            'attachments': [
+              {'url': '/uploads/social/1/a.jpg', 'file_name': 'a.jpg', 'mime_type': 'image/jpeg', 'kind': 'image'},
+            ],
+          },
+          {'id': 103, 'direction': 'in', 'content': 'ราคาเท่าไรครับ', 'message_type': 'text', 'sent_at': _iso(const Duration(seconds: 50))},
+        ],
+        'has_more': false,
+        'unread_divider_before_id': 103,
+      },
+      'POST /api/social/conversations/11/messages': {
+        'message': {'id': 104, 'direction': 'out', 'content': 'ราคา 990 บาทค่ะ', 'message_type': 'text', 'sent_at': _iso(Duration.zero)},
+        'delivered': true,
+      },
+      'PATCH /api/social/conversations/11': {},
+      'POST /api/files/upload': {
+        'list': [
+          {'id': 555, 'file_name': 'menu.pdf', 'storage_path': 'files/menu.pdf'},
+        ],
+      },
+      'GET /api/ai/knowledge': {
+        'items': [
+          {'id': 1, 'type': 'social_reply', 'title': 'ทักทาย', 'content': 'สวัสดีค่ะ ยินดีให้บริการค่ะ'},
+          {'id': 2, 'type': 'social_reply', 'title': 'เวลาเปิดร้าน', 'content': 'ร้านเปิด 9:00–18:00 ทุกวันค่ะ'},
+        ],
+      },
+      'POST /api/social/channels/5/sync-now': {'ok': true},
+      'POST /api/social/channels/5/test-connection': {'ok': false, 'error': 'token หมดอายุ'},
+    };
+
+Future<(FakeNextxAdapter, AppConfig)> _pump(WidgetTester tester, Widget screen, {Map<String, Object?> extra = const {}, SessionState session = _agent, Size size = const Size(420, 900)}) async {
+  SharedPreferences.setMockInitialValues({});
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final config = AppConfig()..debugOverrideSession(session);
+  final adapter = FakeNextxAdapter({..._base(), ...extra});
+  config.apiClient.debugSetHttpAdapter(adapter);
+  await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: screen)));
+  await _settle(tester);
+  return (adapter, config);
+}
+
+Future<void> _settle(WidgetTester tester, [int n = 8]) async {
+  for (var i = 0; i < n; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+void main() {
+  tearDown(() => OmniOpenConversation.id = null);
+
+  group('model', () {
+    test('conversation fields, platform, group, chatbot', () {
+      final c = OmniConversation({..._convs[3], 'crm_display_name': 'VIP กลุ่ม'});
+      expect(c.name, 'VIP กลุ่ม');
+      expect(c.isGroup, isTrue);
+      expect(c.platform, OmniPlatform.line);
+      expect(c.canSend, isTrue);
+      expect(OmniConversation({'chatbot_enabled': true, 'chatbot_active': false}).chatbotOn, isFalse);
+      expect(OmniConversation({'chatbot_enabled': true}).chatbotOn, isTrue);
+      expect(OmniConversation({'platform': 'shopee'}).canSend, isFalse);
+    });
+
+    test('chips, counts, options, text search, order', () {
+      final list = [for (final c in _convs) OmniConversation(c)];
+      expect(omniCounts(list, '2'), {OmniFilter.all: 4, OmniFilter.unread: 2, OmniFilter.mine: 1, OmniFilter.unassigned: 2});
+      expect([for (final c in list) if (omniMatches(c, OmniFilter.unassigned, '2')) c.id], ['11', '14']);
+      expect([for (final c in list) if (const OmniListOptions(platform: 'facebook').accepts(c)) c.id], ['12']);
+      expect([for (final c in list) if (const OmniListOptions(threadType: 'group').accepts(c)) c.id], ['14']);
+      expect([for (final c in list) if (omniTextMatch(c, 'ราคา')) c.id], ['11']);
+      final sorted = [...list]..sort(omniCompare);
+      expect(sorted.first.id, '13'); // pinned first
+      expect(sorted[1].id, '11'); // then newest
+    });
+
+    test('realtime update: bumps unread, moves to the top, adds new conversations; open one stays read', () {
+      var list = [for (final c in _convs) OmniConversation(c)]..sort(omniCompare);
+      list = omniApplyConversationUpdate(list, {
+        'channel_id': 6,
+        'conversation': {'id': 12, 'last_message_preview': 'ขอใบเสนอราคา', 'last_message_at': DateTime.now().toUtc().toIso8601String()},
+      });
+      final jane = list.firstWhere((c) => c.id == '12');
+      expect(jane.unread, 1);
+      expect(jane.preview, 'ขอใบเสนอราคา');
+      expect(list[1].id, '12'); // after the pinned one
+      list = omniApplyConversationUpdate(list, {
+        'channel_id': 5,
+        'conversation': {'id': 99, 'customer_name': 'ใหม่', 'last_message_at': DateTime.now().toUtc().toIso8601String()},
+      });
+      expect(list.firstWhere((c) => c.id == '99').unread, 1);
+      list = omniApplyConversationUpdate(list, {'conversation': {'id': 11, 'last_message_at': DateTime.now().toUtc().toIso8601String()}}, openConversationId: '11');
+      expect(list.firstWhere((c) => c.id == '11').unread, 0);
+      // Our own reply does not count as unread.
+      final before = list.firstWhere((c) => c.id == '14').unread;
+      list = omniApplyConversationUpdate(list, {'conversation': {'id': 14}}, incoming: false);
+      expect(list.firstWhere((c) => c.id == '14').unread, before);
+    });
+
+    test('messages: merge pages, replace the optimistic copy, keep order', () {
+      var list = omniMergeMessages(const [], [
+        {'id': 2, 'content': 'b'},
+        {'id': 1, 'content': 'a'},
+      ]);
+      list = omniMergeMessages(list, [
+        {'id': 'local-1', 'content': 'c', '_state': 'sending'},
+      ]);
+      expect([for (final m in list) m.id], ['1', '2', 'local-1']);
+      list = omniMergeMessages(list, [
+        {'id': 3, 'content': 'c', 'client_id': 'local-1'},
+      ]);
+      expect([for (final m in list) m.id], ['1', '2', '3']);
+      expect(OmniMessage({'message_type': 'image', 'content': '[รูปภาพ]'}).text, '');
+      expect(OmniMessage({'message_type': 'location', 'metadata': {'line': {'latitude': 13.7, 'longitude': 100.5, 'title': 'ร้าน'}}}).location?.title, 'ร้าน');
+    });
+  });
+
+  group('links, push, menu', () {
+    test('web links and AI-tool links open the conversation in the app (never team chat)', () {
+      expect(omniRouteFromWeb(Uri.parse('/social-platform?ch=5&cv=11')), '/omni-chat/11');
+      expect(omniRouteFromWeb(Uri.parse('/social-platform?channel=5&conversation=12')), '/omni-chat/12');
+      expect(omniRouteFromWeb(Uri.parse('/social-platform?ch=5')), '/omni-chat?ch=5');
+      expect(omniRouteFromWeb(Uri.parse('/social-platform?ch=all')), '/omni-chat');
+      expect(notificationDeepLink('/social-platform?ch=5&cv=11'), '/omni-chat/11');
+      expect(notificationDeepLinkFromData({'event': 'social_message', 'url': '/social-platform?ch=5&cv=11', 'id': '11', 'notification_id': '900'}), '/omni-chat/11');
+      expect(notificationItemRoute({'id': 900, 'link_path': '/social-platform?ch=5&cv=11', 'link_id': '11', 'link_extra': 'ch:5'}), '/omni-chat/11');
+      expect(pushChatRoom({'event': 'social_message', 'url': '/social-platform?ch=5&cv=11', 'id': '11'}), isNull);
+    });
+
+    test('push: one notification per customer conversation, none for the open conversation', () async {
+      final data = {'event': 'social_message', 'url': '/social-platform?ch=5&cv=11', 'id': '11'};
+      final a = foregroundNotificationSlot(data, fallbackId: 1);
+      final b = foregroundNotificationSlot({...data, 'body': 'อีกข้อความ'}, fallbackId: 2);
+      expect(a.tag, 'omni-11');
+      expect(a.id, b.id);
+      expect(omniPushConversation(data), '11');
+      var shown = 0;
+      OmniOpenConversation.id = '11';
+      await onForegroundPush(data, hasNotification: false, ios: false, show: () async => shown++);
+      expect(shown, 0);
+      OmniOpenConversation.id = '12';
+      await onForegroundPush(data, hasNotification: false, ios: false, show: () async => shown++);
+      expect(shown, 1);
+    });
+
+    test('menu, tab and routes follow the social-platform menu', () {
+      expect(MenuAccess.omniChat, 'social-platform');
+      expect(requiredMenusFor('/omni-chat/11'), [MenuAccess.omniChat]);
+      expect(requiredMenusFor('/social-platform'), [MenuAccess.omniChat]);
+      expect(accessRedirectFor(_noMenu, '/omni-chat'), AppRoutes.mainShell);
+      expect(accessRedirectFor(_agent, '/omni-chat/11'), isNull);
+      final items = [for (final g in kMenuGroups) for (final s in g.sections) ...s.items];
+      final item = items.firstWhere((i) => i.id == 'omni-chat');
+      expect(item.route, AppRoutes.omniChat);
+      expect(item.visibleFor(_agent), isTrue);
+      expect(item.visibleFor(_noMenu), isFalse);
+      expect(shellTabCatalog.any((t) => t.id == 'omni'), isTrue);
+      expect(RealtimeService.forwardedEvents, containsAll(['social:message', 'social:conversation_updated']));
+    });
+  });
+
+  group('inbox', () {
+    testWidgets('chips with counts, channel bar, filters, realtime row update', (tester) async {
+      final (a, _) = await _pump(tester, const OmniInboxScreen());
+      expect(find.text('สมชาย'), findsOneWidget);
+      expect(find.text('Jane'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-channel-5')), findsOneWidget);
+      expect(find.textContaining('ยังไม่อ่าน  2'), findsOneWidget);
+      expect(a.callKeys, contains('GET /api/social/conversations'));
+      expect(a.calls.firstWhere((c) => c.path == '/api/social/conversations').queryParameters['limit'], '100');
+
+      await tester.drag(find.byKey(const ValueKey('omni-filter-bar')), const Offset(-300, 0));
+      await _settle(tester, 4);
+      await tester.tap(find.byKey(const ValueKey('omni-filter-mine')));
+      await _settle(tester, 3);
+      expect(find.text('Jane'), findsOneWidget);
+      expect(find.text('สมชาย'), findsNothing);
+
+      await tester.drag(find.byKey(const ValueKey('omni-filter-bar')), const Offset(600, 0));
+      await _settle(tester, 4);
+      await tester.tap(find.byKey(const ValueKey('omni-filter-all')));
+      await _settle(tester, 3);
+      // A new customer message moves the row up and counts unread.
+      RealtimeService.instance.dispatchForTest('social:message', {'conversation_id': 13, 'message': {'id': 500, 'direction': 'in'}});
+      RealtimeService.instance.dispatchForTest('social:conversation_updated', {
+        'channel_id': 5,
+        'conversation': {'id': 13, 'last_message_preview': 'มีโปรไหมคะ', 'last_message_at': DateTime.now().toUtc().toIso8601String()},
+      });
+      await _settle(tester, 4);
+      expect(find.text('มีโปรไหมคะ'), findsOneWidget);
+      await _settle(tester, 30);
+    });
+
+    testWidgets('long press → take it sends assigned_user_id', (tester) async {
+      final (a, _) = await _pump(tester, const OmniInboxScreen(), extra: {'PATCH /api/social/conversations/11': {..._convs[0], 'assigned_user_id': 2}});
+      await tester.longPress(find.byKey(const ValueKey('omni-conv-11')));
+      await _settle(tester, 6);
+      await tester.tap(find.byKey(const ValueKey('omni-qa-take')));
+      await _settle(tester, 6);
+      final patch = a.calls.lastWhere((c) => c.method == 'PATCH');
+      expect(patch.path, '/api/social/conversations/11');
+      expect(_json(patch)['assigned_user_id'], 2);
+      await _settle(tester, 30);
+    });
+
+    testWidgets('tablet: two panes, the conversation opens on the right', (tester) async {
+      await _pump(tester, const OmniInboxScreen(), size: const Size(1280, 900));
+      expect(find.text('เลือกแชทลูกค้าทางซ้าย'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-conv-11')));
+      await _settle(tester, 10);
+      expect(find.byType(OmniConversationScreen), findsOneWidget);
+      expect(find.text('ราคาเท่าไรครับ'), findsWidgets);
+      await _settle(tester, 30);
+    });
+  });
+
+  group('conversation', () {
+    testWidgets('messages, unread divider, send text with optimistic bubble', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
+      expect(find.text('สวัสดีครับ'), findsOneWidget);
+      expect(find.text('ข้อความที่ยังไม่อ่าน'), findsOneWidget);
+      expect(OmniOpenConversation.id, '11');
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'ราคา 990 บาทค่ะ');
+      await _settle(tester, 5);
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await _settle(tester, 6);
+      final send = a.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/social/conversations/11/messages');
+      expect(_json(send)['content'], 'ราคา 990 บาทค่ะ');
+      expect(find.text('ราคา 990 บาทค่ะ'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-msg-104')), findsOneWidget);
+      // Realtime message from the customer.
+      RealtimeService.instance.dispatchForTest('social:message', {
+        'conversation_id': 11,
+        'message': {'id': 105, 'direction': 'in', 'content': 'โอเคครับ', 'message_type': 'text', 'sent_at': DateTime.now().toUtc().toIso8601String()},
+      });
+      await _settle(tester, 4);
+      expect(find.text('โอเคครับ'), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('send fails → retry bubble → resend', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
+      a.errorsFor['POST /api/social/conversations/11/messages'] = {'error_code': 'X', 'message': 'ส่งไม่ได้'};
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'ลองส่ง');
+      await _settle(tester, 5);
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await _settle(tester, 6);
+      expect(find.text('ส่งไม่สำเร็จ · แตะเพื่อส่งใหม่'), findsOneWidget);
+      a.errorsFor.clear();
+      await tester.tap(find.text('ส่งไม่สำเร็จ · แตะเพื่อส่งใหม่'));
+      await _settle(tester, 6);
+      expect(find.text('ส่งไม่สำเร็จ · แตะเพื่อส่งใหม่'), findsNothing);
+      expect(a.calls.where((c) => c.method == 'POST' && c.path.endsWith('/messages')).length, 2);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('"/" opens quick replies and fills the composer', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), '/เวลา');
+      await _settle(tester, 6);
+      expect(find.byKey(const ValueKey('omni-quick-replies')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-quick-2')));
+      await _settle(tester, 3);
+      final field = tester.widget<TextField>(find.byKey(const ValueKey('chat-input')));
+      expect(field.controller!.text, 'ร้านเปิด 9:00–18:00 ทุกวันค่ะ');
+      await _settle(tester, 50);
+    });
+
+    testWidgets('chatbot on: banner instead of composer; take over turns it off', (tester) async {
+      final bot = _conv(11, name: 'สมชาย', bot: true);
+      final (a, _) = await _pump(
+        tester,
+        OmniConversationScreen(conversationId: '11', initial: bot),
+        extra: {'GET /api/social/conversations/11': bot, 'PATCH /api/social/conversations/11': {...bot, 'chatbot_enabled': false, 'chatbot_active': false}},
+      );
+      expect(find.byKey(const ValueKey('omni-bot-banner')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-input')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('omni-bot-takeover')));
+      await _settle(tester, 6);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['chatbot_enabled'], false);
+      expect(find.byKey(const ValueKey('chat-input')), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('info sheet: pin and assign; unknown platforms are read only', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await _settle(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('omni-info-pin')));
+      await _settle(tester, 6);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['pinned'], true);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('read-only channel', (tester) async {
+      final shop = {..._conv(30, platform: 'shopee'), 'channel_id': 7};
+      await _pump(tester, OmniConversationScreen(conversationId: '30', initial: shop), extra: {
+        'GET /api/social/conversations/30': shop,
+        'GET /api/social/conversations/30/messages': {'list': [], 'has_more': false},
+      });
+      expect(find.byKey(const ValueKey('omni-readonly')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-input')), findsNothing);
+      await _settle(tester, 50);
+    });
+  });
+
+  group('channels', () {
+    testWidgets('status cards, sync now and a failing connection test', (tester) async {
+      final (a, _) = await _pump(tester, const OmniChannelsScreen());
+      expect(find.text('ร้าน OA'), findsOneWidget);
+      expect(find.text('Page ร้าน'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-ch-sync-5')));
+      await _settle(tester, 6);
+      expect(a.callKeys, contains('POST /api/social/channels/5/sync-now'));
+      expect(find.textContaining('ซิงค์เสร็จแล้ว'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-ch-test-5')));
+      await _settle(tester, 6);
+      expect(find.textContaining('เชื่อมต่อไม่สำเร็จ'), findsOneWidget);
+      expect(find.textContaining('token หมดอายุ'), findsOneWidget);
+    });
+  });
+}

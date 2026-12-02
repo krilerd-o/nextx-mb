@@ -1,4 +1,5 @@
 import '../entity_modules.dart';
+import '../omni/omni.dart';
 import 'app_routes.dart';
 
 const _workspaceReserved = {
@@ -214,6 +215,10 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
         return AppRoutes.commerce;
       case 'mailbox':
         return AppRoutes.mail;
+      case 'social-platform':
+      case 'omni-chat':
+        // Before the "chat" fallback below (which would open team chat).
+        return uri == null ? AppRoutes.omniChat : omniRouteFromWeb(uri, linkId: linkId);
       case 'approvals':
         return AppRoutes.approvals;
       case 'call-log':

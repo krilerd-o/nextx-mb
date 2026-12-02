@@ -1,0 +1,347 @@
+import 'dart:ui' show Color;
+
+import '../thai_time.dart';
+
+/// Omni Chat (NEXTX `/api/social/*`, web `/social-platform`): customer chats from LINE, Facebook
+/// Messenger and Telegram. Pure helpers — models, filters, realtime merge, deep links. No Flutter widgets.
+
+const kOmniMenuKey = 'social-platform';
+
+/// Platforms the server can send to (others are read-only on the web too).
+const kOmniSendPlatforms = {'line', 'facebook', 'telegram'};
+
+class OmniPlatform {
+  const OmniPlatform(this.id, this.label, this.color);
+  final String id;
+  final String label;
+  final Color color;
+
+  static const line = OmniPlatform('line', 'LINE', Color(0xFF06C755));
+  static const facebook = OmniPlatform('facebook', 'Messenger', Color(0xFF0084FF));
+  static const telegram = OmniPlatform('telegram', 'Telegram', Color(0xFF29A9EB));
+  static const instagram = OmniPlatform('instagram', 'Instagram', Color(0xFFE1306C));
+  static const whatsapp = OmniPlatform('whatsapp', 'WhatsApp', Color(0xFF25D366));
+  static const other = OmniPlatform('other', 'Omni Chat', Color(0xFF8B5CF6));
+
+  static const all = [line, facebook, telegram, instagram, whatsapp];
+
+  static OmniPlatform of(String? id) {
+    final k = (id ?? '').toLowerCase();
+    for (final p in all) {
+      if (p.id == k) return p;
+    }
+    return other;
+  }
+}
+
+int _int(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
+String? _str(dynamic v) {
+  final s = v?.toString().trim();
+  return (s == null || s.isEmpty || s == 'null') ? null : s;
+}
+
+class OmniChannel {
+  OmniChannel(this.raw);
+  final Map<String, dynamic> raw;
+
+  String get id => '${raw['id']}';
+  String get platformId => (_str(raw['platform']) ?? 'other').toLowerCase();
+  OmniPlatform get platform => OmniPlatform.of(platformId);
+  String get name => _str(raw['name']) ?? platform.label;
+  String get status => (_str(raw['status']) ?? 'active').toLowerCase();
+  bool get active => status == 'active' || status == 'connected';
+  int get unreadConversations => _int(raw['unread_conversations']);
+  int get unreadMessages => _int(raw['unread_messages']);
+  DateTime? get lastSyncAt => parseThai(raw['last_sync_at']);
+  bool get canSend => kOmniSendPlatforms.contains(platformId);
+}
+
+class OmniConversation {
+  OmniConversation(this.raw);
+  final Map<String, dynamic> raw;
+
+  String get id => '${raw['id']}';
+  String get channelId => '${raw['channel_id'] ?? ''}';
+  String get platformId => (_str(raw['platform']) ?? 'other').toLowerCase();
+  OmniPlatform get platform => OmniPlatform.of(platformId);
+  String? get channelName => _str(raw['channel_name']);
+
+  /// CRM nickname first (set by the team), then the platform display name.
+  String get name => _str(raw['crm_display_name']) ?? _str(raw['customer_name']) ?? 'ลูกค้า';
+  String? get pictureUrl => _str(raw['crm_picture_url']) ?? _str(raw['customer_picture_url']);
+  String get preview => _str(raw['last_message_preview']) ?? '';
+  String? get thumb => _str(raw['last_message_thumb']);
+  DateTime? get lastAt => parseThai(raw['last_message_at'] ?? raw['updated_at']);
+  int get unread => _int(raw['unread_count']);
+  bool get pinned => raw['pinned_at'] != null && '${raw['pinned_at']}'.isNotEmpty;
+  String? get assignedUserId => _str(raw['assigned_user_id']);
+  String? get assignedUserName => _str(raw['assigned_user_name']);
+  /// The bot answers this conversation now (`chatbot_active`, else `chatbot_enabled`); staff cannot send.
+  bool get chatbotOn => raw.containsKey('chatbot_active') ? raw['chatbot_active'] == true : raw['chatbot_enabled'] == true;
+  String? get chatbotProvider => _str(raw['chatbot_provider']);
+  bool get unfollowed => raw['unfollowed_at'] != null;
+
+  /// `user` (1:1), `group`, `room` (LINE) — from the server's addThreadType.
+  String get threadType => (_str(raw['thread_type']) ?? _str(raw['source_type']) ?? 'user').toLowerCase();
+  bool get isGroup => threadType == 'group' || threadType == 'room' || threadType == 'supergroup';
+  String? get crmModule => _str(raw['crm_related_module']);
+  String? get crmId => _str(raw['crm_related_id']);
+  String? get crmLabel => _str(raw['crm_related_label']);
+  bool get canSend => kOmniSendPlatforms.contains(platformId);
+
+  bool isMine(String? me) => me != null && assignedUserId == me;
+}
+
+/// Inbox chips. `all` | `unread` | `mine` | `unassigned` — same names as the server's `filter`.
+enum OmniFilter { all, unread, mine, unassigned }
+
+extension OmniFilterLabel on OmniFilter {
+  String get label => switch (this) {
+        OmniFilter.all => 'ทั้งหมด',
+        OmniFilter.unread => 'ยังไม่อ่าน',
+        OmniFilter.mine => 'ของฉัน',
+        OmniFilter.unassigned => 'ยังไม่มีผู้รับ',
+      };
+}
+
+bool omniMatches(OmniConversation c, OmniFilter f, String? me) => switch (f) {
+      OmniFilter.all => true,
+      OmniFilter.unread => c.unread > 0,
+      OmniFilter.mine => c.isMine(me),
+      OmniFilter.unassigned => c.assignedUserId == null,
+    };
+
+/// Extra filters from the filter sheet.
+class OmniListOptions {
+  const OmniListOptions({this.platform, this.threadType, this.pinnedOnly = false, this.chatbotOnly = false, this.hideUnfollowed = false});
+  final String? platform;
+
+  /// `user` (1:1 only) or `group` (groups / rooms).
+  final String? threadType;
+  final bool pinnedOnly;
+  final bool chatbotOnly;
+  final bool hideUnfollowed;
+
+  bool get isDefault => platform == null && threadType == null && !pinnedOnly && !chatbotOnly && !hideUnfollowed;
+  int get activeCount => [platform != null, threadType != null, pinnedOnly, chatbotOnly, hideUnfollowed].where((x) => x).length;
+
+  OmniListOptions copyWith({String? platform, bool clearPlatform = false, String? threadType, bool clearThread = false, bool? pinnedOnly, bool? chatbotOnly, bool? hideUnfollowed}) =>
+      OmniListOptions(
+        platform: clearPlatform ? null : (platform ?? this.platform),
+        threadType: clearThread ? null : (threadType ?? this.threadType),
+        pinnedOnly: pinnedOnly ?? this.pinnedOnly,
+        chatbotOnly: chatbotOnly ?? this.chatbotOnly,
+        hideUnfollowed: hideUnfollowed ?? this.hideUnfollowed,
+      );
+
+  bool accepts(OmniConversation c) {
+    if (platform != null && c.platformId != platform) return false;
+    if (threadType == 'user' && c.isGroup) return false;
+    if (threadType == 'group' && !c.isGroup) return false;
+    if (pinnedOnly && !c.pinned) return false;
+    if (chatbotOnly && !c.chatbotOn) return false;
+    if (hideUnfollowed && c.unfollowed) return false;
+    return true;
+  }
+}
+
+/// Text search on the list (name, preview, CRM link, channel).
+bool omniTextMatch(OmniConversation c, String q) {
+  final s = q.trim().toLowerCase();
+  if (s.isEmpty) return true;
+  return [c.name, c.preview, c.crmLabel, c.channelName, c.raw['customer_name']].whereType<Object>().any((v) => '$v'.toLowerCase().contains(s));
+}
+
+/// Pinned first, then newest message — the server's order, kept after realtime updates.
+int omniCompare(OmniConversation a, OmniConversation b) {
+  if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+  final ta = a.lastAt, tb = b.lastAt;
+  if (ta == null && tb == null) return 0;
+  if (ta == null) return 1;
+  if (tb == null) return -1;
+  return tb.compareTo(ta);
+}
+
+/// Counts for the chips.
+Map<OmniFilter, int> omniCounts(Iterable<OmniConversation> list, String? me) => {
+      for (final f in OmniFilter.values) f: list.where((c) => omniMatches(c, f, me)).length,
+    };
+
+int omniTotalUnread(Iterable<OmniConversation> list) => list.fold(0, (s, c) => s + (c.unread > 0 ? 1 : 0));
+
+/// Applies `social:conversation_updated` to the list: updates the row (or adds it at the top),
+/// counts one more unread unless that conversation is open, and keeps the order.
+/// Returns the new list (the input is not changed).
+List<OmniConversation> omniApplyConversationUpdate(List<OmniConversation> list, Map<String, dynamic> event, {String? openConversationId, bool incoming = true}) {
+  final conv = event['conversation'];
+  if (conv is! Map) return list;
+  final patch = Map<String, dynamic>.from(conv);
+  final id = '${patch['id'] ?? ''}';
+  if (id.isEmpty) return list;
+  final out = [...list];
+  final i = out.indexWhere((c) => c.id == id);
+  final isOpen = openConversationId == id;
+  if (i >= 0) {
+    final merged = {...out[i].raw, ...patch..removeWhere((_, v) => v == null)};
+    if (incoming && !isOpen) merged['unread_count'] = out[i].unread + 1;
+    if (isOpen) merged['unread_count'] = 0;
+    out[i] = OmniConversation(merged);
+  } else {
+    out.add(OmniConversation({
+      ...patch,
+      'channel_id': patch['channel_id'] ?? event['channel_id'],
+      'unread_count': incoming && !isOpen ? 1 : 0,
+    }));
+  }
+  out.sort(omniCompare);
+  return out;
+}
+
+// ---------------------------------------------------------------- messages
+
+class OmniAttachment {
+  OmniAttachment(this.raw);
+  final Map<String, dynamic> raw;
+
+  /// `/uploads/...`, an absolute URL, or the storage path.
+  String? get path => _str(raw['url']) ?? (_str(raw['storage_path']) != null ? '/uploads/${raw['storage_path']}' : null);
+  String get name => _str(raw['file_name']) ?? _str(raw['name']) ?? 'ไฟล์';
+  String get mime => _str(raw['mime_type']) ?? '';
+  String get kind {
+    final k = (_str(raw['kind']) ?? '').toLowerCase();
+    if (k.isNotEmpty && k != 'file') return k;
+    final m = mime.toLowerCase();
+    final ext = name.split('.').last.toLowerCase();
+    if (m.startsWith('image/') || const ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'].contains(ext)) return 'image';
+    if (m.startsWith('video/') || const ['mp4', 'mov', 'm4v'].contains(ext)) return 'video';
+    if (m.startsWith('audio/') || const ['m4a', 'aac', 'mp3', 'wav', 'ogg', 'opus'].contains(ext)) return 'audio';
+    return 'file';
+  }
+
+  /// The shape the team-chat attachment widgets read (`file_path`, `file_name`, `mime_type`, `file_size`).
+  Map<String, dynamic> get asChatAttachment => {
+        'file_path': path,
+        'file_name': name,
+        'mime_type': mime.isNotEmpty ? mime : switch (kind) { 'image' || 'sticker' => 'image/png', 'video' => 'video/mp4', 'audio' => 'audio/m4a', _ => '' },
+        'file_size': raw['file_size'],
+      };
+}
+
+class OmniMessage {
+  OmniMessage(this.raw);
+  final Map<String, dynamic> raw;
+
+  String get id => '${raw['id'] ?? raw['client_id'] ?? ''}';
+  bool get outgoing => raw['direction'] == 'out';
+  String get type => (_str(raw['message_type']) ?? 'text').toLowerCase();
+  String get text {
+    final c = _str(raw['content']) ?? '';
+    // "[รูปภาพ]"-style placeholders the server stores for media.
+    if (type != 'text' && RegExp(r'^\[[^\]]{1,24}\]$').hasMatch(c)) return '';
+    return c;
+  }
+
+  DateTime? get at => parseThai(raw['sent_at'] ?? raw['created_at']);
+  List<OmniAttachment> get attachments =>
+      [for (final a in (raw['attachments'] is List ? raw['attachments'] as List : const [])) if (a is Map) OmniAttachment(Map<String, dynamic>.from(a))];
+  bool get unsent => raw['metadata'] is Map && (raw['metadata'] as Map)['unsend'] == true;
+
+  /// In a group: the customer who wrote it. Outgoing: the team member who sent it.
+  String? get senderName => outgoing ? _str(raw['sent_by_display_name']) : _str(raw['sender_display_name']);
+  String? get senderPicture => _str(raw['sender_picture_url']);
+  Map<String, dynamic>? get replyTo => raw['reply_to'] is Map ? Map<String, dynamic>.from(raw['reply_to'] as Map) : null;
+
+  /// Local send state: `sending` | `failed` | null (on the server).
+  String? get localState => _str(raw['_state']);
+  bool get failed => localState == 'failed';
+  bool get pending => localState == 'sending';
+
+  /// Server said it was saved but the platform refused it.
+  bool get notDelivered => raw['_delivered'] == false;
+  String? get platformError => _str(raw['_platform_error']);
+
+  /// Location: `metadata.latitude/longitude` (LINE / Telegram).
+  ({double lat, double lng, String? title})? get location {
+    final meta = raw['metadata'];
+    if (meta is! Map) return null;
+    for (final m in [meta, meta['line'], meta['telegram'], meta['facebook'], meta['location']]) {
+      if (m is! Map) continue;
+      final lat = double.tryParse('${m['latitude'] ?? m['lat'] ?? ''}');
+      final lng = double.tryParse('${m['longitude'] ?? m['lng'] ?? m['long'] ?? ''}');
+      if (lat != null && lng != null) return (lat: lat, lng: lng, title: _str(m['title']) ?? _str(m['address']));
+    }
+    return null;
+  }
+}
+
+/// Label for a message kind without a body of its own (list preview, reply quote).
+String omniKindLabel(String type) => switch (type) {
+      'image' => '🖼️ รูปภาพ',
+      'video' => '🎬 วิดีโอ',
+      'audio' => '🎵 เสียง',
+      'file' => '📎 ไฟล์',
+      'sticker' => '😊 สติกเกอร์',
+      'location' => '📍 ตำแหน่ง',
+      'flex' || 'template' || 'imagemap' => '📋 การ์ดข้อความ',
+      'coupon' => '🎟️ คูปอง',
+      'postback' => '🔘 กดปุ่ม',
+      _ => '💬 ข้อความ',
+    };
+
+/// Merges a page of messages (or one realtime message) into [current], keyed by id, oldest first.
+/// A server copy replaces the optimistic one with the same `client_id`.
+List<OmniMessage> omniMergeMessages(List<OmniMessage> current, Iterable<Map<String, dynamic>> incoming) {
+  final byId = <String, OmniMessage>{for (final m in current) m.id: m};
+  for (final raw in incoming) {
+    final m = OmniMessage(raw);
+    final cid = _str(raw['client_id']);
+    if (cid != null) byId.remove(cid);
+    if (m.id.isEmpty) continue;
+    byId[m.id] = OmniMessage({...?byId[m.id]?.raw, ...raw});
+  }
+  final out = byId.values.toList()
+    ..sort((a, b) {
+      // Local (not yet sent) last.
+      if (a.localState != null && b.localState == null) return 1;
+      if (b.localState != null && a.localState == null) return -1;
+      final ia = int.tryParse(a.id), ib = int.tryParse(b.id);
+      if (ia != null && ib != null) return ia.compareTo(ib);
+      final ta = a.at, tb = b.at;
+      if (ta != null && tb != null) return ta.compareTo(tb);
+      return 0;
+    });
+  return out;
+}
+
+// ---------------------------------------------------------------- routes / deep links
+
+/// App routes (see `core/navigation/app_routes.dart`).
+const kOmniRoute = '/omni-chat';
+const kOmniChannelsRoute = '/omni-chat/channels';
+String omniConversationRoute(String id, {String? focusMessageId}) =>
+    focusMessageId == null ? '$kOmniRoute/${Uri.encodeComponent(id)}' : '$kOmniRoute/${Uri.encodeComponent(id)}?m=${Uri.encodeQueryComponent(focusMessageId)}';
+
+/// Web link (`/social-platform?ch=&cv=` or the AI tools' `?channel=&conversation=`) → app route.
+String omniRouteFromWeb(Uri uri, {String? linkId}) {
+  final q = uri.queryParameters;
+  final cv = _str(q['cv']) ?? _str(q['conversation']) ?? _str(q['conversation_id']) ?? (linkId != null && RegExp(r'^\d+$').hasMatch(linkId) ? linkId : null);
+  if (cv != null) return omniConversationRoute(cv);
+  final ch = _str(q['ch']) ?? _str(q['channel']);
+  if (ch != null && ch != 'all') return Uri(path: kOmniRoute, queryParameters: {'ch': ch}).toString();
+  return kOmniRoute;
+}
+
+/// Push data `{event: social_message, id: <conversation>}` → conversation id, or null.
+String? omniPushConversation(Map<String, dynamic> data) {
+  final event = '${data['event'] ?? ''}';
+  final url = '${data['url'] ?? data['link_path'] ?? ''}';
+  if (event != 'social_message' && !url.contains('social-platform')) return null;
+  final u = Uri.tryParse(url.startsWith('/') ? 'http://x$url' : url);
+  return _str(u?.queryParameters['cv']) ?? _str(data['link_id']) ?? _str(data['id']);
+}
+
+/// The conversation open on screen right now (the push banner for it is not shown).
+class OmniOpenConversation {
+  OmniOpenConversation._();
+  static String? id;
+}

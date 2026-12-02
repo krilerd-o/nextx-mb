@@ -1,0 +1,146 @@
+part of '../api_client.dart';
+
+/// Omni Chat — NEXTX `/api/social/*` (customer chats on LINE / Facebook / Telegram), the same
+/// endpoints as the web `/social-platform`. Needs the `social-platform` menu on the server.
+extension OmniApi on ApiClient {
+  // ---- channels
+
+  Future<List<Map<String, dynamic>>> getOmniChannels() async => extractMapList(_dataMap(await _send('GET', '/api/social/channels'))['list']);
+
+  Future<Map<String, dynamic>> getOmniChannel(String id) async => _dataMap(await _send('GET', '/api/social/channels/$id'));
+
+  /// `{total_conversations, unread…, messages…}` (whatever the server counts).
+  Future<Map<String, dynamic>> getOmniChannelStats(String id) async => _dataMap(await _send('GET', '/api/social/channels/$id/stats'));
+
+  /// `POST /channels/:id/sync-now` → `{ok, …}` (pulls profiles / members / missed messages).
+  Future<Map<String, dynamic>> omniSyncNow(String id) async => _dataMap(await _send('POST', '/api/social/channels/$id/sync-now'));
+
+  Future<Map<String, dynamic>> omniTestConnection(String id) async => _dataMap(await _send('POST', '/api/social/channels/$id/test-connection'));
+
+  Future<Map<String, dynamic>> omniHealthCheck(String id) async => _dataMap(await _send('POST', '/api/social/channels/$id/health-check'));
+
+  Future<List<Map<String, dynamic>>> getOmniSyncLogs(String id, {int limit = 10}) async =>
+      extractMapList(_dataMap(await _send('GET', '/api/social/channels/$id/sync-logs', query: {'limit': '$limit'}))['list']);
+
+  /// `{display_name, picture_url, basic_id}` of the LINE OA / bot.
+  Future<Map<String, dynamic>> getOmniBotProfile(String id, {bool refresh = false}) async =>
+      _dataMap(await _send('GET', '/api/social/channels/$id/bot-profile', query: {if (refresh) 'refresh': '1'}));
+
+  // ---- conversations
+
+  /// [channelId] `all` or a channel id. [filter] `unread|mine|unassigned`; with any of the paging /
+  /// filter params the server answers `{list, total, counts, next_offset}` (older servers ignore them
+  /// and send the whole list — the app filters the same way locally).
+  Future<Map<String, dynamic>> getOmniConversations({String channelId = 'all', String? filter, String? platform, bool pinned = false, String? q, int? limit, int? offset}) async {
+    final d = _dataMap(await _send('GET', '/api/social/conversations', query: {
+      'channel_id': channelId,
+      if (filter != null && filter != 'all') 'filter': filter,
+      'platform': ?platform,
+      if (pinned) 'pinned': '1',
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+      if (limit != null) 'limit': '$limit',
+      if (offset != null && offset > 0) 'offset': '$offset',
+    }));
+    return {...d, 'list': extractMapList(d['list'])};
+  }
+
+  Future<Map<String, dynamic>> getOmniConversation(String id) async => _dataMap(await _send('GET', '/api/social/conversations/$id'));
+
+  /// pinned, assigned_user_id / assigned_user_name, crm_related_module / _id / _label,
+  /// crm_display_name, crm_picture_url, chatbot_enabled, chatbot_provider.
+  Future<Map<String, dynamic>> patchOmniConversation(String id, Map<String, dynamic> patch) async =>
+      _dataMap(await _send('PATCH', '/api/social/conversations/$id', data: patch));
+
+  // ---- messages
+
+  /// Oldest first. Opening the newest page marks the conversation read on the server.
+  /// → `{list, has_more, before_id, unread_divider_before_id}`.
+  Future<Map<String, dynamic>> getOmniMessages(String conversationId, {int limit = 40, String? beforeId, String? focusMessageId}) async {
+    final d = _dataMap(await _send('GET', '/api/social/conversations/$conversationId/messages', query: {
+      'limit': '$limit',
+      'before_id': ?beforeId,
+      'focus_message_id': ?focusMessageId,
+    }));
+    return {...d, 'list': extractMapList(d['list'])};
+  }
+
+  /// Sends to the customer. → `{message, delivered, platform_error?}`. 4xx while the chatbot answers.
+  Future<Map<String, dynamic>> sendOmniMessage(String conversationId, {String? content, int? fileId, String? imageUrl, String? replyToId, String? stickerPackageId, String? stickerId}) async =>
+      _dataMap(await _send('POST', '/api/social/conversations/$conversationId/messages', data: {
+        if (content != null && content.isNotEmpty) 'content': content,
+        'file_id': ?fileId,
+        'image_url': ?imageUrl,
+        if (replyToId != null) 'reply_to_message_id': int.tryParse(replyToId) ?? replyToId,
+        'sticker_package_id': ?stickerPackageId,
+        'sticker_id': ?stickerId,
+      }));
+
+  /// Upload one file to File Manager → its `file_id` (then [sendOmniMessage] with it).
+  Future<int?> uploadOmniFile(MultipartFile file, {ProgressCallback? onSendProgress}) async {
+    final res = await uploadFiles([file], onSendProgress: onSendProgress);
+    final rows = extractMapList(res['list'] ?? res['files'] ?? res);
+    if (rows.isEmpty) return null;
+    final id = rows.first['id'] ?? rows.first['file_id'];
+    return id is num ? id.toInt() : int.tryParse('${id ?? ''}');
+  }
+
+  Future<List<Map<String, dynamic>>> searchOmniInConversation(String conversationId, String q, {int limit = 50}) async =>
+      extractMapList(_dataMap(await _send('GET', '/api/social/conversations/$conversationId/messages/search', query: {'q': q, 'limit': '$limit'}))['list']);
+
+  /// Messages across conversations (≥ 2 characters).
+  Future<List<Map<String, dynamic>>> searchOmni(String q, {String channelId = 'all', int limit = 30}) async =>
+      extractMapList(_dataMap(await _send('GET', '/api/social/search', query: {'q': q, 'channel_id': channelId, 'limit': '$limit'}))['list']);
+
+  /// Download media the platform keeps only for a while (LINE content API) into File Manager.
+  Future<Map<String, dynamic>> hydrateOmniMedia(String conversationId, String messageId) async =>
+      _dataMap(await _send('POST', '/api/social/conversations/$conversationId/messages/$messageId/hydrate-media'));
+
+  // ---- LINE groups
+
+  Future<Map<String, dynamic>> getOmniMembers(String conversationId, {bool sync = false}) async {
+    final d = _dataMap(await _send('GET', '/api/social/conversations/$conversationId/members', query: {if (sync) 'sync': '1'}));
+    return {...d, 'list': extractMapList(d['list'])};
+  }
+
+  Future<void> setOmniMemberNickname(String conversationId, String lineUserId, String? nickname) async {
+    final path = '/api/social/conversations/$conversationId/members/${Uri.encodeComponent(lineUserId)}/nickname';
+    if (nickname == null || nickname.trim().isEmpty) {
+      await _send('DELETE', path);
+    } else {
+      await _send('PATCH', path, data: {'nickname': nickname.trim()});
+    }
+  }
+
+  /// 1:1 chat with one group member → the conversation id.
+  Future<String?> openOmniDm(String conversationId, String lineUserId) async {
+    final d = _dataMap(await _send('POST', '/api/social/conversations/$conversationId/open-dm', data: {'line_user_id': lineUserId}));
+    final id = d['conversation_id'] ?? (d['conversation'] is Map ? (d['conversation'] as Map)['id'] : null);
+    return id?.toString();
+  }
+
+  // ---- AI and quick replies
+
+  /// Ready replies the business keeps in AI knowledge (`type=social_reply`): `{id, title, content}`.
+  Future<List<Map<String, dynamic>>> getOmniQuickReplies() async {
+    final d = _dataMap(await _send('GET', '/api/ai/knowledge', query: {'type': 'social_reply'}));
+    return [for (final r in extractMapList(d['items'] ?? d['list'])) if (r['is_active'] != false && r['is_active'] != 0) r];
+  }
+
+  /// One AI draft reply from the chat [context] (uses the business's `social_reply` guidance).
+  Future<String> suggestOmniReply(String context, {String tone = 'professional', String language = 'th', String? instruction}) async {
+    final d = _dataMap(await _send('POST', '/api/ai/suggest-reply', data: {
+      'context': context,
+      'tone': tone,
+      'language': language,
+      if (instruction != null && instruction.trim().isNotEmpty) 'instruction': instruction.trim(),
+      'auto': true,
+    }));
+    return (d['reply'] ?? '').toString().trim();
+  }
+
+  /// 2–4 sentence summary of [text].
+  Future<String> summarizeOmni(String text) async {
+    final d = _dataMap(await _send('POST', '/api/ai/summarize', data: {'text': text, 'auto': true}));
+    return (d['summary'] ?? '').toString().trim();
+  }
+}

@@ -5,6 +5,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/omni/omni.dart';
 import '../core/app_config.dart';
 import 'api_client.dart';
 import '../core/navigation/notification_deep_link.dart';
@@ -84,6 +85,16 @@ const highImportanceChannel = AndroidNotificationChannel(
 /// of piling up; everything else gets its own ([fallbackId]).
 ({int id, String? tag}) foregroundNotificationSlot(Map<String, dynamic> data, {required int fallbackId}) {
   final event = '${data['event'] ?? ''}'.trim();
+  // Omni Chat: one notification per customer conversation (a new message replaces the last one).
+  final omni = omniPushConversation(data);
+  if (omni != null && omni.isNotEmpty) {
+    final key = 'omni:$omni';
+    var h = 17;
+    for (final c in key.codeUnits) {
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    return (id: h, tag: 'omni-$omni');
+  }
   final isChatMessage = event == 'chat_message' || event == 'chat_mention' || (event.isEmpty && '${data['url'] ?? ''}'.contains('room='));
   final room = isChatMessage ? pushChatRoom(data) : null;
   if (room == null || room.isEmpty) return (id: fallbackId, tag: null);
@@ -129,6 +140,9 @@ Future<void> onForegroundPush(
   // Calls in the foreground come over the socket (in-app call screen) — no notification.
   if (isCallPush(data)) return;
   UnreadNotifications.instance.onPush(data, currentBusinessId: currentBusinessId);
+  // The customer chat is open on screen: the message is already there, no banner.
+  final omni = omniPushConversation(data);
+  if (omni != null && omni == OmniOpenConversation.id) return;
   final isIos = ios ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
   if (shouldShowLocalForeground(ios: isIos, hasNotification: hasNotification)) await show?.call();
 }

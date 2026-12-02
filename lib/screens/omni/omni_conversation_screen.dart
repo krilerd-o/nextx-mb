@@ -1,0 +1,1087 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart' show MultipartFile;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_config.dart';
+import '../../core/i18n.dart';
+import '../../core/nx_motion.dart';
+import '../../core/nx_network.dart';
+import '../../core/omni/omni.dart';
+import '../../core/thai_time.dart';
+import '../../services/api_client.dart';
+import '../../services/realtime_service.dart';
+import '../../widgets/ai_consent_gate.dart';
+import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_media.dart' show nxSaveMedia;
+import '../../widgets/nx_overlay_panel.dart';
+import '../../widgets/nx_skeleton.dart';
+import '../chat/room/chat_composer.dart';
+import 'omni_composer_extras.dart';
+import 'omni_conversation_info.dart';
+import 'omni_message_bubble.dart';
+import 'omni_widgets.dart';
+
+/// One customer chat. Loads the newest page (which marks it read), older pages on scroll,
+/// realtime messages, sends text / photos / video / voice / files / LINE stickers with
+/// optimistic bubbles and retry, "/" quick replies, ✨ AI drafts and summary, in-chat search,
+/// and the chatbot banner with "รับช่วงต่อ".
+class OmniConversationScreen extends StatefulWidget {
+  const OmniConversationScreen({
+    super.key,
+    required this.conversationId,
+    this.initial,
+    this.focusMessageId,
+    this.highlight,
+    this.embedded = false,
+    this.onChanged,
+  });
+
+  final String conversationId;
+
+  /// The row from the inbox (shown while the conversation loads).
+  final Map<String, dynamic>? initial;
+  final String? focusMessageId;
+  final String? highlight;
+
+  /// Right pane of the two-pane inbox (no back button).
+  final bool embedded;
+
+  /// Pin / assignment / chatbot changed here — the inbox row follows.
+  final ValueChanged<Map<String, dynamic>>? onChanged;
+
+  @override
+  State<OmniConversationScreen> createState() => _OmniConversationScreenState();
+}
+
+class _OmniConversationScreenState extends State<OmniConversationScreen> {
+  late OmniConversation _conv = OmniConversation({'id': widget.conversationId, ...?widget.initial});
+  List<OmniMessage> _messages = const [];
+  bool _loading = true;
+  bool _loadingOlder = false;
+  bool _hasMore = false;
+  Object? _error;
+  String? _dividerBeforeId;
+  String? _highlightId;
+  String? _highlightQuery;
+  Map<String, dynamic>? _replyTo;
+  final _controller = TextEditingController();
+  final _scroll = ScrollController();
+  final List<StreamSubscription<RealtimeEvent>> _subs = [];
+  int _newBelow = 0;
+  int _localSeq = 0;
+  Timer? _readTimer;
+
+  // composer extras
+  List<Map<String, dynamic>>? _quickReplies;
+  String? _slashQuery;
+  bool _aiLoading = false;
+  List<String>? _aiSuggestions;
+
+  // in-chat search
+  bool _searchOpen = false;
+  final _searchC = TextEditingController();
+  List<Map<String, dynamic>> _searchHits = const [];
+
+  ApiClient get _api => context.read<AppConfig>().apiClient;
+
+  @override
+  void initState() {
+    super.initState();
+    OmniOpenConversation.id = widget.conversationId;
+    _highlightQuery = widget.highlight;
+    _controller.addListener(_onTyping);
+    _scroll.addListener(_onScroll);
+    _subs
+      ..add(RealtimeService.instance.on('social:message').listen(_onRealtimeMessage))
+      ..add(RealtimeService.instance.on('social:conversation_updated').listen(_onRealtimeConversation))
+      ..add(RealtimeService.instance.on(RealtimeService.connectedEvent).listen((_) => _refreshLatest()));
+    NxNetwork.instance.online.addListener(_onOnline);
+    _load(focus: widget.focusMessageId);
+    _loadConversation();
+  }
+
+  @override
+  void dispose() {
+    if (OmniOpenConversation.id == widget.conversationId) OmniOpenConversation.id = null;
+    for (final s in _subs) {
+      s.cancel();
+    }
+    NxNetwork.instance.online.removeListener(_onOnline);
+    _readTimer?.cancel();
+    _controller.dispose();
+    _scroll.dispose();
+    _searchC.dispose();
+    super.dispose();
+  }
+
+  // ---- loading
+
+  Future<void> _loadConversation() async {
+    try {
+      final c = await _api.getOmniConversation(widget.conversationId);
+      if (!mounted || c.isEmpty) return;
+      setState(() => _conv = OmniConversation({..._conv.raw, ...c}));
+    } catch (_) {
+      // The inbox row is enough to chat.
+    }
+  }
+
+  Future<void> _load({String? focus}) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final page = await _api.getOmniMessages(widget.conversationId, limit: 40, focusMessageId: focus);
+      if (!mounted) return;
+      final list = page['list'] as List<Map<String, dynamic>>;
+      setState(() {
+        _messages = omniMergeMessages(const [], list);
+        _hasMore = page['has_more'] == true;
+        _dividerBeforeId = page['unread_divider_before_id']?.toString();
+        _loading = false;
+        _highlightId = focus;
+      });
+      if (_conv.unread > 0) _changed({'unread_count': 0});
+      if (focus != null) {
+        Timer(const Duration(seconds: 3), () {
+          if (mounted) setState(() => _highlightId = null);
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = e;
+        });
+      }
+    }
+  }
+
+  Future<void> _refreshLatest() async {
+    try {
+      final page = await _api.getOmniMessages(widget.conversationId, limit: 30);
+      if (!mounted) return;
+      setState(() => _messages = omniMergeMessages(_messages, page['list'] as List<Map<String, dynamic>>));
+    } catch (_) {}
+  }
+
+  Future<void> _loadOlder() async {
+    if (_loadingOlder || !_hasMore || _messages.isEmpty) return;
+    final oldest = _messages.firstWhere((m) => m.localState == null, orElse: () => _messages.first);
+    setState(() => _loadingOlder = true);
+    try {
+      final page = await _api.getOmniMessages(widget.conversationId, limit: 40, beforeId: oldest.id);
+      if (!mounted) return;
+      setState(() {
+        _messages = omniMergeMessages(_messages, page['list'] as List<Map<String, dynamic>>);
+        _hasMore = page['has_more'] == true;
+      });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    if (_scroll.position.extentAfter < 400) _loadOlder();
+    if (_scroll.offset < 60 && _newBelow > 0) setState(() => _newBelow = 0);
+  }
+
+  bool get _atBottom => !_scroll.hasClients || _scroll.offset < 120;
+
+  void _jumpToBottom() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(0, duration: nxMotion(context, 320), curve: NxMotion.settleCurve);
+    setState(() => _newBelow = 0);
+  }
+
+  void _changed(Map<String, dynamic> patch) {
+    setState(() => _conv = OmniConversation({..._conv.raw, ...patch}));
+    widget.onChanged?.call(patch);
+  }
+
+  // ---- realtime
+
+  void _onRealtimeMessage(RealtimeEvent e) {
+    if ('${e.data['conversation_id']}' != widget.conversationId) return;
+    final m = e.data['message'];
+    if (m is! Map) return;
+    final raw = Map<String, dynamic>.from(m);
+    final incoming = raw['direction'] != 'out';
+    setState(() {
+      _messages = omniMergeMessages(_messages, [raw]);
+      if (incoming && !_atBottom) _newBelow++;
+    });
+    if (incoming) {
+      HapticFeedback.lightImpact();
+      // Still on screen: keep it read on the server too (debounced).
+      _readTimer?.cancel();
+      _readTimer = Timer(const Duration(seconds: 2), () => _api.getOmniMessages(widget.conversationId, limit: 1).catchError((_) => <String, dynamic>{}));
+      if (_aiSuggestions != null) setState(() => _aiSuggestions = null);
+    }
+  }
+
+  void _onRealtimeConversation(RealtimeEvent e) {
+    final c = e.data['conversation'];
+    if (c is! Map || '${c['id']}' != widget.conversationId) return;
+    final patch = Map<String, dynamic>.from(c)..removeWhere((_, v) => v == null);
+    patch.remove('unread_count');
+    setState(() => _conv = OmniConversation({..._conv.raw, ...patch}));
+  }
+
+  void _onOnline() {
+    if (!NxNetwork.instance.online.value) return;
+    // Back online: resend what failed while offline.
+    for (final m in _messages.where((m) => m.failed && m.raw['_offline'] == true).toList()) {
+      _retry(m);
+    }
+  }
+
+  // ---- sending
+
+  void _snack(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(t))));
+  }
+
+  String _clientId() => 'local-${DateTime.now().microsecondsSinceEpoch}-${_localSeq++}';
+
+  void _addLocal(Map<String, dynamic> raw) {
+    setState(() => _messages = omniMergeMessages(_messages, [raw]));
+    _jumpToBottom();
+  }
+
+  void _setLocal(String clientId, Map<String, dynamic> patch) {
+    setState(() {
+      _messages = [for (final m in _messages) m.id == clientId ? OmniMessage({...m.raw, ...patch}) : m];
+    });
+  }
+
+  /// Sends one prepared body; [local] is the optimistic bubble already shown.
+  Future<void> _deliver(String clientId, Future<Map<String, dynamic>> Function() send) async {
+    if (!NxNetwork.instance.online.value) {
+      _setLocal(clientId, {'_state': 'failed', '_offline': true});
+      return;
+    }
+    try {
+      final res = await send();
+      if (!mounted) return;
+      final msg = res['message'];
+      if (msg is Map) {
+        setState(() {
+          _messages = omniMergeMessages(_messages, [
+            {
+              ...Map<String, dynamic>.from(msg),
+              'client_id': clientId,
+              if (res['delivered'] == false) '_delivered': false,
+              if (res['platform_error'] != null) '_platform_error': '${res['platform_error']}',
+            },
+          ]);
+        });
+        HapticFeedback.lightImpact();
+        if (res['delivered'] == false) _snack('${tr('ส่งถึงลูกค้าไม่สำเร็จ')}: ${res['platform_error'] ?? ''}');
+      } else {
+        _setLocal(clientId, {'_state': null});
+        unawaited(_refreshLatest());
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _setLocal(clientId, {'_state': 'failed'});
+      _snack(formatApiError(e));
+    }
+  }
+
+  Map<String, dynamic> _me() {
+    final s = context.read<AppConfig>().session;
+    return {'direction': 'out', 'sent_by_display_name': s.displayName, 'sent_at': DateTime.now().toIso8601String()};
+  }
+
+  Future<void> _sendText(String text) async {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    final cid = _clientId();
+    final reply = _replyTo;
+    _controller.clear();
+    setState(() {
+      _replyTo = null;
+      _aiSuggestions = null;
+    });
+    _addLocal({
+      ..._me(),
+      'id': cid,
+      'content': t,
+      'message_type': 'text',
+      '_state': 'sending',
+      '_body': {'content': t, 'reply': reply?['id']},
+      if (reply != null) 'reply_to': {'content': reply['content'], 'message_type': reply['message_type']},
+    });
+    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: t, replyToId: reply?['id']?.toString()));
+  }
+
+  Future<void> _sendFiles(List<ChatPickedFile> files) async {
+    for (final f in files) {
+      final cid = _clientId();
+      final lower = f.name.toLowerCase();
+      final kind = RegExp(r'\.(jpe?g|png|gif|webp|heic)$').hasMatch(lower)
+          ? 'image'
+          : RegExp(r'\.(mp4|mov|m4v)$').hasMatch(lower)
+              ? 'video'
+              : RegExp(r'\.(m4a|aac|mp3|wav|ogg|opus)$').hasMatch(lower)
+                  ? 'audio'
+                  : 'file';
+      _addLocal({..._me(), 'id': cid, 'content': '', 'message_type': kind, '_state': 'sending', '_file': f, 'attachments': const []});
+      await _deliver(cid, () async {
+        final fileId = await _api.uploadOmniFile(MultipartFile.fromBytes(f.bytes, filename: f.name));
+        if (fileId == null) throw StateError('อัปโหลดไฟล์ไม่สำเร็จ');
+        return _api.sendOmniMessage(widget.conversationId, fileId: fileId);
+      });
+    }
+  }
+
+  Future<void> _sendSticker() async {
+    final pick = await showOmniStickerPicker(context);
+    if (pick == null || !mounted) return;
+    final (pkg, sid) = pick;
+    final cid = _clientId();
+    _addLocal({
+      ..._me(),
+      'id': cid,
+      'content': '',
+      'message_type': 'sticker',
+      '_state': 'sending',
+      '_sticker': [pkg, sid],
+      'attachments': [
+        {'url': omniStickerUrl(sid), 'kind': 'sticker', 'file_name': 'sticker.png', 'mime_type': 'image/png'},
+      ],
+    });
+    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, stickerPackageId: pkg, stickerId: sid));
+  }
+
+  Future<void> _retry(OmniMessage m) async {
+    final cid = m.id;
+    _setLocal(cid, {'_state': 'sending', '_offline': false});
+    final body = m.raw['_body'];
+    final file = m.raw['_file'];
+    final sticker = m.raw['_sticker'];
+    if (body is Map) {
+      await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: '${body['content']}', replyToId: body['reply']?.toString()));
+    } else if (file is ({Uint8List bytes, String name})) {
+      await _deliver(cid, () async {
+        final fileId = await _api.uploadOmniFile(MultipartFile.fromBytes(file.bytes, filename: file.name));
+        if (fileId == null) throw StateError('อัปโหลดไฟล์ไม่สำเร็จ');
+        return _api.sendOmniMessage(widget.conversationId, fileId: fileId);
+      });
+    } else if (sticker is List && sticker.length == 2) {
+      await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, stickerPackageId: '${sticker[0]}', stickerId: '${sticker[1]}'));
+    }
+  }
+
+  // ---- composer extras
+
+  void _onTyping() {
+    final t = _controller.text;
+    final q = t.startsWith('/') && !t.contains('\n') ? t.substring(1) : null;
+    if (q != _slashQuery) {
+      setState(() => _slashQuery = q);
+      if (q != null && _quickReplies == null) _loadQuickReplies();
+    }
+  }
+
+  Future<void> _loadQuickReplies() async {
+    try {
+      final r = await _api.getOmniQuickReplies();
+      if (mounted) setState(() => _quickReplies = r);
+    } catch (_) {
+      if (mounted) setState(() => _quickReplies = const []);
+    }
+  }
+
+  void _fillComposer(String text) {
+    _controller.text = text;
+    _controller.selection = TextSelection.collapsed(offset: text.length);
+    setState(() {
+      _slashQuery = null;
+      _aiSuggestions = null;
+    });
+  }
+
+  String _transcript({int last = 14}) {
+    final msgs = _messages.where((m) => m.localState == null && !m.unsent).toList();
+    final tail = msgs.length > last ? msgs.sublist(msgs.length - last) : msgs;
+    return [
+      for (final m in tail) '${m.outgoing ? 'เรา' : (m.senderName ?? 'ลูกค้า')}: ${m.text.isNotEmpty ? m.text : omniKindLabel(m.type)}',
+    ].join('\n');
+  }
+
+  Future<void> _suggest() async {
+    if (!await ensureAiConsent(context) || !mounted) return;
+    final ctx = _transcript();
+    if (ctx.trim().isEmpty) {
+      _snack('ยังไม่มีข้อความให้ไอแซคช่วยร่าง');
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() {
+      _aiLoading = true;
+      _aiSuggestions = const [];
+    });
+    final lang = L10n.isEn ? 'en' : 'th';
+    final results = await Future.wait([
+      _api.suggestOmniReply(ctx, tone: 'professional', language: lang).catchError((_) => ''),
+      _api.suggestOmniReply(ctx, tone: 'friendly', language: lang).catchError((_) => ''),
+      _api.suggestOmniReply(ctx, tone: 'friendly', language: lang, instruction: 'ตอบสั้นที่สุด 1 ประโยค').catchError((_) => ''),
+    ]);
+    if (!mounted) return;
+    final uniq = <String>[];
+    for (final r in results) {
+      if (r.isNotEmpty && !uniq.contains(r)) uniq.add(r);
+    }
+    setState(() {
+      _aiLoading = false;
+      _aiSuggestions = uniq.isEmpty ? null : uniq;
+    });
+    if (uniq.isEmpty) _snack('ไอแซคร่างคำตอบไม่สำเร็จ ลองใหม่อีกครั้ง');
+  }
+
+  Future<void> _summarize() async {
+    if (!await ensureAiConsent(context) || !mounted) return;
+    final text = _transcript(last: 60);
+    if (text.trim().isEmpty) {
+      _snack('ยังไม่มีข้อความให้สรุป');
+      return;
+    }
+    final future = _api.summarizeOmni(text);
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: FutureBuilder<String>(
+            future: future,
+            builder: (ctx, snap) {
+              final theme = Theme.of(ctx);
+              return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Icon(NxI.sparkle, color: theme.colorScheme.primary),
+                  const SizedBox(width: 8),
+                  Text(tr('ไอแซคสรุปแชท'), style: theme.textTheme.titleMedium),
+                ]),
+                const SizedBox(height: 12),
+                if (snap.connectionState != ConnectionState.done)
+                  const NxSkeleton(child: NxSkeletonRows(count: 3))
+                else if (snap.hasError)
+                  Text(formatApiError(snap.error!), style: TextStyle(color: theme.colorScheme.error))
+                else ...[
+                  SelectableText(snap.data ?? '', key: const ValueKey('omni-summary-text'), style: theme.textTheme.bodyLarge),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: snap.data ?? ''));
+                        Navigator.pop(ctx);
+                        _snack('คัดลอกสรุปแล้ว');
+                      },
+                      icon: const Icon(NxI.copySimple, size: 18),
+                      label: Text(tr('คัดลอก')),
+                    ),
+                  ),
+                ],
+              ]);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---- message actions
+
+  Future<void> _messageActions(OmniMessage m) async {
+    final media = m.attachments.where((a) => a.kind == 'image' || a.kind == 'video').toList();
+    final pick = await showNxBlurPanel<String>(
+      context: context,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (m.localState == null && _conv.canSend && !_conv.chatbotOn)
+            ListTile(key: const ValueKey('omni-act-reply'), leading: const Icon(NxI.reply), title: Text(tr('ตอบกลับ')), onTap: () => Navigator.pop(ctx, 'reply')),
+          if (m.text.isNotEmpty) ListTile(key: const ValueKey('omni-act-copy'), leading: const Icon(NxI.copySimple), title: Text(tr('คัดลอก')), onTap: () => Navigator.pop(ctx, 'copy')),
+          if (m.localState == null && (m.text.isNotEmpty || m.attachments.isNotEmpty))
+            ListTile(key: const ValueKey('omni-act-forward'), leading: const Icon(NxI.shareNetwork), title: Text(tr('ส่งต่อไปแชทลูกค้าอื่น')), onTap: () => Navigator.pop(ctx, 'forward')),
+          if (media.isNotEmpty) ListTile(key: const ValueKey('omni-act-save'), leading: const Icon(NxI.downloadSimple), title: Text(tr('บันทึกลงเครื่อง')), onTap: () => Navigator.pop(ctx, 'save')),
+          if (m.failed) ListTile(key: const ValueKey('omni-act-retry'), leading: const Icon(NxI.arrowsClockwise), title: Text(tr('ส่งใหม่')), onTap: () => Navigator.pop(ctx, 'retry')),
+          if (m.failed)
+            ListTile(
+              key: const ValueKey('omni-act-discard'),
+              leading: Icon(NxI.trash, color: Theme.of(ctx).colorScheme.error),
+              title: Text(tr('ลบข้อความที่ส่งไม่สำเร็จ')),
+              onTap: () => Navigator.pop(ctx, 'discard'),
+            ),
+        ]),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    switch (pick) {
+      case 'reply':
+        setState(() => _replyTo = m.raw);
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: m.text));
+        _snack('คัดลอกแล้ว');
+      case 'forward':
+        await _forward(m);
+      case 'save':
+        for (final a in media) {
+          if (!mounted) break;
+          await nxSaveMedia(context, _api.chatFileUrl(a.path), video: a.kind == 'video');
+        }
+      case 'retry':
+        await _retry(m);
+      case 'discard':
+        setState(() => _messages = [for (final x in _messages) if (x.id != m.id) x]);
+    }
+  }
+
+  Future<void> _forward(OmniMessage m) async {
+    List<OmniConversation> list;
+    try {
+      final page = await _api.getOmniConversations(limit: 200);
+      list = [
+        for (final c in page['list'] as List<Map<String, dynamic>>)
+          if ('${c['id']}' != widget.conversationId) OmniConversation(c),
+      ]..sort(omniCompare);
+    } catch (e) {
+      _snack(formatApiError(e));
+      return;
+    }
+    if (!mounted) return;
+    final target = await showModalBottomSheet<OmniConversation>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => _ForwardSheet(list: list),
+    );
+    if (target == null || !mounted) return;
+    try {
+      final img = m.attachments.where((a) => a.kind == 'image').firstOrNull;
+      final fileId = m.attachments.map((a) => a.raw['file_id']).whereType<num>().firstOrNull?.toInt();
+      if (fileId != null) {
+        await _api.sendOmniMessage(target.id, fileId: fileId);
+      } else if (img?.path != null) {
+        await _api.sendOmniMessage(target.id, imageUrl: _api.absoluteUrl(img!.path!));
+      }
+      if (m.text.isNotEmpty) await _api.sendOmniMessage(target.id, content: m.text);
+      _snack('${tr('ส่งต่อแล้ว')}: ${target.name}');
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _loadMedia(OmniMessage m) async {
+    try {
+      await _api.hydrateOmniMedia(widget.conversationId, m.id);
+      await _refreshLatest();
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
+  // ---- chatbot / info
+
+  Future<void> _takeOverFromBot() async {
+    HapticFeedback.mediumImpact();
+    final before = _conv.raw;
+    _changed({'chatbot_enabled': false, 'chatbot_active': false});
+    try {
+      final saved = await _api.patchOmniConversation(widget.conversationId, {'chatbot_enabled': false});
+      if (saved.isNotEmpty && mounted) _changed(saved);
+      _snack('รับช่วงต่อจากบอทแล้ว — ตอนนี้คุณตอบลูกค้าเองได้');
+    } catch (e) {
+      if (mounted) setState(() => _conv = OmniConversation(before));
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _openInfo() async {
+    await showOmniConversationInfo(
+      context,
+      conversation: _conv,
+      onChanged: (patch) {
+        if (mounted) _changed(patch);
+      },
+      onOpenConversation: (id) {
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OmniConversationScreen(conversationId: id)));
+      },
+      transcript: () => _transcript(last: 40),
+    );
+  }
+
+  // ---- in-chat search
+
+  Future<void> _runSearch(String q) async {
+    if (q.trim().isEmpty) {
+      setState(() => _searchHits = const []);
+      return;
+    }
+    try {
+      final hits = await _api.searchOmniInConversation(widget.conversationId, q.trim());
+      if (mounted) setState(() => _searchHits = hits);
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _jumpTo(String messageId, {String? query}) async {
+    setState(() {
+      _searchOpen = false;
+      _highlightQuery = query;
+    });
+    if (_messages.any((m) => m.id == messageId)) {
+      setState(() => _highlightId = messageId);
+      Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _highlightId = null);
+      });
+      return;
+    }
+    await _load(focus: messageId);
+  }
+
+  // ---- build
+
+  PreferredSizeWidget _header() {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final c = _conv;
+    return AppBar(
+      automaticallyImplyLeading: !widget.embedded,
+      titleSpacing: widget.embedded ? 16 : 0,
+      title: InkWell(
+        key: const ValueKey('omni-conv-header'),
+        onTap: _openInfo,
+        borderRadius: BorderRadius.circular(12),
+        child: Row(children: [
+          OmniAvatar(conversation: c, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                [c.platform.label, ?c.channelName, if (c.isGroup) tr('กลุ่ม')].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(color: c.platform.color, fontWeight: FontWeight.w600),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      actions: [
+        IconButton(key: const ValueKey('omni-conv-summary'), tooltip: tr('ไอแซคสรุปแชท'), icon: Icon(NxI.sparkle, color: cs.primary), onPressed: _summarize),
+        IconButton(
+          key: const ValueKey('omni-conv-search'),
+          tooltip: tr('ค้นหาในแชท'),
+          icon: Icon(_searchOpen ? NxI.x : NxI.magnifyingGlass),
+          onPressed: () => setState(() {
+            _searchOpen = !_searchOpen;
+            if (!_searchOpen) {
+              _searchC.clear();
+              _searchHits = const [];
+              _highlightQuery = null;
+            }
+          }),
+        ),
+        IconButton(key: const ValueKey('omni-conv-info'), tooltip: tr('ข้อมูลลูกค้า'), icon: const Icon(NxI.info), onPressed: _openInfo),
+      ],
+    );
+  }
+
+  Widget _contextStrip() {
+    final cs = Theme.of(context).colorScheme;
+    final c = _conv;
+    final me = context.read<AppConfig>().session.userId;
+    final chips = <Widget>[
+      if (c.assignedUserId == null)
+        ActionChip(
+          key: const ValueKey('omni-strip-take'),
+          avatar: const Icon(NxI.userCheck, size: 16, color: Color(0xFF16A34A)),
+          label: Text(tr('รับเรื่องเอง')),
+          visualDensity: VisualDensity.compact,
+          onPressed: () async {
+            final s = context.read<AppConfig>().session;
+            HapticFeedback.mediumImpact();
+            final patch = {'assigned_user_id': int.tryParse(s.userId ?? '') ?? s.userId, 'assigned_user_name': s.displayName};
+            _changed(patch);
+            try {
+              await _api.patchOmniConversation(widget.conversationId, patch);
+            } catch (e) {
+              _changed({'assigned_user_id': null, 'assigned_user_name': null});
+              _snack(formatApiError(e));
+            }
+          },
+        )
+      else
+        Chip(
+          avatar: Icon(NxI.userCheck, size: 16, color: c.isMine(me) ? const Color(0xFF16A34A) : cs.onSurfaceVariant),
+          label: Text(c.isMine(me) ? tr('คุณดูแลอยู่') : (c.assignedUserName ?? tr('มีผู้รับแล้ว'))),
+          visualDensity: VisualDensity.compact,
+        ),
+      if (c.crmLabel != null)
+        ActionChip(
+          key: const ValueKey('omni-strip-crm'),
+          avatar: Icon(NxI.link, size: 16, color: cs.primary),
+          label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 180), child: Text(c.crmLabel!, overflow: TextOverflow.ellipsis)),
+          visualDensity: VisualDensity.compact,
+          onPressed: _openInfo,
+        )
+      else
+        ActionChip(
+          key: const ValueKey('omni-strip-link'),
+          avatar: Icon(NxI.link, size: 16, color: cs.primary),
+          label: Text(tr('ผูกกับลูกค้าใน CRM')),
+          visualDensity: VisualDensity.compact,
+          onPressed: _openInfo,
+        ),
+      if (c.pinned) Chip(avatar: Icon(NxI.pushPin, size: 14, color: cs.primary), label: Text(tr('ปักหมุด')), visualDensity: VisualDensity.compact),
+    ];
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        children: [for (final w in chips) Padding(padding: const EdgeInsets.only(right: 6), child: w)],
+      ),
+    );
+  }
+
+  Widget _botBanner() {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('omni-bot-banner'),
+      margin: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [cs.tertiaryContainer, cs.primaryContainer]),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(children: [
+          Icon(NxI.robot, color: cs.onTertiaryContainer),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(tr('บอทกำลังตอบลูกค้า'), style: TextStyle(fontWeight: FontWeight.w700, color: cs.onTertiaryContainer)),
+              Text(tr('รับช่วงต่อเพื่อพิมพ์ตอบเอง'), style: TextStyle(fontSize: 12, color: cs.onTertiaryContainer.withValues(alpha: 0.8))),
+            ]),
+          ),
+          FilledButton(key: const ValueKey('omni-bot-takeover'), onPressed: _takeOverFromBot, child: Text(tr('รับช่วงต่อ'))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _readOnlyBanner() {
+    final cs = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const ValueKey('omni-readonly'),
+        margin: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
+        child: Row(children: [
+          Icon(NxI.info, color: cs.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(child: Text(tr('ช่องทางนี้ยังตอบกลับจากแอปไม่ได้ — ดูข้อความได้อย่างเดียว'))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _composer() {
+    final c = _conv;
+    final cs = Theme.of(context).colorScheme;
+    final scope = context.read<AppConfig>().businessScope;
+    Widget? above;
+    if (_slashQuery != null && _quickReplies != null) {
+      above = OmniQuickReplyList(items: _quickReplies!, query: _slashQuery!, onPick: _fillComposer);
+    } else if (_aiSuggestions != null) {
+      above = OmniSuggestionBar(loading: _aiLoading, suggestions: _aiSuggestions!, onPick: _fillComposer, onClose: () => setState(() => _aiSuggestions = null));
+    }
+    return ChatComposer(
+      controller: _controller,
+      draftKey: 'omni_draft_${scope}_${widget.conversationId}',
+      members: const [],
+      formatting: false,
+      hintText: 'ตอบลูกค้า… (พิมพ์ / เพื่อใช้คำตอบด่วน)',
+      above: above,
+      replyTo: _replyTo == null
+          ? null
+          : {
+              'sender_name': OmniMessage(_replyTo!).outgoing ? tr('เรา') : (OmniMessage(_replyTo!).senderName ?? c.name),
+              'body': OmniMessage(_replyTo!).text.isEmpty ? omniKindLabel(OmniMessage(_replyTo!).type) : OmniMessage(_replyTo!).text,
+            },
+      onCancelReply: () => setState(() => _replyTo = null),
+      extraTools: [
+        IconButton(
+          key: const ValueKey('omni-ai-suggest'),
+          tooltip: tr('ไอแซคช่วยร่างคำตอบ'),
+          visualDensity: VisualDensity.compact,
+          icon: Icon(NxI.wandSparkles, size: 20, color: cs.primary),
+          onPressed: _aiLoading ? null : _suggest,
+        ),
+        IconButton(
+          key: const ValueKey('omni-quick-reply-btn'),
+          tooltip: tr('คำตอบด่วน'),
+          visualDensity: VisualDensity.compact,
+          icon: Icon(NxI.lightning, size: 20, color: cs.onSurfaceVariant),
+          onPressed: () {
+            if (_controller.text.isEmpty) _controller.text = '/';
+            _controller.selection = TextSelection.collapsed(offset: _controller.text.length);
+          },
+        ),
+        if (c.platformId == 'line')
+          IconButton(
+            key: const ValueKey('omni-sticker-btn'),
+            tooltip: tr('สติกเกอร์'),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(NxI.sticker, size: 20, color: cs.onSurfaceVariant),
+            onPressed: _sendSticker,
+          ),
+      ],
+      onSend: (text, _) => _sendText(text),
+      onFiles: _sendFiles,
+      onVoice: (file, _) => _sendFiles([(bytes: file.bytes, name: file.name.endsWith('.m4a') ? file.name : '${file.name}.m4a')]),
+    );
+  }
+
+  String _dayLabel(DateTime? d) {
+    if (d == null) return '';
+    final now = thaiNow();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(d.year, d.month, d.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return 'วันนี้';
+    if (diff == 1) return 'เมื่อวาน';
+    const mo = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    return '${d.day} ${mo[d.month - 1]} ${d.year + 543}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final c = _conv;
+
+    // Rows top → bottom; built lazily by a reversed list.
+    final rows = <Widget Function()>[];
+    final keys = <String>[];
+    String? prevDay;
+    String? prevSender;
+    for (var i = 0; i < _messages.length; i++) {
+      final m = _messages[i];
+      final day = _dayLabel(m.at);
+      if (day.isNotEmpty && day != prevDay) {
+        keys.add('day:$day');
+        rows.add(() => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(color: cs.surfaceContainer, borderRadius: BorderRadius.circular(12)),
+                  child: Text(tr(day), style: theme.textTheme.labelSmall),
+                ),
+              ),
+            ));
+        prevSender = null;
+      }
+      prevDay = day;
+      if (_dividerBeforeId != null && m.id == _dividerBeforeId) {
+        keys.add('divider');
+        rows.add(() => OmniUnreadDivider(color: c.platform.color));
+      }
+      final sender = '${m.outgoing}:${m.senderName}';
+      final showSender = sender != prevSender;
+      prevSender = sender;
+      keys.add('m:${m.id}');
+      rows.add(() => OmniMessageBubble(
+            key: ValueKey('omni-msg-${m.id}'),
+            message: m,
+            platform: c.platform,
+            group: c.isGroup,
+            showSender: showSender,
+            highlighted: _highlightId == m.id,
+            highlightQuery: _highlightQuery,
+            onLongPress: () => _messageActions(m),
+            onRetry: () => _retry(m),
+            onLoadMedia: () => _loadMedia(m),
+            onSwipeReply: c.canSend && !c.chatbotOn ? () => setState(() => _replyTo = m.raw) : null,
+            onReplyTap: () {
+              final rid = m.replyTo?['id']?.toString();
+              if (rid != null) _jumpTo(rid);
+            },
+          ));
+    }
+    if (_loadingOlder) {
+      keys.insert(0, 'loader');
+      rows.insert(0, () => const Padding(padding: EdgeInsets.all(8), child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))));
+    }
+    final index = {for (var i = 0; i < keys.length; i++) keys[i]: i};
+
+    final list = _loading && _messages.isEmpty
+        ? const NxSkeletonChat()
+        : _error != null && _messages.isEmpty
+            ? Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(formatApiError(_error!), textAlign: TextAlign.center),
+                  const SizedBox(height: 8),
+                  FilledButton.tonal(onPressed: () => _load(), child: Text(tr('ลองใหม่'))),
+                ]),
+              )
+            : _messages.isEmpty
+                ? Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(NxI.chatsCircle, size: 48, color: c.platform.color),
+                      const SizedBox(height: 8),
+                      Text(tr('ยังไม่มีข้อความ'), style: theme.textTheme.bodyLarge),
+                    ]),
+                  )
+                : ListView.builder(
+                    key: const ValueKey('omni-messages'),
+                    controller: _scroll,
+                    reverse: true,
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    itemCount: rows.length,
+                    findChildIndexCallback: (key) {
+                      if (key is! ValueKey<String>) return null;
+                      final i = index[key.value];
+                      return i == null ? null : rows.length - 1 - i;
+                    },
+                    itemBuilder: (context, i) {
+                      final j = rows.length - 1 - i;
+                      return KeyedSubtree(key: ValueKey<String>(keys[j]), child: rows[j]());
+                    },
+                  );
+
+    return Scaffold(
+      appBar: _header(),
+      body: Column(children: [
+        AnimatedSize(
+          duration: nxMotion(context, 180),
+          child: _searchOpen
+              ? Column(mainAxisSize: MainAxisSize.min, children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                    child: TextField(
+                      key: const ValueKey('omni-in-chat-search'),
+                      controller: _searchC,
+                      autofocus: true,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: _runSearch,
+                      decoration: InputDecoration(hintText: tr('ค้นหาในแชทนี้'), prefixIcon: const Icon(NxI.magnifyingGlass), isDense: true),
+                    ),
+                  ),
+                  if (_searchHits.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      child: ListView(shrinkWrap: true, children: [
+                        for (final h in _searchHits)
+                          ListTile(
+                            dense: true,
+                            leading: Icon(NxI.chatCircle, size: 18, color: c.platform.color),
+                            title: OmniHighlightText(text: '${h['content'] ?? ''}', query: _searchC.text),
+                            subtitle: Text(OmniMessage(h).at == null ? '' : _dayLabel(OmniMessage(h).at)),
+                            onTap: () => _jumpTo('${h['id']}', query: _searchC.text),
+                          ),
+                      ]),
+                    ),
+                ])
+              : const SizedBox(width: double.infinity),
+        ),
+        _contextStrip(),
+        Expanded(
+          child: Stack(children: [
+            Positioned.fill(child: list),
+            Positioned(
+              right: 14,
+              bottom: 12,
+              child: AnimatedScale(
+                scale: _newBelow > 0 ? 1 : 0,
+                duration: nxMotion(context, 220),
+                curve: Curves.easeOutBack,
+                child: FloatingActionButton.small(
+                  key: const ValueKey('omni-jump-new'),
+                  heroTag: null,
+                  backgroundColor: c.platform.color,
+                  foregroundColor: Colors.white,
+                  onPressed: _jumpToBottom,
+                  child: Badge(
+                    isLabelVisible: _newBelow > 0,
+                    label: Text('$_newBelow'),
+                    child: const Icon(NxI.arrowDown),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+        if (!c.canSend)
+          _readOnlyBanner()
+        else if (c.chatbotOn)
+          _botBanner()
+        else
+          _composer(),
+      ]),
+    );
+  }
+}
+
+class _ForwardSheet extends StatefulWidget {
+  const _ForwardSheet({required this.list});
+  final List<OmniConversation> list;
+
+  @override
+  State<_ForwardSheet> createState() => _ForwardSheetState();
+}
+
+class _ForwardSheetState extends State<_ForwardSheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = widget.list.where((c) => omniTextMatch(c, _q) && c.canSend).toList();
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.7,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            autofocus: false,
+            onChanged: (v) => setState(() => _q = v),
+            decoration: InputDecoration(hintText: tr('ส่งต่อให้ลูกค้า…'), prefixIcon: const Icon(NxI.magnifyingGlass), isDense: true),
+          ),
+        ),
+        Expanded(
+          child: ListView(children: [
+            for (final c in rows)
+              ListTile(
+                key: ValueKey('omni-forward-${c.id}'),
+                leading: OmniAvatar(conversation: c, size: 36),
+                title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(c.channelName ?? c.platform.label),
+                onTap: () => Navigator.pop(context, c),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}

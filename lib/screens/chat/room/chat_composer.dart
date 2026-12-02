@@ -39,6 +39,10 @@ class ChatComposer extends StatefulWidget {
     this.onCancelEdit,
     this.sending = false,
     this.recorderFactory,
+    this.formatting = true,
+    this.above,
+    this.extraTools = const [],
+    this.hintText,
   });
 
   final TextEditingController controller;
@@ -55,6 +59,17 @@ class ChatComposer extends StatefulWidget {
 
   /// Tests replace the microphone.
   final AudioRecorder Function()? recorderFactory;
+
+  /// Markdown formatting bar (team chat). Off for customer chats (LINE / Messenger show plain text).
+  final bool formatting;
+
+  /// Shown above the input (quick replies, AI suggestions…).
+  final Widget? above;
+
+  /// Extra buttons inside the input, before the emoji button (stickers, AI…).
+  final List<Widget> extraTools;
+
+  final String? hintText;
 
   @override
   State<ChatComposer> createState() => _ChatComposerState();
@@ -342,6 +357,7 @@ class _ChatComposerState extends State<ChatComposer> {
         : widget.members.where((u) => chatSenderName(u).toLowerCase().contains(q)).take(6).toList();
 
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      ?widget.above,
       if (mentionList.isNotEmpty)
         Container(
           key: const ValueKey('chat-mention-list'),
@@ -441,7 +457,7 @@ class _ChatComposerState extends State<ChatComposer> {
                       maxLines: 6,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
-                        hintText: tr('พิมพ์ข้อความ…'),
+                        hintText: tr(widget.hintText ?? 'พิมพ์ข้อความ…'),
                         filled: true,
                         fillColor: cs.surfaceContainerHighest,
                         isDense: true,
@@ -450,7 +466,8 @@ class _ChatComposerState extends State<ChatComposer> {
                         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
                         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
                         suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
+                          ...widget.extraTools,
+                          if (widget.formatting) IconButton(
                             key: const ValueKey('chat-format'),
                             tooltip: tr('จัดรูปแบบ'),
                             visualDensity: VisualDensity.compact,

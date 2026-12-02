@@ -100,6 +100,9 @@ class RealtimeService extends ChangeNotifier {
     'minute:board',
     'minute:board_ink',
     'minute:board_presence',
+    // Omni Chat (LINE / Facebook / Telegram customers), room social:business:<id> — see core/omni/omni.dart.
+    'social:message',
+    'social:conversation_updated',
   ];
 
   /// Synthetic event sent on every (re)connect.
@@ -140,6 +143,8 @@ class RealtimeService extends ChangeNotifier {
       final bid = int.tryParse(businessId ?? '');
       if (bid != null) {
         socket.emit('calendar:join', {'business_id': bid});
+        // Customer chats of this business; the server joins only members with the Omni Chat menu.
+        socket.emit('social:join', {'business_id': bid});
       }
       // The server forgets room membership on reconnect.
       final room = _currentRoomId;

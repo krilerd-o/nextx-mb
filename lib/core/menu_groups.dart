@@ -155,6 +155,7 @@ const kMenuGroups = <MenuGroupDef>[
     sections: [
       MenuSectionDef(title: 'คุยกับลูกค้า', items: [
         MenuItemDef(id: 'mail', title: 'กล่องจดหมาย', subtitle: 'อ่าน เขียน และตอบกลับ', icon: NxI.envelope, route: AppRoutes.mail, menuKeys: [MenuAccess.mailbox]),
+        MenuItemDef(id: 'omni-chat', title: 'Omni Chat', subtitle: 'แชทลูกค้า LINE · Facebook · Telegram', icon: NxI.chatsCircle, route: AppRoutes.omniChat, menuKeys: [MenuAccess.omniChat]),
         MenuItemDef(id: 'call-log', title: 'บันทึกการโทร', subtitle: 'ผลการโทรและงานที่เกี่ยวข้อง', icon: NxI.phoneCall, route: AppRoutes.callLog, menuKeys: [MenuAccess.callLog]),
       ]),
       MenuSectionDef(title: 'คุยในทีม', items: [
