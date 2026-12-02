@@ -821,7 +821,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
       draftKey: 'omni_draft_${scope}_${widget.conversationId}',
       members: const [],
       formatting: false,
-      hintText: 'ตอบลูกค้า… (พิมพ์ / เพื่อใช้คำตอบด่วน)',
+      hintText: 'พิมพ์ / ใช้คำตอบด่วน',
       above: above,
       replyTo: _replyTo == null
           ? null
@@ -837,16 +837,6 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
           visualDensity: VisualDensity.compact,
           icon: Icon(NxI.wandSparkles, size: 20, color: cs.primary),
           onPressed: _aiLoading ? null : _suggest,
-        ),
-        IconButton(
-          key: const ValueKey('omni-quick-reply-btn'),
-          tooltip: tr('คำตอบด่วน'),
-          visualDensity: VisualDensity.compact,
-          icon: Icon(NxI.lightning, size: 20, color: cs.onSurfaceVariant),
-          onPressed: () {
-            if (_controller.text.isEmpty) _controller.text = '/';
-            _controller.selection = TextSelection.collapsed(offset: _controller.text.length);
-          },
         ),
         if (c.platformId == 'line')
           IconButton(
@@ -878,7 +868,6 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
     final c = _conv;
 
     // Rows top → bottom; built lazily by a reversed list.
@@ -896,7 +885,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> {
               child: Center(
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(color: cs.surfaceContainer, borderRadius: BorderRadius.circular(12)),
+                  decoration: BoxDecoration(
+                    color: theme.brightness == Brightness.dark ? const Color(0xFF2B2B33) : Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Text(tr(day), style: theme.textTheme.labelSmall),
                 ),
               ),

@@ -4801,7 +4801,7 @@ const Map<String, String> enStrings = {
   'รับช่วงต่อเพื่อพิมพ์ตอบเอง': 'Take over to reply yourself',
   'รับช่วงต่อ': 'Take over',
   'ช่องทางนี้ยังตอบกลับจากแอปไม่ได้ — ดูข้อความได้อย่างเดียว': 'Replies to this channel aren\'t supported in the app yet — read only',
-  'ตอบลูกค้า… (พิมพ์ / เพื่อใช้คำตอบด่วน)': 'Reply… (type / for quick replies)',
+  'พิมพ์ / ใช้คำตอบด่วน': 'Type / for quick replies',
   'เรา': 'Us',
   'ไอแซคช่วยร่างคำตอบ': 'Isaac drafts replies',
   'คำตอบด่วน': 'Quick replies',

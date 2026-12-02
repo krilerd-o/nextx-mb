@@ -52,7 +52,9 @@ class OmniMessageBubble extends StatelessWidget {
     final cs = theme.colorScheme;
     final m = message;
     final out = m.outgoing;
-    final bubbleColor = out ? platform.color : cs.surfaceContainerHigh;
+    // Incoming: white on the light background, a lifted grey on dark (surface tones match the page there).
+    final dark = theme.brightness == Brightness.dark;
+    final bubbleColor = out ? platform.color : (dark ? const Color(0xFF2B2B33) : Colors.white);
     final fg = out ? Colors.white : cs.onSurface;
     final api = context.read<AppConfig>().apiClient;
 
