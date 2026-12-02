@@ -913,6 +913,7 @@ void main() {
       expect(find.text('จาก Messenger'), findsOneWidget);
       expect(find.text('ตอบใน LINE'), findsOneWidget);
       expect(find.textContaining('Messenger · Page'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-tl-day-วันนี้')), findsOneWidget);
     });
 
     testWidgets('settings: business hours, close reasons and survey are saved', (tester) async {

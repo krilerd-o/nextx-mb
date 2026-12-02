@@ -155,11 +155,11 @@ class _OmniReportsScreenState extends State<OmniReportsScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
                     child: Row(children: [
-                      Icon(Icons.square, size: 10, color: cs.primary),
+                      Container(width: 10, height: 10, decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(3))),
                       const SizedBox(width: 4),
                       Text(tr('แชทใหม่'), style: theme.textTheme.labelSmall),
                       const SizedBox(width: 12),
-                      const Icon(Icons.square, size: 10, color: Color(0xFF16A34A)),
+                      Container(width: 10, height: 10, decoration: BoxDecoration(color: const Color(0xFF16A34A), borderRadius: BorderRadius.circular(3))),
                       const SizedBox(width: 4),
                       Text(tr('ปิดเรื่อง'), style: theme.textTheme.labelSmall),
                     ]),
