@@ -58,6 +58,54 @@ class OmniMessageBubble extends StatelessWidget {
     final fg = out ? Colors.white : cs.onSurface;
     final api = context.read<AppConfig>().apiClient;
 
+    if (m.isNote) {
+      final dark = theme.brightness == Brightness.dark;
+      return GestureDetector(
+        onLongPress: onLongPress,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Center(
+            child: Container(
+              key: ValueKey('omni-note-${m.id}'),
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.86),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              decoration: BoxDecoration(
+                color: dark ? const Color(0xFF3B3415) : const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.6)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(NxI.pencilSimple, size: 14, color: Color(0xFFB45309)),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      '${tr('โน้ตภายใน')} · ${m.senderName ?? ''} · ${_clock(m.at)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                    ),
+                  ),
+                  if (m.pending) ...[const SizedBox(width: 4), const SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.5))],
+                  if (m.failed) ...[const SizedBox(width: 4), Icon(NxI.warningCircle, size: 13, color: cs.error)],
+                ]),
+                const SizedBox(height: 4),
+                SelectableText(m.text, style: TextStyle(fontSize: 14, height: 1.35, color: dark ? const Color(0xFFFDE68A) : const Color(0xFF78350F))),
+                if (m.failed)
+                  InkWell(
+                    onTap: onRetry,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(tr('ส่งไม่สำเร็จ · แตะเพื่อส่งใหม่'), style: TextStyle(fontSize: 11, color: cs.error, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
     if (m.unsent) {
       return _row(context, Text(tr('ลูกค้ายกเลิกข้อความนี้'), style: theme.textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic, color: cs.onSurfaceVariant)), plain: true);
     }

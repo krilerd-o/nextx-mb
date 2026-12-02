@@ -63,6 +63,7 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
   final List<StreamSubscription<RealtimeEvent>> _subs = [];
   final _scroll = ScrollController();
   int _loadSeq = 0;
+  OmniDeskSettings? _desk;
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
   String? get _me => context.read<AppConfig>().session.userId;
@@ -109,12 +110,14 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
     try {
       final results = await Future.wait([
         _api.getOmniChannels(),
-        _api.getOmniConversations(channelId: _channel, limit: _pageSize),
+        _api.getOmniConversations(channelId: _channel, limit: _pageSize, status: _options.status),
+        _api.getOmniSettings().then<Object?>((v) => v).catchError((_) => null),
       ]);
       if (!mounted || seq != _loadSeq) return;
       final page = results[1] as Map<String, dynamic>;
       setState(() {
         _channels = [for (final c in results[0] as List<Map<String, dynamic>>) OmniChannel(c)];
+        if (results[2] is Map) _desk = OmniDeskSettings(Map<String, dynamic>.from(results[2] as Map));
         _list = [for (final c in page['list'] as List<Map<String, dynamic>>) OmniConversation(c)]..sort(omniCompare);
         _serverCounts = _countsOf(page['counts']);
         _nextOffset = page['next_offset'] is num ? (page['next_offset'] as num).toInt() : null;
@@ -130,8 +133,13 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
     }
   }
 
+  int? _closedCount;
+  int? _overdueCount;
+
   Map<OmniFilter, int>? _countsOf(dynamic raw) {
     if (raw is! Map) return null;
+    _closedCount = (raw['closed'] as num?)?.toInt();
+    _overdueCount = (raw['overdue'] as num?)?.toInt();
     return {for (final f in OmniFilter.values) f: (raw[f.name] as num?)?.toInt() ?? 0};
   }
 
@@ -146,7 +154,7 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
     if (offset == null || _loadingMore) return;
     setState(() => _loadingMore = true);
     try {
-      final page = await _api.getOmniConversations(channelId: _channel, limit: _pageSize, offset: offset);
+      final page = await _api.getOmniConversations(channelId: _channel, limit: _pageSize, offset: offset, status: _options.status);
       if (!mounted) return;
       final have = {for (final c in _list) c.id};
       setState(() {
@@ -176,7 +184,8 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
     final id = '${conv['id'] ?? ''}';
     final channelId = '${conv['channel_id'] ?? e.data['channel_id'] ?? ''}';
     if (_channel != 'all' && channelId != _channel) return;
-    final incoming = _lastDirection.remove(id) != 'out';
+    final isMessage = conv.containsKey('last_message_at') || conv.containsKey('last_message_preview');
+    final incoming = isMessage && _lastDirection.remove(id) != 'out';
     final known = _list.any((c) => c.id == id);
     // Platform / channel name for a brand-new conversation.
     final ch = _channels.where((c) => c.id == channelId).firstOrNull;
@@ -326,6 +335,12 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
               title: Text(tr(c.pinned ? 'เลิกปักหมุด' : 'ปักหมุดไว้บนสุด')),
               onTap: () => Navigator.pop(ctx, 'pin'),
             ),
+            ListTile(
+              key: const ValueKey('omni-qa-status'),
+              leading: Icon(c.isClosed ? NxI.arrowsClockwise : NxI.archive),
+              title: Text(tr(c.isClosed ? 'เปิดเรื่องอีกครั้ง' : 'ปิดเรื่อง')),
+              onTap: () => Navigator.pop(ctx, 'status'),
+            ),
             if (c.unread > 0) ListTile(key: const ValueKey('omni-qa-read'), leading: const Icon(NxI.checks), title: Text(tr('ทำเครื่องหมายว่าอ่านแล้ว')), onTap: () => Navigator.pop(ctx, 'read')),
           ]),
         );
@@ -341,6 +356,11 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
         await _togglePin(c);
       case 'read':
         await _markRead(c);
+      case 'status':
+        HapticFeedback.mediumImpact();
+        await _patch(c, {'status': c.isClosed ? 'open' : 'closed'}, done: c.isClosed ? 'เปิดเรื่องอีกครั้งแล้ว' : 'ปิดเรื่องแล้ว');
+        // Leaves the current tab (active ↔ closed).
+        if (mounted && !_options.accepts(_list.firstWhere((x) => x.id == c.id, orElse: () => c))) setState(() {});
     }
   }
 
@@ -351,9 +371,21 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
       useRootNavigator: true,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (ctx) => OmniFilterSheet(initial: _options, platforms: platforms),
+      builder: (ctx) => OmniFilterSheet(initial: _options, platforms: platforms, labels: [for (final l in _desk?.labels ?? const <({String name, Color? color})>[]) l.name]),
     );
-    if (next != null && mounted) setState(() => _options = next);
+    if (next != null && mounted) _setOptions(next);
+  }
+
+  void _setOptions(OmniListOptions next) {
+    final reload = next.status != _options.status;
+    setState(() {
+      _options = next;
+      if (reload) {
+        _loading = true;
+        _list = const [];
+      }
+    });
+    if (reload) _load();
   }
 
   void _pickChannel(String id) {
@@ -457,6 +489,36 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
                 },
               ),
             ),
+          if ((_overdueCount ?? 0) > 0 || _options.overdueOnly)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: FilterChip(
+                key: const ValueKey('omni-filter-overdue'),
+                avatar: Icon(NxI.clock, size: 16, color: cs.error),
+                label: Text('${tr('เกินเวลา')}${(_overdueCount ?? 0) > 0 ? '  $_overdueCount' : ''}'),
+                selected: _options.overdueOnly,
+                showCheckmark: false,
+                selectedColor: cs.errorContainer,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                labelStyle: TextStyle(fontSize: 13, color: cs.error, fontWeight: FontWeight.w600),
+                onSelected: (v) => _setOptions(_options.copyWith(overdueOnly: v)),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: FilterChip(
+              key: const ValueKey('omni-filter-closed'),
+              avatar: Icon(NxI.archive, size: 16, color: _options.status == 'closed' ? cs.primary : cs.onSurfaceVariant),
+              label: Text('${tr('ปิดแล้ว')}${(_closedCount ?? 0) > 0 ? '  $_closedCount' : ''}'),
+              selected: _options.status == 'closed',
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              labelStyle: const TextStyle(fontSize: 13),
+              onSelected: (v) => _setOptions(_options.copyWith(status: v ? 'closed' : 'active', overdueOnly: false)),
+            ),
+          ),
           Badge(
             isLabelVisible: _options.activeCount > 0,
             label: Text('${_options.activeCount}'),
@@ -521,6 +583,7 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
       me: me,
       selected: _selectedId == c.id,
       fresh: _fresh.contains(c.id),
+      desk: _desk,
       onTap: () => _open(c),
       onLongPress: () => _quickActions(c),
     );
@@ -706,9 +769,10 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
 
 /// Filter sheet: platform, 1:1 / groups, pinned, chatbot, hide unfollowed.
 class OmniFilterSheet extends StatefulWidget {
-  const OmniFilterSheet({super.key, required this.initial, required this.platforms});
+  const OmniFilterSheet({super.key, required this.initial, required this.platforms, this.labels = const []});
   final OmniListOptions initial;
   final List<String> platforms;
+  final List<String> labels;
 
   @override
   State<OmniFilterSheet> createState() => _OmniFilterSheetState();
@@ -727,7 +791,7 @@ class _OmniFilterSheetState extends State<OmniFilterSheet> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text(tr('ตัวกรองแชท'), style: theme.textTheme.titleMedium)),
-            TextButton(onPressed: () => setState(() => _o = const OmniListOptions()), child: Text(tr('ล้าง'))),
+            TextButton(onPressed: () => setState(() => _o = OmniListOptions(status: _o.status)), child: Text(tr('ล้าง'))),
           ]),
           if (widget.platforms.length > 1) ...[
             section('แพลตฟอร์ม'),
@@ -752,6 +816,18 @@ class _OmniFilterSheetState extends State<OmniFilterSheet> {
                 onSelected: (v) => setState(() => _o = v ? _o.copyWith(threadType: k) : _o.copyWith(clearThread: true)),
               ),
           ]),
+          if (widget.labels.isNotEmpty) ...[
+            section('ป้ายกำกับ'),
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final l in widget.labels)
+                FilterChip(
+                  key: ValueKey('omni-filter-label-$l'),
+                  label: Text(l),
+                  selected: _o.label == l,
+                  onSelected: (v) => setState(() => _o = v ? _o.copyWith(label: l) : _o.copyWith(clearLabel: true)),
+                ),
+            ]),
+          ],
           const SizedBox(height: 6),
           SwitchListTile(
             key: const ValueKey('omni-filter-pinned'),

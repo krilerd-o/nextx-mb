@@ -53,7 +53,7 @@ extension OmniApi on ApiClient {
   /// [channelId] `all` or a channel id. [filter] `unread|mine|unassigned`; with any of the paging /
   /// filter params the server answers `{list, total, counts, next_offset}` (older servers ignore them
   /// and send the whole list — the app filters the same way locally).
-  Future<Map<String, dynamic>> getOmniConversations({String channelId = 'all', String? filter, String? platform, bool pinned = false, String? q, int? limit, int? offset}) async {
+  Future<Map<String, dynamic>> getOmniConversations({String channelId = 'all', String? filter, String? platform, bool pinned = false, String? q, int? limit, int? offset, String? status, String? label, bool overdue = false, String? crmModule, String? crmId}) async {
     final d = _dataMap(await _send('GET', '/api/social/conversations', query: {
       'channel_id': channelId,
       if (filter != null && filter != 'all') 'filter': filter,
@@ -62,6 +62,11 @@ extension OmniApi on ApiClient {
       if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
       if (limit != null) 'limit': '$limit',
       if (offset != null && offset > 0) 'offset': '$offset',
+      'status': ?status,
+      'label': ?label,
+      if (overdue) 'sla': 'overdue',
+      'crm_module': ?crmModule,
+      'crm_id': ?crmId,
     }));
     return {...d, 'list': extractMapList(d['list'])};
   }
@@ -146,6 +151,38 @@ extension OmniApi on ApiClient {
     final d = _dataMap(await _send('POST', '/api/social/conversations/$conversationId/open-dm', data: {'line_user_id': lineUserId}));
     final id = d['conversation_id'] ?? (d['conversation'] is Map ? (d['conversation'] as Map)['id'] : null);
     return id?.toString();
+  }
+
+  // ---- help desk
+
+  /// Internal note (team only) with @mentions (user ids) → the note message.
+  Future<Map<String, dynamic>> addOmniNote(String conversationId, String content, {List<String> mentions = const []}) async {
+    final d = _dataMap(await _send('POST', '/api/social/conversations/$conversationId/notes', data: {
+      'content': content,
+      'mentions': [for (final m in mentions) int.tryParse(m) ?? m],
+    }));
+    return asStringKeyedMap(d['message']) ?? d;
+  }
+
+  Future<Map<String, dynamic>> getOmniSettings() async {
+    final d = _dataMap(await _send('GET', '/api/social/settings'));
+    return asStringKeyedMap(d['settings']) ?? d;
+  }
+
+  /// Owner / admin only. Any of `labels`, `auto_assign {enabled, member_ids}`, `sla {enabled, first_reply_minutes}`.
+  Future<Map<String, dynamic>> saveOmniSettings(Map<String, dynamic> patch) async {
+    final d = _dataMap(await _send('PUT', '/api/social/settings', data: patch));
+    return asStringKeyedMap(d['settings']) ?? d;
+  }
+
+  /// Customer chats linked to one CRM record (Lead / Contact / Account page).
+  Future<List<Map<String, dynamic>>> getOmniConversationsForRecord(String module, String id) async {
+    final d = await getOmniConversations(crmModule: module, crmId: id, status: 'all', limit: 20);
+    // Older servers ignore crm_*: keep only rows that really point at this record.
+    return [
+      for (final c in d['list'] as List<Map<String, dynamic>>)
+        if ('${c['crm_related_module'] ?? ''}' == module && '${c['crm_related_id'] ?? ''}' == id) c,
+    ];
   }
 
   // ---- AI and quick replies

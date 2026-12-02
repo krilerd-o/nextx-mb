@@ -92,6 +92,11 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   Map<String, dynamic>? _ai;
   bool _aiOn(String key) => _ai == null || _ai![key] != false;
 
+  // help desk
+  bool _noteMode = false;
+  List<Map<String, dynamic>>? _team;
+  OmniDeskSettings? _desk;
+
   // in-chat search
   bool _searchOpen = false;
   final _searchC = TextEditingController();
@@ -116,6 +121,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     _load(focus: widget.focusMessageId);
     _loadConversation();
     _loadAiFlags();
+    _loadDesk();
   }
 
   @override
@@ -142,6 +148,58 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   }
 
   // ---- loading
+
+  Future<void> _loadDesk() async {
+    try {
+      final d = await _api.getOmniSettings();
+      if (mounted) setState(() => _desk = OmniDeskSettings(d));
+    } catch (_) {}
+  }
+
+  Future<void> _toggleNote(bool on) async {
+    HapticFeedback.selectionClick();
+    setState(() => _noteMode = on);
+    if (on && _team == null) {
+      try {
+        final me = context.read<AppConfig>().session.userId;
+        final users = await _api.getUsers(limit: 200);
+        if (mounted) setState(() => _team = [for (final u in users) if ('${u['id']}' != me) {...u, 'user_id': u['id']}]);
+      } catch (_) {
+        if (mounted) setState(() => _team = const []);
+      }
+    }
+  }
+
+  /// Internal note (team only) with @mentions → POST notes.
+  Future<void> _sendNote(String text, Map<String, String> mentions) async {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    final cid = _clientId();
+    _controller.clear();
+    _addLocal({..._me(), 'direction': 'note', 'message_type': 'note', 'id': cid, 'content': t, '_state': 'sending'});
+    try {
+      final note = await _api.addOmniNote(widget.conversationId, t, mentions: mentions.values.toList());
+      if (!mounted) return;
+      setState(() => _messages = omniMergeMessages(_messages, [{...note, 'client_id': cid}]));
+    } catch (e) {
+      if (!mounted) return;
+      _setLocal(cid, {'_state': 'failed', '_note': true});
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _setStatus(String status) async {
+    HapticFeedback.mediumImpact();
+    final before = _conv.status;
+    _changed({'status': status});
+    try {
+      await _api.patchOmniConversation(widget.conversationId, {'status': status});
+      _snack(status == 'closed' ? 'ปิดเรื่องแล้ว' : (status == 'pending' ? 'ตั้งเป็นรอดำเนินการแล้ว' : 'เปิดเรื่องอีกครั้งแล้ว'));
+    } catch (e) {
+      _changed({'status': before});
+      _snack(formatApiError(e));
+    }
+  }
 
   Future<void> _loadAiFlags() async {
     final biz = context.read<AppConfig>().session.businessId ?? '';
@@ -291,7 +349,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     final m = e.data['message'];
     if (m is! Map) return;
     final raw = Map<String, dynamic>.from(m);
-    final incoming = raw['direction'] != 'out';
+    final incoming = raw['direction'] == 'in' || raw['direction'] == null;
     setState(() {
       _messages = omniMergeMessages(_messages, [raw]);
       if (incoming && !_atBottom) _newBelow++;
@@ -526,6 +584,11 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     final file = m.raw['_file'];
     final sticker = m.raw['_sticker'];
     final fm = m.raw['_fm'];
+    if (m.isNote) {
+      setState(() => _messages = [for (final x in _messages) if (x.id != m.id) x]);
+      await _sendNote(m.text, const {});
+      return;
+    }
     if (fm is int) {
       await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, fileId: fm));
     } else if (body is Map) {
@@ -567,7 +630,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   }
 
   String _transcript({int last = 14}) {
-    final msgs = _messages.where((m) => m.localState == null && !m.unsent).toList();
+    final msgs = _messages.where((m) => m.localState == null && !m.unsent && !m.isNote).toList();
     final tail = msgs.length > last ? msgs.sublist(msgs.length - last) : msgs;
     return [
       for (final m in tail) '${m.outgoing ? 'เรา' : (m.senderName ?? 'ลูกค้า')}: ${m.text.isNotEmpty ? m.text : omniKindLabel(m.type)}',
@@ -667,10 +730,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       builder: (ctx) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (m.localState == null && _conv.canSend && !_conv.chatbotOn)
+          if (m.localState == null && _conv.canSend && !_conv.chatbotOn && !m.isNote)
             ListTile(key: const ValueKey('omni-act-reply'), leading: const Icon(NxI.reply), title: Text(tr('ตอบกลับ')), onTap: () => Navigator.pop(ctx, 'reply')),
           if (m.text.isNotEmpty) ListTile(key: const ValueKey('omni-act-copy'), leading: const Icon(NxI.copySimple), title: Text(tr('คัดลอก')), onTap: () => Navigator.pop(ctx, 'copy')),
-          if (m.localState == null && (m.text.isNotEmpty || m.attachments.isNotEmpty))
+          if (m.localState == null && !m.isNote && (m.text.isNotEmpty || m.attachments.isNotEmpty))
             ListTile(key: const ValueKey('omni-act-forward'), leading: const Icon(NxI.shareNetwork), title: Text(tr('ส่งต่อไปแชทลูกค้าอื่น')), onTap: () => Navigator.pop(ctx, 'forward')),
           if (media.isNotEmpty) ListTile(key: const ValueKey('omni-act-save'), leading: const Icon(NxI.downloadSimple), title: Text(tr('บันทึกลงเครื่อง')), onTap: () => Navigator.pop(ctx, 'save')),
           if (m.failed) ListTile(key: const ValueKey('omni-act-retry'), leading: const Icon(NxI.arrowsClockwise), title: Text(tr('ส่งใหม่')), onTap: () => Navigator.pop(ctx, 'retry')),
@@ -863,7 +926,42 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     final cs = Theme.of(context).colorScheme;
     final c = _conv;
     final me = context.read<AppConfig>().session.userId;
+    final statusColor = switch (c.status) { 'closed' => cs.onSurfaceVariant, 'pending' => const Color(0xFFF59E0B), _ => const Color(0xFF16A34A) };
     final chips = <Widget>[
+      PopupMenuButton<String>(
+        key: const ValueKey('omni-strip-status'),
+        tooltip: tr('สถานะ'),
+        onSelected: _setStatus,
+        itemBuilder: (ctx) => [
+          for (final (k, l) in kOmniStatuses) CheckedPopupMenuItem(value: k, checked: c.status == k, child: Text(tr(l))),
+        ],
+        child: Chip(
+          avatar: Icon(Icons.circle, size: 10, color: statusColor),
+          label: Text(tr(omniStatusLabel(c.status))),
+          visualDensity: VisualDensity.compact,
+        ),
+      ),
+      if (!c.isClosed)
+        ActionChip(
+          key: const ValueKey('omni-strip-close'),
+          avatar: Icon(NxI.archive, size: 16, color: cs.primary),
+          label: Text(tr('ปิดเรื่อง')),
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _setStatus('closed'),
+        ),
+      if (c.slaOverdue)
+        Chip(
+          key: const ValueKey('omni-strip-overdue'),
+          avatar: Icon(NxI.clock, size: 16, color: cs.error),
+          label: Text(tr('เกินเวลาตอบ'), style: TextStyle(color: cs.error)),
+          visualDensity: VisualDensity.compact,
+        ),
+      for (final l in c.labels)
+        Chip(
+          label: Text(l, style: TextStyle(color: _desk?.colorOf(l) ?? cs.primary, fontWeight: FontWeight.w600)),
+          side: BorderSide(color: (_desk?.colorOf(l) ?? cs.primary).withValues(alpha: 0.5)),
+          visualDensity: VisualDensity.compact,
+        ),
       if (c.assignedUserId == null)
         ActionChip(
           key: const ValueKey('omni-strip-take'),
@@ -962,8 +1060,48 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     );
   }
 
-  Widget _composer() {
+  /// "ตอบลูกค้า | โน้ตภายใน" — notes go to the team only.
+  Widget _modeBar() {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
+      child: Row(children: [
+        SegmentedButton<bool>(
+          key: const ValueKey('omni-mode'),
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          segments: [
+            ButtonSegment(value: false, label: Text(tr('ตอบลูกค้า')), icon: const Icon(NxI.chatCircle, size: 16)),
+            ButtonSegment(value: true, label: Text(tr('โน้ตภายใน')), icon: const Icon(NxI.pencilSimple, size: 16)),
+          ],
+          selected: {_noteMode},
+          onSelectionChanged: (v) => _toggleNote(v.first),
+        ),
+        const Spacer(),
+        if (_noteMode) Flexible(child: Text(tr('ลูกค้าไม่เห็น'), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant), overflow: TextOverflow.ellipsis)),
+      ]),
+    );
+  }
+
+  Widget _composer({bool note = false}) {
     final c = _conv;
+    if (note) {
+      return Container(
+        key: const ValueKey('omni-note-composer'),
+        color: const Color(0xFFFEF3C7).withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.12 : 0.6),
+        child: ChatComposer(
+          controller: _controller,
+          draftKey: 'omni_note_${context.read<AppConfig>().businessScope}_${widget.conversationId}',
+          members: _team ?? const [],
+          formatting: false,
+          showLocation: false,
+          hintText: 'โน้ตภายใน… พิมพ์ @ เพื่อถึงเพื่อนร่วมทีม',
+          onSend: _sendNote,
+          onFiles: (_) async => _snack('โน้ตภายในแนบไฟล์ไม่ได้'),
+          onVoice: (_, _) async => _snack('โน้ตภายในแนบไฟล์ไม่ได้'),
+        ),
+      );
+    }
     final cs = Theme.of(context).colorScheme;
     final scope = context.read<AppConfig>().businessScope;
     Widget? above;
@@ -1075,7 +1213,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
             onLongPress: () => _messageActions(m),
             onRetry: () => _retry(m),
             onLoadMedia: () => _loadMedia(m),
-            onSwipeReply: c.canSend && !c.chatbotOn ? () => setState(() => _replyTo = m.raw) : null,
+            onSwipeReply: c.canSend && !c.chatbotOn && !m.isNote ? () => setState(() => _replyTo = m.raw) : null,
             onReplyTap: () {
               final rid = m.replyTo?['id']?.toString();
               if (rid != null) _jumpTo(rid);
@@ -1185,7 +1323,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
             ),
           ]),
         ),
-        if (!c.canSend)
+        _modeBar(),
+        if (_noteMode)
+          _composer(note: true)
+        else if (!c.canSend)
           _readOnlyBanner()
         else if (c.chatbotOn)
           _botBanner()

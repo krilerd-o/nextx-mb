@@ -53,6 +53,7 @@ class _InfoSheetState extends State<_InfoSheet> {
   bool _busy = false;
   Map<String, dynamic>? _members;
   bool _membersLoading = false;
+  OmniDeskSettings? _desk;
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
 
@@ -60,6 +61,32 @@ class _InfoSheetState extends State<_InfoSheet> {
   void initState() {
     super.initState();
     if (_c.isGroup && _c.platformId == 'line') _loadMembers();
+    _api.getOmniSettings().then((d) {
+      if (mounted) setState(() => _desk = OmniDeskSettings(d));
+    }).catchError((_) {});
+  }
+
+  Future<void> _toggleLabel(String label) async {
+    final next = [..._c.labels];
+    next.contains(label) ? next.remove(label) : next.add(label);
+    await _patch({'labels': next});
+  }
+
+  Future<void> _addLabel() async {
+    final ctrl = TextEditingController();
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('ป้ายกำกับใหม่')),
+        content: TextField(controller: ctrl, autofocus: true, maxLength: 32, decoration: InputDecoration(hintText: tr('เช่น สนใจ, รอชำระ, VIP'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ยกเลิก'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(tr('เพิ่ม'))),
+        ],
+      ),
+    );
+    if (v == null || v.isEmpty || !mounted || _c.labels.contains(v)) return;
+    await _patch({'labels': [..._c.labels, v]});
   }
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(t))));
@@ -285,6 +312,35 @@ class _InfoSheetState extends State<_InfoSheet> {
             ),
           ),
         if (_busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator(minHeight: 2)),
+        section('สถานะเรื่อง'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Wrap(spacing: 8, children: [
+            for (final (k, l) in kOmniStatuses)
+              ChoiceChip(
+                key: ValueKey('omni-info-status-$k'),
+                label: Text(tr(l)),
+                selected: c.status == k,
+                onSelected: _busy ? null : (_) => _patch({'status': k}),
+              ),
+          ]),
+        ),
+        section('ป้ายกำกับ'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Wrap(spacing: 8, runSpacing: 6, children: [
+            for (final name in {...?_desk?.labels.map((l) => l.name), ...c.labels})
+              FilterChip(
+                key: ValueKey('omni-info-label-$name'),
+                label: Text(name),
+                selected: c.labels.contains(name),
+                selectedColor: (_desk?.colorOf(name) ?? cs.primary).withValues(alpha: 0.18),
+                checkmarkColor: _desk?.colorOf(name) ?? cs.primary,
+                onSelected: _busy ? null : (_) => _toggleLabel(name),
+              ),
+            ActionChip(key: const ValueKey('omni-info-label-add'), avatar: const Icon(NxI.plus, size: 16), label: Text(tr('เพิ่มป้าย')), onPressed: _busy ? null : _addLabel),
+          ]),
+        ),
         section('การดูแล'),
         ListTile(
           key: const ValueKey('omni-info-assign'),

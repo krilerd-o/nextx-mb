@@ -103,7 +103,9 @@ class OmniConversationTile extends StatelessWidget {
     this.onLongPress,
     this.selected = false,
     this.fresh = false,
+    this.desk,
   });
+  final OmniDeskSettings? desk;
   final OmniConversation conversation;
   final String? me;
   final VoidCallback onTap;
@@ -170,9 +172,13 @@ class OmniConversationTile extends StatelessWidget {
                     ),
                     if (c.unread > 0) ...[const SizedBox(width: 6), OmniCountPill(count: c.unread, color: c.platform.color)],
                   ]),
-                  if (c.assignedUserId != null || c.crmLabel != null || c.channelName != null) ...[
+                  if (c.slaOverdue || c.isClosed || c.status == 'pending' || c.labels.isNotEmpty || c.assignedUserId != null || c.crmLabel != null || c.channelName != null) ...[
                     const SizedBox(height: 5),
                     Wrap(spacing: 6, runSpacing: 4, children: [
+                      if (c.slaOverdue) _MiniTag(key: const ValueKey('omni-row-overdue'), icon: NxI.clock, label: tr('เกินเวลา'), color: cs.error),
+                      if (c.isClosed) _MiniTag(icon: NxI.archive, label: tr('ปิดแล้ว'), color: cs.onSurfaceVariant),
+                      if (c.status == 'pending') _MiniTag(icon: NxI.clock, label: tr('รอดำเนินการ'), color: const Color(0xFFF59E0B)),
+                      for (final l in c.labels.take(3)) _MiniTag(icon: null, label: l, color: desk?.colorOf(l) ?? const Color(0xFF6366F1)),
                       if (c.assignedUserId != null)
                         _MiniTag(
                           icon: NxI.userCheck,
@@ -194,7 +200,7 @@ class OmniConversationTile extends StatelessWidget {
 }
 
 class _MiniTag extends StatelessWidget {
-  const _MiniTag({required this.icon, required this.label, required this.color});
+  const _MiniTag({super.key, required this.icon, required this.label, required this.color});
   final IconData? icon;
   final String label;
   final Color color;

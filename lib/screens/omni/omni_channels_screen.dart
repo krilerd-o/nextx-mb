@@ -17,6 +17,7 @@ import '../../widgets/nx_refresh.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../ai/web_session_screen.dart';
+import 'omni_desk_settings_screen.dart';
 import 'omni_widgets.dart';
 
 /// Connected channels (LINE OA / Facebook Page / Telegram bot): status, last sync, unread, and simple
@@ -285,6 +286,22 @@ class _OmniChannelsScreenState extends State<OmniChannelsScreen> with ReloadOnBu
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.only(bottom: 32),
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                        child: Material(
+                          color: cs.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(20),
+                          child: ListTile(
+                            key: const ValueKey('omni-ch-desk'),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                            leading: CircleAvatar(backgroundColor: cs.primary.withValues(alpha: 0.12), child: Icon(NxI.headset, color: cs.primary)),
+                            title: Text(tr('ตั้งค่า Help desk'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: Text(tr('ป้ายกำกับ · มอบหมายอัตโนมัติ · เวลาตอบครั้งแรก')),
+                            trailing: const Icon(NxI.caretRight),
+                            onTap: () => nxPush<void>(context, const OmniDeskSettingsScreen()),
+                          ),
+                        ),
+                      ),
                       for (final ch in list) _card(ch),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),

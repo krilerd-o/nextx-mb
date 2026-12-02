@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../omni/omni_record_chats_section.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_confirm_sheet.dart';
@@ -1055,6 +1056,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                       },
                     ),
                     if (widget.module == 'lead' && (int.tryParse(_id) ?? 0) > 0) LeadResponsesOfLeadSection(leadId: int.parse(_id)),
+                    if (OmniRecordChatsSection.modules.contains(widget.module) && _id.isNotEmpty) OmniRecordChatsSection(module: widget.module, recordId: _id),
                     const SizedBox(height: 20),
                     Text(tr('แท็ก'), style: theme.textTheme.titleMedium),
                     const SizedBox(height: 8),

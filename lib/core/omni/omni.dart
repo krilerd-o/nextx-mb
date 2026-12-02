@@ -95,6 +95,14 @@ class OmniConversation {
   String? get crmLabel => _str(raw['crm_related_label']);
   bool get canSend => kOmniSendPlatforms.contains(platformId);
 
+  /// Help desk: `open` | `pending` | `closed` (no value = open).
+  String get status => switch ((_str(raw['status']) ?? 'open').toLowerCase()) { 'pending' => 'pending', 'closed' => 'closed', _ => 'open' };
+  bool get isClosed => status == 'closed';
+  List<String> get labels => [for (final l in (raw['labels'] is List ? raw['labels'] as List : const [])) if ('$l'.trim().isNotEmpty) '$l'];
+
+  /// The customer has waited longer than the business's first-reply time (server flag).
+  bool get slaOverdue => raw['sla_overdue'] == true && !isClosed;
+
   bool isMine(String? me) => me != null && assignedUserId == me;
 }
 
@@ -119,7 +127,7 @@ bool omniMatches(OmniConversation c, OmniFilter f, String? me) => switch (f) {
 
 /// Extra filters from the filter sheet.
 class OmniListOptions {
-  const OmniListOptions({this.platform, this.threadType, this.pinnedOnly = false, this.chatbotOnly = false, this.hideUnfollowed = false});
+  const OmniListOptions({this.platform, this.threadType, this.pinnedOnly = false, this.chatbotOnly = false, this.hideUnfollowed = false, this.status = 'active', this.label, this.overdueOnly = false});
   final String? platform;
 
   /// Chat category: `friend` (1:1) | `group` | `official` | `openchat`. (`user` = friend.)
@@ -128,16 +136,24 @@ class OmniListOptions {
   final bool chatbotOnly;
   final bool hideUnfollowed;
 
-  bool get isDefault => platform == null && threadType == null && !pinnedOnly && !chatbotOnly && !hideUnfollowed;
-  int get activeCount => [platform != null, threadType != null, pinnedOnly, chatbotOnly, hideUnfollowed].where((x) => x).length;
+  /// `active` (open + pending, default) | `closed` | `all` — also sent to the server.
+  final String status;
+  final String? label;
+  final bool overdueOnly;
 
-  OmniListOptions copyWith({String? platform, bool clearPlatform = false, String? threadType, bool clearThread = false, bool? pinnedOnly, bool? chatbotOnly, bool? hideUnfollowed}) =>
+  bool get isDefault => platform == null && threadType == null && !pinnedOnly && !chatbotOnly && !hideUnfollowed && label == null;
+  int get activeCount => [platform != null, threadType != null, pinnedOnly, chatbotOnly, hideUnfollowed, label != null].where((x) => x).length;
+
+  OmniListOptions copyWith({String? platform, bool clearPlatform = false, String? threadType, bool clearThread = false, bool? pinnedOnly, bool? chatbotOnly, bool? hideUnfollowed, String? status, String? label, bool clearLabel = false, bool? overdueOnly}) =>
       OmniListOptions(
         platform: clearPlatform ? null : (platform ?? this.platform),
         threadType: clearThread ? null : (threadType ?? this.threadType),
         pinnedOnly: pinnedOnly ?? this.pinnedOnly,
         chatbotOnly: chatbotOnly ?? this.chatbotOnly,
         hideUnfollowed: hideUnfollowed ?? this.hideUnfollowed,
+        status: status ?? this.status,
+        label: clearLabel ? null : (label ?? this.label),
+        overdueOnly: overdueOnly ?? this.overdueOnly,
       );
 
   bool accepts(OmniConversation c) {
@@ -149,6 +165,10 @@ class OmniListOptions {
     if (pinnedOnly && !c.pinned) return false;
     if (chatbotOnly && !c.chatbotOn) return false;
     if (hideUnfollowed && c.unfollowed) return false;
+    if (status == 'active' && c.isClosed) return false;
+    if (status == 'closed' && !c.isClosed) return false;
+    if (label != null && !c.labels.contains(label)) return false;
+    if (overdueOnly && !c.slaOverdue) return false;
     return true;
   }
 }
@@ -181,6 +201,7 @@ int omniTotalUnread(Iterable<OmniConversation> list) => list.fold(0, (s, c) => s
 /// counts one more unread unless that conversation is open, and keeps the order.
 /// Returns the new list (the input is not changed).
 List<OmniConversation> omniApplyConversationUpdate(List<OmniConversation> list, Map<String, dynamic> event, {String? openConversationId, bool incoming = true}) {
+  // ignore: parameter_assignments
   final conv = event['conversation'];
   if (conv is! Map) return list;
   final patch = Map<String, dynamic>.from(conv);
@@ -189,9 +210,15 @@ List<OmniConversation> omniApplyConversationUpdate(List<OmniConversation> list, 
   final out = [...list];
   final i = out.indexWhere((c) => c.id == id);
   final isOpen = openConversationId == id;
+  // Status / labels / assignee changes (PATCH broadcast) carry no message: no unread, no new row.
+  final isMessage = patch.containsKey('last_message_at') || patch.containsKey('last_message_preview');
+  incoming = incoming && isMessage;
+  if (i < 0 && !isMessage) return list;
   if (i >= 0) {
     final merged = {...out[i].raw, ...patch..removeWhere((_, v) => v == null)};
     if (incoming && !isOpen) merged['unread_count'] = out[i].unread + 1;
+    // The server reopens a closed conversation when the customer writes again.
+    if (incoming && merged['status'] == 'closed' && !patch.containsKey('status')) merged['status'] = 'open';
     if (isOpen) merged['unread_count'] = 0;
     out[i] = OmniConversation(merged);
   } else {
@@ -241,6 +268,9 @@ class OmniMessage {
 
   String get id => '${raw['id'] ?? raw['client_id'] ?? ''}';
   bool get outgoing => raw['direction'] == 'out';
+
+  /// Internal note: only the team sees it (never sent to the customer).
+  bool get isNote => raw['direction'] == 'note' || raw['message_type'] == 'note';
   String get type => (_str(raw['message_type']) ?? 'text').toLowerCase();
   String get text {
     final c = _str(raw['content']) ?? '';
@@ -255,7 +285,9 @@ class OmniMessage {
   bool get unsent => raw['metadata'] is Map && (raw['metadata'] as Map)['unsend'] == true;
 
   /// In a group: the customer who wrote it. Outgoing: the team member who sent it.
-  String? get senderName => outgoing ? _str(raw['sent_by_display_name']) : _str(raw['sender_display_name']);
+  String? get senderName => outgoing || isNote
+      ? (_str(raw['sent_by_display_name']) ?? (raw['metadata'] is Map && (raw['metadata'] as Map)['outbound'] is Map && ((raw['metadata'] as Map)['outbound'] as Map)['agent'] is Map ? _str((((raw['metadata'] as Map)['outbound'] as Map)['agent'] as Map)['display_name']) : null))
+      : _str(raw['sender_display_name']);
   String? get senderPicture => _str(raw['sender_picture_url']);
   Map<String, dynamic>? get replyTo => raw['reply_to'] is Map ? Map<String, dynamic>.from(raw['reply_to'] as Map) : null;
 
@@ -370,3 +402,41 @@ class OmniOpenConversation {
   OmniOpenConversation._();
   static String? id;
 }
+
+
+// ---------------------------------------------------------------- help desk
+
+const kOmniStatuses = [('open', 'เปิด'), ('pending', 'รอดำเนินการ'), ('closed', 'ปิดแล้ว')];
+
+String omniStatusLabel(String status) => kOmniStatuses.firstWhere((s) => s.$1 == status, orElse: () => kOmniStatuses.first).$2;
+
+/// Business help-desk settings (`GET /api/social/settings`).
+class OmniDeskSettings {
+  OmniDeskSettings(Map<String, dynamic> raw)
+      : labels = [
+          for (final l in (raw['labels'] is List ? raw['labels'] as List : const []))
+            if (l is Map && '${l['name'] ?? ''}'.isNotEmpty) (name: '${l['name']}', color: _hex(l['color']))
+            else if (l is String && l.isNotEmpty) (name: l, color: null),
+        ],
+        autoAssign = raw['auto_assign'] is Map && (raw['auto_assign'] as Map)['enabled'] == true,
+        memberIds = [for (final m in (raw['auto_assign'] is Map && (raw['auto_assign'] as Map)['member_ids'] is List ? (raw['auto_assign'] as Map)['member_ids'] as List : const [])) '$m'],
+        slaOn = raw['sla'] is Map && (raw['sla'] as Map)['enabled'] == true,
+        slaMinutes = raw['sla'] is Map ? (int.tryParse('${(raw['sla'] as Map)['first_reply_minutes'] ?? ''}') ?? 15) : 15;
+
+  final List<({String name, Color? color})> labels;
+  final bool autoAssign;
+  final List<String> memberIds;
+  final bool slaOn;
+  final int slaMinutes;
+
+  Color? colorOf(String label) => labels.where((l) => l.name == label).firstOrNull?.color;
+
+  static Color? _hex(dynamic v) {
+    final s = '${v ?? ''}'.replaceFirst('#', '');
+    final n = int.tryParse(s, radix: 16);
+    return s.length == 6 && n != null ? Color(0xFF000000 | n) : null;
+  }
+}
+
+/// Default label colours (the settings screen offers these).
+const kOmniLabelColors = ['#EF4444', '#F59E0B', '#10B981', '#0EA5E9', '#6366F1', '#EC4899', '#64748B'];

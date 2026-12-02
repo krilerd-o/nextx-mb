@@ -29,6 +29,8 @@ import 'package:nextx_mobile/screens/omni/omni_channels_screen.dart';
 import 'package:nextx_mobile/screens/omni/omni_conversation_screen.dart';
 import 'package:nextx_mobile/screens/omni/omni_inbox_screen.dart';
 import 'package:nextx_mobile/screens/omni/omni_pickers.dart';
+import 'package:nextx_mobile/screens/omni/omni_desk_settings_screen.dart';
+import 'package:nextx_mobile/screens/omni/omni_record_chats_section.dart';
 
 import 'support/fake_api.dart';
 
@@ -573,6 +575,8 @@ void main() {
       final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: bot), extra: {'GET /api/social/conversations/11': bot});
       await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
       await _settle(tester, 10);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('omni-bot-provider-kati')), 120, scrollable: find.byType(Scrollable).last);
+      await _settle(tester, 3);
       await tester.tap(find.byKey(const ValueKey('omni-bot-provider-kati')));
       await _settle(tester, 6);
       expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['chatbot_provider'], 'kati');
@@ -598,6 +602,163 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('omni-ch-logs-5')));
       await _settle(tester, 8);
       expect(find.textContaining('token หมดอายุ'), findsOneWidget);
+    });
+  });
+
+  group('round 2 (C): help desk', () {
+    const admin = SessionState(accessToken: 't', userId: '2', businessId: '1', displayName: 'คุณบี', menusLoaded: true, menuKeys: ['social-platform', 'lead'], businessRole: 'owner');
+
+    test('status, labels, overdue, list options, settings', () {
+      final c = OmniConversation({'status': 'closed', 'labels': ['VIP', ''], 'sla_overdue': true});
+      expect(c.isClosed, isTrue);
+      expect(c.labels, ['VIP']);
+      expect(c.slaOverdue, isFalse); // closed is never overdue
+      expect(OmniConversation({}).status, 'open');
+      final open = OmniConversation({'status': 'pending', 'labels': ['VIP'], 'sla_overdue': true});
+      expect(const OmniListOptions().accepts(c), isFalse);
+      expect(const OmniListOptions(status: 'closed').accepts(c), isTrue);
+      expect(const OmniListOptions(label: 'VIP').accepts(open), isTrue);
+      expect(const OmniListOptions(overdueOnly: true).accepts(open), isTrue);
+      final d = OmniDeskSettings({
+        'labels': [{'name': 'VIP', 'color': '#F59E0B'}, 'สนใจ'],
+        'auto_assign': {'enabled': true, 'member_ids': [3]},
+        'sla': {'enabled': true, 'first_reply_minutes': 10},
+      });
+      expect(d.colorOf('VIP'), const Color(0xFFF59E0B));
+      expect(d.labels.map((l) => l.name), ['VIP', 'สนใจ']);
+      expect(d.memberIds, ['3']);
+      expect(d.slaMinutes, 10);
+      expect(OmniMessage({'direction': 'note'}).isNote, isTrue);
+    });
+
+    test('a status / label broadcast is not a new message', () {
+      final list = [for (final c in _convs) OmniConversation(c)];
+      final out = omniApplyConversationUpdate(list, {'conversation': {'id': 11, 'status': 'closed'}});
+      expect(out.firstWhere((c) => c.id == '11').unread, 2);
+      expect(out.firstWhere((c) => c.id == '11').status, 'closed');
+      expect(omniApplyConversationUpdate(list, {'conversation': {'id': 999, 'labels': ['x']}}).length, list.length);
+      // A customer writing again reopens a closed one.
+      final closed = [OmniConversation({..._convs[0], 'status': 'closed'})];
+      expect(omniApplyConversationUpdate(closed, {'conversation': {'id': 11, 'last_message_at': DateTime.now().toUtc().toIso8601String()}}).first.status, 'open');
+    });
+
+    testWidgets('inbox: closed tab reloads from the server, overdue chip and row tag', (tester) async {
+      final (a, _) = await _pump(tester, const OmniInboxScreen(), extra: {
+        'GET /api/social/conversations': {
+          'list': [{..._convs[0], 'sla_overdue': true, 'labels': ['VIP']}, _convs[1]],
+          'counts': {'all': 2, 'unread': 1, 'mine': 1, 'unassigned': 1, 'closed': 3, 'overdue': 1},
+        },
+        'GET /api/social/settings': {'settings': {'labels': [{'name': 'VIP', 'color': '#F59E0B'}]}},
+      });
+      expect(a.calls.firstWhere((c) => c.path == '/api/social/conversations').queryParameters['status'], 'active');
+      expect(find.byKey(const ValueKey('omni-row-overdue')), findsOneWidget);
+      expect(find.text('VIP'), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        await tester.drag(find.byKey(const ValueKey('omni-filter-bar')), const Offset(-400, 0));
+        await _settle(tester, 4);
+      }
+      expect(find.byKey(const ValueKey('omni-filter-overdue')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-filter-closed')));
+      await _settle(tester, 8);
+      expect(a.calls.lastWhere((c) => c.path == '/api/social/conversations').queryParameters['status'], 'closed');
+      await _settle(tester, 30);
+    });
+
+    testWidgets('conversation: close, internal note with @mention, note bubble', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]), extra: {
+        'GET /api/social/conversations/11/messages': {
+          'list': [
+            {'id': 100, 'direction': 'in', 'content': 'สวัสดีครับ', 'message_type': 'text', 'sent_at': _iso(const Duration(minutes: 3))},
+            {'id': 101, 'direction': 'note', 'message_type': 'note', 'content': 'ลูกค้า VIP ดูแลดีๆ', 'sent_by_display_name': 'คุณเอ', 'sent_at': _iso(const Duration(minutes: 2))},
+          ],
+          'has_more': false,
+        },
+        'GET /api/users': {'list': [{'id': 7, 'first_name': 'สมศรี', 'last_name': 'ใจดี'}]},
+        'POST /api/social/conversations/11/notes': {'message': {'id': 102, 'direction': 'note', 'message_type': 'note', 'content': '@สมศรี ใจดี ช่วยดูหน่อย', 'sent_at': _iso(Duration.zero)}},
+      });
+      expect(find.byKey(const ValueKey('omni-note-101')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-strip-close')));
+      await _settle(tester, 6);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['status'], 'closed');
+      // Let the "ปิดเรื่องแล้ว" snackbar go away (it covers the composer).
+      await tester.pump(const Duration(seconds: 5));
+      await _settle(tester, 10);
+
+      await tester.tap(find.text('โน้ตภายใน').first);
+      await _settle(tester, 8);
+      expect(find.byKey(const ValueKey('omni-note-composer')), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'ช่วยดูหน่อย');
+      await _settle(tester, 5);
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await _settle(tester, 8);
+      final note = a.calls.lastWhere((c) => c.path == '/api/social/conversations/11/notes');
+      expect(_json(note)['content'], contains('ช่วยดูหน่อย'));
+      expect(a.calls.where((c) => c.method == 'POST' && c.path.endsWith('/11/messages')), isEmpty); // never to the customer
+      expect(find.byKey(const ValueKey('omni-note-102')), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('info sheet: labels toggle and status', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: {..._convs[0], 'labels': ['VIP']}), extra: {
+        'GET /api/social/settings': {'settings': {'labels': [{'name': 'VIP', 'color': '#F59E0B'}, {'name': 'สนใจ', 'color': '#10B981'}]}},
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await _settle(tester, 10);
+      await tester.tap(find.byKey(const ValueKey('omni-info-label-สนใจ')));
+      await _settle(tester, 6);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['labels'], ['VIP', 'สนใจ']);
+      await tester.tap(find.byKey(const ValueKey('omni-info-status-pending')));
+      await _settle(tester, 6);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['status'], 'pending');
+      await _settle(tester, 50);
+    });
+
+    testWidgets('help desk settings: admin saves labels, auto-assign members and SLA', (tester) async {
+      final (a, _) = await _pump(tester, const OmniDeskSettingsScreen(), session: admin, extra: {
+        'GET /api/social/settings': {'settings': {'labels': [{'name': 'VIP', 'color': '#F59E0B'}], 'auto_assign': {'enabled': false, 'member_ids': []}, 'sla': {'enabled': false, 'first_reply_minutes': 15}}},
+        'GET /api/users': {'list': [{'id': 7, 'first_name': 'สมศรี'}, {'id': 8, 'first_name': 'สมชาย'}]},
+        'PUT /api/social/settings': {'settings': {}},
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-desk-auto')));
+      await _settle(tester, 4);
+      await tester.tap(find.byKey(const ValueKey('omni-desk-member-8')));
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-desk-sla')));
+      await tester.tap(find.byKey(const ValueKey('omni-desk-sla')));
+      await _settle(tester, 4);
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-desk-sla-30')));
+      await tester.tap(find.byKey(const ValueKey('omni-desk-sla-30')));
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('omni-desk-save')));
+      await _settle(tester, 8);
+      final body = _json(a.calls.lastWhere((c) => c.method == 'PUT'));
+      expect(body['auto_assign'], {'enabled': true, 'member_ids': [8]});
+      expect(body['sla'], {'enabled': true, 'first_reply_minutes': 30});
+      expect(body['labels'], [{'name': 'VIP', 'color': '#F59E0B'}]);
+    });
+
+    testWidgets('help desk settings are read only for members', (tester) async {
+      await _pump(tester, const OmniDeskSettingsScreen(), extra: {
+        'GET /api/social/settings': {'settings': {}},
+        'GET /api/users': {'list': []},
+      });
+      expect(find.byKey(const ValueKey('omni-desk-save')), findsNothing);
+      expect(find.text('ดูได้อย่างเดียว — เจ้าของหรือผู้ดูแลธุรกิจเป็นคนแก้'), findsOneWidget);
+    });
+
+    testWidgets('Lead page: linked customer chats', (tester) async {
+      final (a, _) = await _pump(tester, const Scaffold(body: SingleChildScrollView(child: OmniRecordChatsSection(module: 'lead', recordId: '7'))), extra: {
+        'GET /api/social/conversations': {
+          'list': [
+            {..._convs[0], 'crm_related_module': 'lead', 'crm_related_id': 7, 'status': 'closed'},
+            {..._convs[1], 'crm_related_module': 'lead', 'crm_related_id': 9}, // an old server ignoring the filter
+          ],
+        },
+      });
+      final q = a.calls.firstWhere((c) => c.path == '/api/social/conversations').queryParameters;
+      expect(q['crm_module'], 'lead');
+      expect(q['crm_id'], '7');
+      expect(find.byKey(const ValueKey('omni-record-chat-11')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-record-chat-12')), findsNothing);
     });
   });
 }
