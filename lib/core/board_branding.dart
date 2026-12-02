@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/nx_icons.dart';
+
 /// Board icon keys chosen in the web's board settings → the symbol the web shows
 /// (NEXTX `utils/boardBranding.js` BOARD_ICON_EMOJI).
 const Map<String, String> kBoardIconEmoji = {
@@ -71,7 +73,9 @@ class WsBoardMark extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(radius)),
-      child: emoji != null
+      child: emoji == kBoardIconEmoji['board']
+          ? Icon(NxI.kanban, size: size * 0.5, color: color)
+          : emoji != null
           ? Text(emoji, style: TextStyle(fontSize: size * 0.5, color: color, height: 1.1, fontFamilyFallback: kEmojiFallback))
           : Text(letter, style: TextStyle(fontSize: size * 0.42, fontWeight: FontWeight.w800, color: color)),
     );
@@ -126,7 +130,10 @@ class WsBoardVisual extends StatelessWidget {
           ),
         ),
         child: Center(
-          child: emoji != null
+          // "board" (▦) is not in emoji fonts — draw the Kanban icon instead.
+          child: emoji == kBoardIconEmoji['board']
+              ? Icon(NxI.kanban, size: side * 0.32, color: color)
+              : emoji != null
               ? Text(
                   emoji,
                   style: TextStyle(
@@ -166,11 +173,16 @@ class WsPressScale extends StatefulWidget {
 class _WsPressScaleState extends State<WsPressScale> {
   bool _down = false;
 
+  // The card can leave the tree mid-press (dragged to another column, list rebuilt).
+  void _set(bool v) {
+    if (mounted && v != _down) setState(() => _down = v);
+  }
+
   @override
   Widget build(BuildContext context) => Listener(
-        onPointerDown: (_) => setState(() => _down = true),
-        onPointerUp: (_) => setState(() => _down = false),
-        onPointerCancel: (_) => setState(() => _down = false),
+        onPointerDown: (_) => _set(true),
+        onPointerUp: (_) => _set(false),
+        onPointerCancel: (_) => _set(false),
         child: AnimatedScale(scale: _down ? 0.97 : 1, duration: const Duration(milliseconds: 120), curve: Curves.easeOut, child: widget.child),
       );
 }

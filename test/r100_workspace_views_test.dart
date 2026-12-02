@@ -14,6 +14,8 @@ import 'package:nextx_mobile/screens/workspace/task_detail_screen.dart';
 import 'package:nextx_mobile/screens/workspace/workspace_board_screen.dart';
 import 'package:nextx_mobile/screens/workspace/workspace_home_screen.dart';
 import 'package:nextx_mobile/screens/workspace/ws_views.dart';
+import 'package:nextx_mobile/widgets/comments/nx_comment_composer.dart' show debugCommentFilePicker;
+import 'dart:typed_data';
 
 import 'support/fake_api.dart';
 
@@ -298,6 +300,35 @@ void main() {
       expect(find.byKey(const ValueKey('ws-calendar')), findsOneWidget);
       expect(find.text('[QA] งาน Alpha'), findsOneWidget, reason: 'due today');
     });
+    testWidgets('pinned boards: drag to reorder on the Mine tab', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await pumpHome(tester);
+      // Pin Alpha, then Beta (newest pin first → Beta, Alpha).
+      await tester.tap(find.byKey(const ValueKey('ws-home-tab-all')));
+      await _settle(tester);
+      for (final id in [1, 2]) {
+        await tester.longPress(find.byKey(ValueKey('ws-board-$id')));
+        await _settle(tester, 8);
+        await tester.tap(find.byKey(const ValueKey('ws-board-pin')));
+        await _settle(tester, 8);
+      }
+      await tester.tap(find.byKey(const ValueKey('ws-home-tab-mine')));
+      await _settle(tester);
+      expect(tester.getTopLeft(find.byKey(const ValueKey('ws-pin-2'))).dx < tester.getTopLeft(find.byKey(const ValueKey('ws-pin-1'))).dx, isTrue);
+      // Hold Beta and drag it past Alpha.
+      final g = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('ws-pin-2'))));
+      await tester.pump(const Duration(milliseconds: 700));
+      for (var i = 0; i < 10; i++) {
+        await g.moveBy(const Offset(25, 0));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await g.up();
+      await _settle(tester, 20);
+      expect(tester.getTopLeft(find.byKey(const ValueKey('ws-pin-1'))).dx < tester.getTopLeft(find.byKey(const ValueKey('ws-pin-2'))).dx, isTrue);
+      final p = await SharedPreferences.getInstance();
+      final key = p.getKeys().firstWhere((k) => k.startsWith('ws_board_pins_'));
+      expect(p.getString(key), '["1","2"]');
+    });
   });
 
   group('time log like the web', () {
@@ -410,6 +441,41 @@ void main() {
       final b = _json(a.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/boards/1/tasks/1/worklogs/4'));
       expect(b['update_comment'], true);
       expect(b['work_description'], 'แก้ไขแล้ว');
+    });
+  });
+
+  group('board look & polish', () {
+    testWidgets('board page: cover strip, status stripe on cards, cover & icon from the menu', (tester) async {
+      final a = await pumpBoard(tester, extra: {
+        'GET /api/boards/1': {'id': 1, 'code': 'QAM', 'name': '[QA] Mobile board', 'icon': 'rocket', 'color': '#F59E0B', 'image_url': '/uploads/boards/1/cover.png'},
+        'POST /api/boards/upload-cover': {'url': '/uploads/boards/covers/new.png'},
+        'PUT /api/boards/1': {'id': 1},
+      });
+      expect(find.byKey(const ValueKey('ws-board-cover-strip')), findsOneWidget);
+      await tapView(tester, 'kanban');
+      expect(find.byKey(const ValueKey('ws-card-stripe')), findsWidgets);
+
+      debugCommentFilePicker = (_) async => [(name: 'cover.jpg', bytes: Uint8List.fromList(List.filled(64, 1)), mime: 'image/jpeg')];
+      addTearDown(() => debugCommentFilePicker = null);
+      await tester.tap(find.byKey(const ValueKey('ws-board-cover-strip')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ws-look-gallery')));
+      await _settle(tester, 4);
+      await tester.ensureVisible(find.byKey(const ValueKey('ws-look-icon-star')));
+      await tester.tap(find.byKey(const ValueKey('ws-look-icon-star')));
+      await tester.ensureVisible(find.byKey(const ValueKey('ws-look-color-#10B981')));
+      await tester.tap(find.byKey(const ValueKey('ws-look-color-#10B981')));
+      await tester.ensureVisible(find.byKey(const ValueKey('ws-look-save')));
+      await tester.tap(find.byKey(const ValueKey('ws-look-save')));
+      await _settle(tester, 20);
+      final keys = a.callKeys;
+      expect(keys.indexOf('POST /api/boards/upload-cover') < keys.indexOf('PUT /api/boards/1'), isTrue);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/boards/1')), {
+        'image_url': '/uploads/boards/covers/new.png',
+        'icon': 'star',
+        'color': '#10B981',
+      });
+      expect(find.text('บันทึกรูปปกและไอคอนแล้ว'), findsOneWidget);
     });
   });
 }

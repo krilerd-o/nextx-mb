@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/i18n.dart';
+import '../../core/board_branding.dart';
 import '../../core/workspace_models.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_chrome.dart';
@@ -699,6 +700,7 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
       epic: widget.epics['${item['epic_id']}'],
       boardCode: widget.boardCode,
       selected: widget.selected.contains(id),
+      statusColor: s.color,
       onTap: () => widget.selected.isNotEmpty ? widget.onToggleSelect?.call(item) : widget.onOpen(item),
     );
     return Padding(
@@ -806,7 +808,11 @@ class WsTaskCard extends StatelessWidget {
     this.selected = false,
     this.onTap,
     this.dense = false,
+    this.statusColor,
   });
+
+  /// Thin stripe on the left in the status colour (Kanban / grouped list).
+  final Color? statusColor;
 
   final Map<String, dynamic> item;
   final Map<String, String> users;
@@ -829,6 +835,42 @@ class WsTaskCard extends StatelessWidget {
     final labels = [for (final l in (item['labels'] is List ? item['labels'] as List : const [])) '$l'];
     final done = '${item['is_completed']}' == '1';
     final files = item['attachments'] is List ? (item['attachments'] as List).length : 0;
+    final dark = theme.brightness == Brightness.dark;
+    // Soft card with a status stripe and a slight press effect (same look as the board cards).
+    return WsPressScale(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: dark || selected
+              ? null
+              : [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(children: [
+            _card(context, theme, cs, type, pr, due, assignee, spent, est, labels, done, files),
+            if (statusColor != null)
+              Positioned(left: 0, top: 0, bottom: 0, width: 4, child: ColoredBox(key: const ValueKey('ws-card-stripe'), color: statusColor!)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme cs,
+    ({String label, IconData icon, Color color}) type,
+    ({String label, IconData icon, Color color}) pr,
+    int? due,
+    String? assignee,
+    int spent,
+    int est,
+    List<String> labels,
+    bool done,
+    int files,
+  ) {
     return Material(
       color: selected ? cs.primaryContainer : cs.surface,
       borderRadius: BorderRadius.circular(16),
@@ -836,10 +878,13 @@ class WsTaskCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Container(
-          padding: EdgeInsets.fromLTRB(12, dense ? 8 : 10, 12, dense ? 8 : 10),
+          padding: EdgeInsets.fromLTRB(statusColor == null ? 12 : 14, dense ? 8 : 10, 12, dense ? 8 : 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: selected ? cs.primary : cs.outlineVariant.withValues(alpha: 0.5), width: selected ? 1.6 : 0.6),
+            border: Border.all(
+              color: selected ? cs.primary : cs.outlineVariant.withValues(alpha: theme.brightness == Brightness.dark ? 0.5 : 0.3),
+              width: selected ? 1.6 : 0.6,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

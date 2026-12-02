@@ -1455,6 +1455,18 @@ class ApiClient {
   Future<Map<String, dynamic>> getBoardListPreference(String boardId) async =>
       _dataMap(await _send('GET', '/api/boards/$boardId/list-preference'));
 
+  /// Uploads a board cover picture (`POST /api/boards/upload-cover`, field `file`); returns its URL
+  /// to save as the board's `image_url`.
+  Future<String> uploadBoardCover(MultipartFile file) async {
+    final form = FormData()..files.add(MapEntry('file', file));
+    final d = _dataMap(await _send('POST', '/api/boards/upload-cover', data: form));
+    return '${d['url'] ?? ''}';
+  }
+
+  /// Board look / settings fields (`image_url`, `icon`, `color`, …) — only the keys given change.
+  Future<Map<String, dynamic>> updateBoard(String boardId, Map<String, dynamic> body) async =>
+      _dataMap(await _send('PUT', '/api/boards/$boardId', data: body));
+
   /// Archive / restore a board (same as the web's board menu).
   Future<Map<String, dynamic>> setBoardArchived(String boardId, bool archived) async =>
       _dataMap(await _send('PUT', '/api/boards/$boardId', data: {'archived': archived}));

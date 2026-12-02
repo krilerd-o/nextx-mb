@@ -21,6 +21,7 @@ import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_skeleton.dart';
 import 'task_detail_screen.dart';
 import 'workspace_item_form.dart';
+import 'ws_board_look_sheet.dart';
 import 'ws_bulk_dock.dart';
 import 'ws_kanban.dart';
 import 'ws_views.dart';
@@ -56,6 +57,9 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
   String _view = 'kanban';
   WsViewPrefs _views = WsViewPrefs.initial();
   List<Map<String, dynamic>> _sprints = [];
+
+  /// Cover banner folds away once the content scrolls (comes back at the top).
+  bool _coverFolded = false;
   NxListQuery _q = const NxListQuery();
   late final NxListPrefs _prefs = NxListPrefs('ws_board_${_boardId}_${context.read<AppConfig>().prefsScope}');
   final Set<String> _selected = {};
@@ -134,6 +138,59 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
     });
     _views = _views.copyWith(last: _view);
     _views.save(_viewScope, _boardId);
+  }
+
+  Future<void> _editLook() async {
+    final next = await showWsBoardLookSheet(context, api: context.read<AppConfig>().apiClient, board: _board);
+    if (next == null || !mounted) return;
+    setState(() => _board = {..._board, ...next});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('บันทึกรูปปกและไอคอนแล้ว'))));
+  }
+
+  /// Cover picture strip under the header (only when the board has a cover).
+  Widget _coverStrip(BuildContext context) {
+    final api = context.read<AppConfig>().apiClient;
+    final has = boardImageUrl(_board, api.absoluteUrl) != null;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: !has || _coverFolded
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: GestureDetector(
+                onTap: _editLook,
+                child: ClipRRect(
+                  key: const ValueKey('ws-board-cover-strip'),
+                  borderRadius: BorderRadius.circular(18),
+                  child: SizedBox(
+                    height: 92,
+                    child: Stack(fit: StackFit.expand, children: [
+                      WsBoardVisual(board: _board, resolve: api.absoluteUrl),
+                      // Soft fade so the picture sits calmly above the tabs.
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Colors.black.withValues(alpha: 0.18)],
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    final fold = n.metrics.pixels > 24;
+    if (fold != _coverFolded) setState(() => _coverFolded = fold);
+    return false;
   }
 
   Future<void> _moveToSprint(Map<String, dynamic> item, String? sprintId) async {
@@ -424,6 +481,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
             menu: [
               NxHeaderMenuItem(label: 'สร้าง Task', icon: NxI.checkSquare, onTap: () => _create()),
               NxHeaderMenuItem(label: 'สร้าง Epic', icon: NxI.lightning, onTap: () => _create(kind: 'epic')),
+              NxHeaderMenuItem(label: 'รูปปกและไอคอน', icon: NxI.image, onTap: _editLook),
             ],
           );
     final toolbar = NxListToolbar(
@@ -511,6 +569,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       body: Column(
         children: [
           toolbar,
+          _coverStrip(context),
           WsViewTabs(
             views: _views.visible,
             value: _view,
@@ -531,7 +590,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
               ),
             ],
           ),
-          Expanded(child: body),
+          Expanded(child: NotificationListener<ScrollNotification>(onNotification: _onScroll, child: body)),
         ],
       ),
     );
@@ -588,6 +647,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
                   onLongPress: () => _toggle(t),
                   child: WsTaskCard(
                     item: t,
+                    statusColor: s.color,
                     users: _users,
                     epic: _epics.where((e) => '${e['id']}' == '${t['epic_id']}').firstOrNull,
                     boardCode: _code,
