@@ -12,6 +12,7 @@ import '../../widgets/fields/nx_field_chrome.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_shake.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Label of a NEXTX field/option map in the current UI language.
 String nxLabel(Map m, {String fallback = ''}) {
@@ -480,6 +481,7 @@ class _CustomViewEditorScreenState extends State<CustomViewEditorScreen> {
                   child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                 )
               : IconButton.filled(
+                  style: nxFilledIconStyle(context, tonal: false),
                   tooltip: tr('บันทึก'),
                   onPressed: _meta == null ? null : _save,
                   icon: const Icon(NxI.check),

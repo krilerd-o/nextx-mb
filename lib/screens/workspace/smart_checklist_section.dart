@@ -16,10 +16,13 @@ import 'ws_detail_parts.dart';
 /// Smart checklist of a workspace task
 /// (`/api/boards/:b/items/task/:id/smart-checklist`).
 class SmartChecklistSection extends StatefulWidget {
-  const SmartChecklistSection({super.key, required this.boardId, required this.taskId});
+  const SmartChecklistSection({super.key, required this.boardId, required this.taskId, this.onCount});
 
   final String boardId;
   final String taskId;
+
+  /// Number of items after each load / add / delete (the task page hides an empty list).
+  final ValueChanged<int>? onCount;
 
   @override
   State<SmartChecklistSection> createState() => _SmartChecklistSectionState();
@@ -49,6 +52,7 @@ class _SmartChecklistSectionState extends State<SmartChecklistSection> {
     try {
       final items = await _api.getSmartChecklist(widget.boardId, widget.taskId);
       if (mounted) setState(() => _items = items);
+      widget.onCount?.call(items.length);
     } catch (_) {
       // Feature off / no access: the section simply stays empty.
     } finally {
@@ -85,12 +89,14 @@ class _SmartChecklistSectionState extends State<SmartChecklistSection> {
       final item = await _api.addSmartChecklistItem(widget.boardId, widget.taskId, title);
       _add.clear();
       if (mounted) setState(() => _items = [..._items, item]);
+      widget.onCount?.call(_items.length);
     });
   }
 
   Future<void> _delete(Map<String, dynamic> item) => _run(() async {
     await _api.deleteSmartChecklistItem(widget.boardId, item['id']?.toString() ?? '');
     if (mounted) setState(() => _items = _items.where((e) => e != item).toList());
+    widget.onCount?.call(_items.length);
   });
 
   @override

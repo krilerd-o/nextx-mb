@@ -29,6 +29,7 @@ import 'notebook_mind_tree.dart';
 import 'notebook_recording_view.dart' show openRecordingSource;
 import 'notebook_studio_views.dart';
 import 'notebook_widgets.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Opens a note / studio output in its native viewer.
 /// [onAsk] sends a question in the chat; [onDraft] only puts it in the composer.
@@ -466,7 +467,7 @@ class _FlashcardsViewState extends State<FlashcardsView> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
           child: Row(children: [
-            IconButton.filledTonal(key: const ValueKey('flashcard-prev'), tooltip: tr('ก่อนหน้า'), onPressed: _i > 0 ? () => _go(_i - 1) : null, icon: const Icon(NxI.caretLeft)),
+            IconButton.filledTonal(style: nxFilledIconStyle(context, tonal: true), key: const ValueKey('flashcard-prev'), tooltip: tr('ก่อนหน้า'), onPressed: _i > 0 ? () => _go(_i - 1) : null, icon: const Icon(NxI.caretLeft)),
             const SizedBox(width: 10),
             Expanded(
               child: FilledButton.icon(
@@ -482,7 +483,7 @@ class _FlashcardsViewState extends State<FlashcardsView> {
               ),
             ),
             const SizedBox(width: 10),
-            IconButton.filledTonal(key: const ValueKey('flashcard-next'), tooltip: tr('ถัดไป'), onPressed: _i < _cards.length - 1 ? () => _go(_i + 1) : null, icon: const Icon(NxI.caretRight)),
+            IconButton.filledTonal(style: nxFilledIconStyle(context, tonal: true), key: const ValueKey('flashcard-next'), tooltip: tr('ถัดไป'), onPressed: _i < _cards.length - 1 ? () => _go(_i + 1) : null, icon: const Icon(NxI.caretRight)),
           ]),
         ),
       ),

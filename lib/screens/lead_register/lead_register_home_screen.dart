@@ -14,6 +14,7 @@ import 'lead_form_builder_screen.dart';
 import 'lead_form_detail_screen.dart';
 import 'lead_form_fill_screen.dart';
 import 'lead_form_renderer.dart';
+import '../../core/app_theme.dart';
 
 /// Lead Register — every form of the business, with quick Fill / Kiosk.
 class LeadRegisterHomeScreen extends StatefulWidget {
@@ -60,7 +61,7 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
                 ),
                 child: ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  leading: CircleAvatar(backgroundColor: leadAccent({'accent': t['accent']}), child: const Icon(NxI.clipboardText, color: Colors.white, size: 20)),
+                  leading: CircleAvatar(backgroundColor: leadAccent({'accent': t['accent']}), child: Icon(NxI.clipboardText, color: AppTheme.onColor(leadAccent({'accent': t['accent']})), size: 20)),
                   title: Text(t['name_th']?.toString() ?? t['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text('${t['question_count']} ${tr('คำถาม')} · ${t['description'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
                   trailing: i == 0 ? Chip(label: Text(tr('แนะนำ')), visualDensity: VisualDensity.compact) : null,
@@ -177,7 +178,7 @@ class _FormCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
             child: Row(children: [
-              CircleAvatar(radius: 20, backgroundColor: accent, child: const Icon(NxI.clipboardText, color: Colors.white, size: 20)),
+              CircleAvatar(radius: 20, backgroundColor: accent, child: Icon(NxI.clipboardText, color: AppTheme.onColor(accent), size: 20)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

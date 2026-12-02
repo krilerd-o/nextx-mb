@@ -9,7 +9,8 @@ import 'ui_font.dart';
 class AppTheme {
   AppTheme._();
 
-  static const Color primary = Color(0xFF6366F1);
+  /// Default accent (pastel peach) — same as AppConfig.accentOptions[18].
+  static const Color primary = Color(0xFFFB923C);
 
   static const Color ink = Color(0xFF1C1C1E);
   static const Color inkSecondary = Color(0xFF6B7280);
@@ -43,18 +44,49 @@ class AppTheme {
     return _cache[key] ??= _build(brightness: brightness, accent: accent, family: family);
   }
 
+  /// Text / icon colour on a filled [bg]: white on deep colours, dark ink on light ones
+  /// (pastel accents, yellow) — never white-on-yellow or black-on-indigo.
+  static Color onColor(Color bg) {
+    final white = contrast(bg, Colors.white);
+    // White reads well down to ~3:1 on buttons (bold labels); below that use ink.
+    return white >= 3.0 ? Colors.white : ink;
+  }
+
+  /// WCAG contrast ratio of two colours (1–21).
+  static double contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
   static ThemeData _build({required Brightness brightness, Color? accent, required String family}) {
     final primaryColor = accent ?? primary;
     final isDark = brightness == Brightness.dark;
+    final onPrimaryColor = onColor(primaryColor);
     final container = isDark
         ? Color.lerp(primaryColor, _darkVariant, 0.55)!
         : Color.lerp(primaryColor, Colors.white, 0.86)!;
+    // Text on the tinted container: a deep shade in light mode, a pale tint in dark mode.
+    final onContainer = isDark ? Color.lerp(primaryColor, Colors.white, 0.85)! : Color.lerp(primaryColor, Colors.black, 0.6)!;
     final scheme = isDark
         ? ColorScheme.dark(
             primary: primaryColor,
-            onPrimary: Colors.white,
+            onPrimary: onPrimaryColor,
             primaryContainer: container,
+            onPrimaryContainer: onContainer,
             secondary: primaryColor,
+            // ColorScheme.dark leaves these black: black text / icons on indigo or red.
+            onSecondary: onPrimaryColor,
+            secondaryContainer: container,
+            onSecondaryContainer: onContainer,
+            tertiary: primaryColor,
+            onTertiary: onPrimaryColor,
+            tertiaryContainer: container,
+            onTertiaryContainer: onContainer,
+            error: const Color(0xFFF87171),
+            onError: ink,
+            errorContainer: const Color(0xFF5C1A22),
+            onErrorContainer: const Color(0xFFFFDAD9),
             surface: _darkSurface,
             onSurface: _darkOn,
             surfaceContainerHighest: _darkVariant,
@@ -64,14 +96,24 @@ class AppTheme {
           )
         : ColorScheme.light(
             primary: primaryColor,
-            onPrimary: Colors.white,
+            onPrimary: onPrimaryColor,
             primaryContainer: container,
             // ColorScheme.light defaults this to onPrimary (white) — unreadable
             // on the pale container (tip banners, avatar chips). Use a deep
             // shade of the accent instead.
-            onPrimaryContainer: Color.lerp(primaryColor, Colors.black, 0.6)!,
+            onPrimaryContainer: onContainer,
             secondary: primaryColor,
-            onSecondary: Colors.white,
+            onSecondary: onPrimaryColor,
+            // Tonal buttons (IconButton.filledTonal, FilledButton.tonal) were solid accent
+            // with a same-colour icon: the icon sank. A real pale container instead.
+            secondaryContainer: container,
+            onSecondaryContainer: onContainer,
+            tertiary: primaryColor,
+            onTertiary: onPrimaryColor,
+            tertiaryContainer: container,
+            onTertiaryContainer: onContainer,
+            errorContainer: const Color(0xFFFDE8EA),
+            onErrorContainer: const Color(0xFF8C0016),
             surface: lightCard,
             onSurface: ink,
             surfaceContainerHighest: lightBg,
@@ -88,7 +130,7 @@ class AppTheme {
       scaffold: scaffold,
       card: cardColor,
       cta: primaryColor,
-      onCta: Colors.white,
+      onCta: onPrimaryColor,
       atmosphere: NxAtmosphereTokens(top: scaffold, mid: scaffold, bottom: scaffold, cardElevated: cardColor),
     );
   }
@@ -146,11 +188,12 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cardRadius)),
         clipBehavior: Clip.antiAlias,
       ),
+      // No colours here: they would also apply to FilledButton.tonal (pale container),
+      // turning every "secondary" button into a solid accent one. FilledButton already
+      // uses primary / onPrimary (= cta / onCta) by default.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           elevation: 0,
-          backgroundColor: cta,
-          foregroundColor: onCta,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
         ),
@@ -188,7 +231,8 @@ class AppTheme {
         shape: const StadiumBorder(),
         backgroundColor: isDark ? const Color(0xFF2A2B36) : const Color(0xFFF2F2F7),
         selectedColor: scheme.primary,
-        checkmarkColor: Colors.white,
+        // White on deep accents, ink on pastels (the default peach included).
+        checkmarkColor: scheme.onPrimary,
         labelStyle: TextStyle(
           fontFamily: family,
           fontFamilyFallback: fallback,
@@ -199,7 +243,7 @@ class AppTheme {
           fontFamily: family,
           fontFamilyFallback: fallback,
           fontWeight: FontWeight.w500,
-          color: Colors.white,
+          color: scheme.onPrimary,
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(

@@ -22,6 +22,7 @@ import '../../services/realtime_service.dart';
 import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/fields/nx_picker_sheet.dart';
 import '../../widgets/nx_app_header.dart';
+import '../../widgets/comments/nx_comments_controller.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_html_view.dart';
 import '../../widgets/nx_attachments.dart';
@@ -97,7 +98,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   ({String text, Widget? widget}) _person(Object? id, {Object? fallback}) {
     if (id == null) return (text: '', widget: null);
     final name = _users['$id'] ?? (fallback == null || '$fallback'.isEmpty ? null : '$fallback');
-    if (name != null) return (text: name, widget: null);
+    if (name != null) {
+      // Photo + name, like the web's assignee / reporter fields.
+      return (
+        text: name,
+        widget: Row(mainAxisSize: MainAxisSize.min, children: [
+          NxAvatar(key: ValueKey('ws-person-$id'), label: name, size: 22, imageUrl: nxUserPhotos['$id']),
+          const SizedBox(width: 8),
+          Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ]),
+      );
+    }
     if (!_loaded) return (text: '', widget: const Align(alignment: AlignmentDirectional.centerStart, child: NxBone(width: 96, height: 12)));
     return (text: '#$id', widget: null);
   }
@@ -163,6 +174,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     if (_boardId.isNotEmpty && _live != null) RealtimeService.instance.leaveWorkspaceBoard(_boardId, businessId: _businessId);
     _titleCtrl.dispose();
     _subtaskCtrl.dispose();
+    _logComment?.dispose();
     super.dispose();
   }
 
@@ -360,18 +372,100 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   // ── time
+  /// Log time like the web: worklog → status after logging (if changed) → the work
+  /// description as a comment with @mentions and files.
   Future<void> _logTime({int? minutes}) async {
-    final r = await showWsLogTimeSheet(context, minutes: minutes, remaining: wsInt(_item['time_remaining_minutes']));
-    if (r == null || !mounted) return;
+    // Draft comment for this sheet (mentions + uploads go to the board like any comment).
+    // Kept until the next sheet / the screen closes (the sheet still paints while it slides out).
+    _logComment?.dispose();
+    final comment = _logComment = NxCommentsController(
+      api: NxCommentsApi.workspace(_api, _boardId, _kind, _id),
+      onChanged: () async {},
+      meId: _me,
+      keyPrefix: 'ws-log-',
+    );
     try {
-      await _api.addWorklog(_boardId, _id, minutes: r.minutes, description: r.description, remainingMinutes: r.remaining, startedAt: r.startedAt);
+      final r = await showWsLogTimeSheet(
+        context,
+        minutes: minutes,
+        remaining: wsInt(_item['time_remaining_minutes']),
+        logged: wsInt(_item['time_spent_minutes']) ?? 0,
+        estimate: wsInt(_item['original_estimate_minutes']),
+        statuses: _statuses,
+        currentStatusId: _item['status_id'] == null ? null : '${_item['status_id']}',
+        comment: comment,
+      );
+      if (r == null || !mounted) return;
+      try {
+        await _api.addWorklog(_boardId, _id, minutes: r.minutes, description: r.description, remainingMinutes: r.remaining, startedAt: r.startedAt);
+      } catch (e) {
+        _snack(formatApiError(e));
+        return;
+      }
       HapticFeedback.mediumImpact();
-      _snack('ลงเวลาแล้ว ${formatMinutes(r.minutes)}');
+      final problems = <String>[];
+      // Status after logging (same order as the web: worklog first, then the item).
+      if (r.statusId != null) {
+        final sid = int.tryParse(r.statusId!) ?? r.statusId;
+        try {
+          final updated = await _api.updateWorkspaceItem(_boardId, _kind, _id, {'status_id': sid});
+          if (mounted) setState(() => _item = {..._item, ...updated, 'status_id': sid});
+        } catch (e) {
+          problems.add('${tr('เปลี่ยนสถานะไม่สำเร็จ')}: ${formatApiError(e)}');
+        }
+      }
+      if (!comment.isEmpty) {
+        final ok = await comment.send();
+        if (!ok) problems.add(tr(comment.error ?? 'โพสต์คอมเมนต์ไม่สำเร็จ'));
+      }
+      _snack(problems.isEmpty ? 'ลงเวลาแล้ว ${formatMinutes(r.minutes)}' : '${tr('ลงเวลาแล้ว ${formatMinutes(r.minutes)}')} · ${problems.join(' · ')}');
+      if (!mounted) return;
       _activity.currentState?.showTab(1);
       await Future.wait([_reloadItem(), _activity.currentState?.reload() ?? Future.value()]);
     } catch (e) {
       _snack(formatApiError(e));
     }
+  }
+
+  NxCommentsController? _logComment;
+
+  /// Empty sections stay hidden until asked for from the "เพิ่ม" row (subtasks, checklist, links).
+  final Set<String> _reveal = {};
+
+  /// Smart checklist size (-1 while loading) — an empty checklist is hidden.
+  int _checklistCount = -1;
+
+  /// "เพิ่ม" row: one chip per empty section (description, subtasks, checklist, file, link, follower).
+  Widget _addBar(BuildContext context, {required bool desc, required bool children, required bool checklist}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final chips = <(String, IconData, String, VoidCallback)>[
+      if (desc) ('desc', NxI.textT, 'คำอธิบาย', _editDescription),
+      if (children) ('children', NxI.subtask, _isEpic ? 'งาน' : 'งานย่อย', () => setState(() => _reveal.add('children'))),
+      if (checklist) ('checklist', NxI.listChecks, 'เช็กลิสต์', () => setState(() => _reveal.add('checklist'))),
+      if (_attachments.isEmpty) ('file', NxI.paperclip, 'ไฟล์', _addAttachment),
+      if (_links.isEmpty) ('link', NxI.link, 'ลิงก์งาน', _addLink),
+      if (_watchers.isEmpty) ('watch', NxI.eye, 'ผู้ติดตาม', _addWatcher),
+    ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      key: const ValueKey('ws-add-bar'),
+      padding: const EdgeInsets.only(top: 4, bottom: 12),
+      child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text(tr('เพิ่ม'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 2),
+        for (final (k, icon, label, onTap) in chips)
+          ActionChip(
+            key: ValueKey('ws-add-$k'),
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(icon, size: 15, color: cs.primary),
+            label: Text(tr(label)),
+            side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
+            backgroundColor: Colors.transparent,
+            onPressed: _saving ? null : onTap,
+          ),
+      ]),
+    );
   }
 
   // ── field editors
@@ -876,6 +970,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
     final pickedRows = [for (final c in children) if (_picked.contains('${c['id']}')) c];
     final scaffold = NxScrollScaffold(
+      bottomNavigationBar: _online && !_isEpic && _picked.isEmpty ? _timeBar(context) : null,
       // Board in the header; the key shows once, in the path below.
       header: NxAppHeader(
         title: '${_item['board_name'] ?? wsDisplayCode(_code ?? '')}',
@@ -1004,17 +1099,37 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                 // The board's statuses are on their way: hold the stepper's place.
                 const Padding(padding: EdgeInsets.only(bottom: 14), child: NxSkeletonChevronBar(key: ValueKey('task-status-reserve'))),
               if (_online) Padding(padding: const EdgeInsets.only(bottom: 12), child: _isEpic ? _epicTime(children) : _timeCard()),
-              _descriptionSection(context, desc),
+              // Only what has content is shown; empty parts are one tap away in the "เพิ่ม" row.
+              if (desc.trim().isNotEmpty) _descriptionSection(context, desc),
               _fieldsSection(context, epic, parent),
               if (_online && (_isEpic || !_isChild))
-                if (!_loaded && children.isEmpty) const _ChildrenSkeleton() else _childrenSection(context, children),
-              if (_online && !_isEpic) SmartChecklistSection(boardId: _boardId, taskId: _id),
+                if (!_loaded && children.isEmpty)
+                  const _ChildrenSkeleton()
+                else if (children.isNotEmpty || _isEpic || _reveal.contains('children'))
+                  _childrenSection(context, children),
+              if (_online && !_isEpic)
+                // Kept alive (it loads its own items) but out of sight while empty.
+                Visibility(
+                  visible: _checklistCount > 0 || _reveal.contains('checklist'),
+                  maintainState: true,
+                  child: SmartChecklistSection(
+                    boardId: _boardId,
+                    taskId: _id,
+                    onCount: (n) {
+                      if (mounted && n != _checklistCount) setState(() => _checklistCount = n);
+                    },
+                  ),
+                ),
               if (_online) ...[
-                const SizedBox(height: 12),
-                _attachmentsSection(context),
-                _peopleSection(context),
-                _linksSection(context),
-                const SizedBox(height: 4),
+                if (_attachments.isNotEmpty) _attachmentsSection(context),
+                if (_watchers.isNotEmpty) _peopleSection(context),
+                if (_links.isNotEmpty) _linksSection(context),
+                _addBar(
+                  context,
+                  desc: desc.trim().isEmpty && !looksLikeHtmlString(desc),
+                  children: (_isEpic || !_isChild) && _loaded && children.isEmpty && !_isEpic && !_reveal.contains('children'),
+                  checklist: !_isEpic && _checklistCount == 0 && !_reveal.contains('checklist'),
+                ),
               ],
               WsActivityPanel(
                 key: _activity,
@@ -1076,16 +1191,55 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     );
   }
 
+  // Figures only — the stopwatch and "ลงเวลา" are the big buttons in the bottom bar.
   Widget _timeCard() => WsTimeCard(
     spent: wsInt(_item['time_spent_minutes']) ?? 0,
     estimate: wsInt(_item['original_estimate_minutes']),
     remaining: wsInt(_item['time_remaining_minutes']),
-    onLog: _logTime,
-    timer: WsTaskTimer(
-      prefsKey: '${_boardId}_$_id',
-      onStop: (m) => _logTime(minutes: m),
-    ),
   );
+
+  /// Bottom bar, always in reach: start / stop the stopwatch, and log time.
+  Widget _timeBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Container(
+      key: const ValueKey('ws-time-bar'),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: theme.brightness == Brightness.dark ? 0.3 : 0.06), blurRadius: 16, offset: const Offset(0, -4))],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(children: [
+            Expanded(
+              child: WsTaskTimer(
+                big: true,
+                prefsKey: '${_boardId}_$_id',
+                onStop: (m) => _logTime(minutes: m),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('ws-log-time'),
+                onPressed: () => _logTime(),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  textStyle: theme.textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                icon: const Icon(NxI.clock, size: 18),
+                label: Text(tr('ลงเวลา')),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 
   Widget _epicTime(List<Map<String, dynamic>> children) {
     var spent = 0, est = 0;
@@ -1109,7 +1263,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       trailing: _online && !rich ? IconButton(tooltip: tr('แก้ไข'), icon: const Icon(NxI.pencilSimple, size: 18), onPressed: _editDescription) : null,
       child: desc.trim().isEmpty
           ? Text(tr('ไม่มีคำอธิบาย'), style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))
-          : NxHtmlView(html: desc, style: theme.textTheme.bodyLarge),
+          // About 6 lines, then "แสดงเพิ่มเติม" / "ย่อ".
+          : WsReadMore(key: ValueKey('ws-desc-${desc.hashCode}'), child: NxHtmlView(html: desc, style: theme.textTheme.bodyLarge)),
     );
   }
 
@@ -1394,7 +1549,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                           child: Row(
                             children: [
                               if (assignee != null) ...[
-                                NxAvatar(label: assignee, size: 16),
+                                NxAvatar(label: assignee, size: 16, imageUrl: nxUserPhotos['${c['assignee_id']}']),
                                 const SizedBox(width: 4),
                                 Flexible(child: Text(assignee, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant))),
                                 const SizedBox(width: 10),
@@ -1532,7 +1687,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         children: [
           for (final w in _watchers)
             InputChip(
-              avatar: NxAvatar(label: _watcherName(w), size: 22),
+              avatar: NxAvatar(label: _watcherName(w), size: 22, imageUrl: nxUserPhotos['${w['user_id']}']),
               label: Text(_watcherName(w)),
               onDeleted: () => _toggleWatch('${w['user_id']}'),
             ),

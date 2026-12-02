@@ -9,11 +9,13 @@ import '../../core/app_config.dart';
 import '../../core/auth_errors.dart';
 import '../../core/i18n.dart';
 import '../../core/qr_login.dart';
+import '../../core/scan_payload.dart';
 import '../../core/server_profile.dart';
 import '../../core/spaces.dart';
 import '../spaces/space_switcher.dart';
 import '../../services/api_exceptions.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/scan_result_sheet.dart';
 
 enum _Stage { scanning, redeeming, success, error }
 
@@ -24,6 +26,12 @@ enum _Stage { scanning, redeeming, success, error }
 class QrLoginScanScreen extends StatefulWidget {
   const QrLoginScanScreen({super.key, this.initial, this.addSpace = false});
   final QrLoginLink? initial;
+
+  /// Tests: replace the camera and the server check.
+  @visibleForTesting
+  static Widget Function(ValueChanged<String> onCode)? scannerOverride;
+  @visibleForTesting
+  static Future<ServerCheckResult> Function(String input)? verifyOverride;
 
   /// From "เพิ่ม Space" (already signed in): the QR's account becomes a new
   /// Space (or the existing Space of that account opens), with the Space
@@ -55,7 +63,7 @@ class _QrLoginScanScreenState extends State<QrLoginScanScreen>
     if (first != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _redeem(first));
     } else {
-      _camera = MobileScannerController(formats: const [BarcodeFormat.qrCode]);
+      _camera = QrLoginScanScreen.scannerOverride == null ? MobileScannerController(formats: const [BarcodeFormat.qrCode]) : null;
     }
   }
 
@@ -75,9 +83,76 @@ class _QrLoginScanScreenState extends State<QrLoginScanScreen>
         return;
       }
     }
-    if (capture.barcodes.isNotEmpty && mounted) {
-      setState(() => _hint = 'QR นี้ไม่ใช่ QR เข้าสู่ระบบ MOAI NEXT');
+    final raw = capture.barcodes.map((b) => b.rawValue).whereType<String>().where((v) => v.trim().isNotEmpty).firstOrNull;
+    if (raw != null) _onOther(raw);
+  }
+
+  /// Not a sign-in QR: a MOAI NEXT address switches this login to that server
+  /// (after asking); any other link / text is shown (open, copy, scan again).
+  Future<void> _onOther(String raw) async {
+    if (_busy) return;
+    _busy = true;
+    unawaited(_camera?.stop());
+    try {
+      final payload = classifyScan(raw);
+      final origin = switch (payload) {
+        ScanWebLink(:final origin) => origin,
+        ScanInvite(:final server) => server,
+        _ => null,
+      };
+      if (origin != null && !widget.addSpace) {
+        final check = await (QrLoginScanScreen.verifyOverride ?? verifyNextxServer)(origin);
+        if (!mounted) return;
+        if (check.ok) {
+          if (await _confirmServer(check.url) && mounted) {
+            final config = context.read<AppConfig>();
+            if (payload is ScanInvite) config.stashInvite(payload.invite);
+            await config.selectServer(check.url);
+            if (mounted) Navigator.of(context).maybePop(false);
+            return;
+          }
+        } else {
+          await _showOther(raw, payload, check.message);
+          return;
+        }
+      } else {
+        await _showOther(raw, payload, null);
+        return;
+      }
+    } finally {
+      _busy = false;
     }
+    if (mounted) unawaited(_camera?.start());
+  }
+
+  Future<void> _showOther(String raw, ScanPayload payload, String? reason) async {
+    final link = switch (payload) {
+      ScanWebLink(:final uri) => uri,
+      ScanInvite() => Uri.tryParse(raw),
+      _ => null,
+    };
+    final note = link == null
+        ? 'QR นี้ไม่ใช่ QR เข้าสู่ระบบ MOAI NEXT'
+        : (reason == null || reason == 'เซิร์ฟเวอร์นี้ไม่ใช่ระบบ MOAI NEXT' ? null : reason);
+    await showScanResultSheet(context, raw: raw, link: link, note: note);
+    if (mounted) unawaited(_camera?.start());
+  }
+
+  Future<bool> _confirmServer(String url) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('qr-server-confirm'),
+        icon: const Icon(NxI.globe, size: 30),
+        title: Text(tr('ใช้เซิร์ฟเวอร์นี้?')),
+        content: Text('${tr('QR นี้เป็นที่อยู่ระบบ MOAI NEXT')}\n${serverLabel(url)}', textAlign: TextAlign.center),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
+          FilledButton(key: const ValueKey('qr-server-use'), onPressed: () => Navigator.pop(ctx, true), child: Text(tr('ใช้เซิร์ฟเวอร์นี้'))),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   static String _errorText(Object e) {
@@ -210,7 +285,9 @@ class _QrLoginScanScreenState extends State<QrLoginScanScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (camera != null && _stage == _Stage.scanning)
+          if (_stage == _Stage.scanning && QrLoginScanScreen.scannerOverride != null)
+            QrLoginScanScreen.scannerOverride!((v) => _onDetect(BarcodeCapture(barcodes: [Barcode(rawValue: v)])))
+          else if (camera != null && _stage == _Stage.scanning)
             MobileScanner(controller: camera, onDetect: _onDetect),
           if (_stage == _Stage.scanning) ...[
             const _ScanFrame(),

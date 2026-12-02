@@ -16,6 +16,7 @@ import '../../services/minutes/minute_room_session.dart';
 import '../../widgets/nx_icons.dart';
 import 'minute_workspace.dart';
 import 'minutes_widgets.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Tests inject the session (no LiveKit server here).
 @visibleForTesting
@@ -629,7 +630,7 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
           key: key,
           onPressed: onTap,
           icon: Icon(icon),
-          style: IconButton.styleFrom(backgroundColor: bg ?? (active ? Colors.white24 : Colors.white), foregroundColor: active ? Colors.white : Colors.black87, minimumSize: const Size(50, 50)),
+          style: nxFilledIconStyle(context, tonal: false, style: IconButton.styleFrom(backgroundColor: bg ?? (active ? Colors.white24 : Colors.white), foregroundColor: active ? Colors.white : Colors.black87, minimumSize: const Size(50, 50))),
         ),
         const SizedBox(height: 3),
         Text(

@@ -95,7 +95,7 @@ class _ProfileHubScreenState extends State<ProfileHubScreen> {
         icon: NxI.monitorSmartphone,
         tint: const Color(0xFF0EA5E9),
         title: 'จัดการอุปกรณ์',
-        subtitle: 'เครื่องนี้และอุปกรณ์อื่น · เมนู บทบาท หน้าหลัก',
+        subtitle: 'เครื่องนี้ อุปกรณ์อื่น และเครื่องที่รับแจ้งเตือน',
         onTap: () => context.push(AppRoutes.devices),
       ),
       'signatures': SettingsTile(

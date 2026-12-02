@@ -1,16 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
 import '../../core/effects.dart';
 import '../../core/i18n.dart';
+import '../../core/menu_access.dart';
+import '../../core/navigation/app_routes.dart';
+import '../../core/nx_page_route.dart';
+import '../../core/shell_tabs.dart';
 import '../../core/thai_time.dart';
 import '../../core/ui_font.dart';
 import '../../widgets/nx_appearance_controls.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_sliding_segmented.dart';
 import '../../widgets/settings_tiles.dart';
+import '../dashboard/home_layout_editor.dart';
+import '../onboarding/tab_setup_screen.dart' show TabBarPreview;
 import 'profile_ui.dart';
 
 /// Date / time patterns the app offers (same as the old settings picker).
@@ -40,7 +47,8 @@ String effectsShortLabel(EffectsPreference p) => switch (p) {
 
 /// "จัดการธีม" — the one home for every look-and-feel setting: light / dark,
 /// accent colour, language, date format, font, screen size, tablet menu
-/// position and effects. All apply live; the preview card shows the result.
+/// position, effects, and how the app is laid out on this device (bottom menu,
+/// role, Home boxes). All apply live; the preview card shows the result.
 class ThemeSettingsScreen extends StatelessWidget {
   const ThemeSettingsScreen({super.key});
 
@@ -48,6 +56,12 @@ class ThemeSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final config = context.watch<AppConfig>();
     final cs = Theme.of(context).colorScheme;
+    final session = config.session;
+    final tabs = resolveShellTabs(
+      roles: config.shellConfig?.roles ?? const ['general'],
+      custom: config.shellConfig?.tabs,
+      allowed: (keys) => MenuAccess.any(session, keys),
+    );
     var i = 0;
     return ProfileSubPage(
       title: 'จัดการธีม',
@@ -89,6 +103,52 @@ class ThemeSettingsScreen extends StatelessWidget {
                     config.setAccentIndex(i);
                   },
                 ),
+              ),
+            ],
+          ),
+        ),
+
+        // ── Menu, role and Home on this device (moved from จัดการอุปกรณ์).
+        SettingsAppear(
+          index: i++,
+          child: SettingsGroup(
+            key: const ValueKey('theme-layout-group'),
+            title: 'เมนูและหน้าหลัก',
+            caption: 'แถบเมนูล่าง บทบาท และกล่องบนหน้าหลักของเครื่องนี้',
+            children: [
+              SettingsTile(
+                key: const ValueKey('dev-tab-editor'),
+                icon: NxI.panelBottom,
+                tint: const Color(0xFF6366F1),
+                title: 'ปรับแต่งเมนู',
+                subtitle: 'เลือกและเรียงแท็บที่ต้องการบนแถบเมนูล่าง',
+                onTap: () => context.push(AppRoutes.tabEditor),
+                below: IgnorePointer(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      // A picture of the bar: drawn at its own size whatever the text scale.
+                      child: MediaQuery.withNoTextScaling(child: SizedBox(width: 360, child: TabBarPreview(tabs: tabs))),
+                    ),
+                  ),
+                ),
+              ),
+              SettingsTile(
+                key: const ValueKey('dev-role-editor'),
+                icon: NxI.users,
+                tint: const Color(0xFF0EA5E9),
+                title: 'บทบาทของฉัน',
+                subtitle: roleSummary(config.shellConfig?.roles ?? const []),
+                onTap: () => context.push(AppRoutes.roleEditor),
+              ),
+              SettingsTile(
+                key: const ValueKey('dev-home-editor'),
+                icon: NxI.squaresFour,
+                tint: const Color(0xFF10B981),
+                title: 'ปรับแต่งหน้าหลัก',
+                subtitle: 'เรียงและซ่อน/แสดงกล่องบนหน้าหลัก',
+                onTap: () => nxPush<bool>(context, const HomeLayoutEditorScreen(), root: true),
               ),
             ],
           ),

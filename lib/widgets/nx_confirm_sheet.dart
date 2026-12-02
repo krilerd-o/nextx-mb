@@ -5,6 +5,7 @@ import '../core/i18n.dart';
 import 'app_bottom_sheet.dart';
 import 'fields/nx_field_chrome.dart';
 import 'nx_icons.dart';
+import 'nx_action_snack.dart';
 
 /// Shared confirm sheets: status changes (every module) and swipe actions
 /// on list cards (call / delete). One visual language — rounded sheet,
@@ -405,13 +406,12 @@ void showNxStatusChangedSnack(
   HapticFeedback.lightImpact();
   if (messenger == null) return;
   messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(SnackBar(
-    behavior: SnackBarBehavior.floating,
-    duration: const Duration(seconds: 5),
-    persist: false,
-    content: Text(label == null || label.isEmpty ? tr(text) : '${tr(text)} · ${tr(label)}'),
-    action: undo == null ? null : SnackBarAction(label: tr('เลิกทำ'), onPressed: () => undo()),
-  ));
+  final msg = label == null || label.isEmpty ? tr(text) : '${tr(text)} · ${tr(label)}';
+  messenger.showSnackBar(
+    undo == null
+        ? SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 4), content: Text(msg))
+        : nxActionSnackBar(text: msg, actionLabel: 'เลิกทำ', onAction: () => undo()),
+  );
 }
 
 // ───────────────────────────── swipe: call / delete

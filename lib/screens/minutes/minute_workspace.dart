@@ -9,6 +9,7 @@ import '../../core/minutes/minute_board.dart';
 import '../../services/api_client.dart';
 import '../../services/minutes/minute_board_controller.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Shared meeting workspace — โน้ต · เช็กลิสต์ · บอร์ด · สเก็ตช์ — live for everyone in the meeting
 /// (room participants and guests, the recorder, the meeting page).
@@ -455,7 +456,7 @@ class _ChecklistTabState extends State<_ChecklistTab> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filled(key: const ValueKey('ws-check-add'), onPressed: _add, icon: const Icon(NxI.plus)),
+                IconButton.filled(style: nxFilledIconStyle(context, tonal: false), key: const ValueKey('ws-check-add'), onPressed: _add, icon: const Icon(NxI.plus)),
               ]),
               if (widget.api != null && p.total > 0) ...[
                 const SizedBox(height: 6),

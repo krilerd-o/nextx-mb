@@ -1445,6 +1445,48 @@ class ApiClient {
     return extractMapList(env['data']);
   }
 
+  /// Sprints of a board (`GET /api/boards/:id/sprints`): `{id, name, state, start_date, end_date, sort_order}`.
+  Future<List<Map<String, dynamic>>> getBoardSprints(String boardId) async {
+    final env = await _send('GET', '/api/boards/$boardId/sprints');
+    return extractMapList(env['data']);
+  }
+
+  /// My saved board settings on the web (`default_view`, list columns…); `{}` when none.
+  Future<Map<String, dynamic>> getBoardListPreference(String boardId) async =>
+      _dataMap(await _send('GET', '/api/boards/$boardId/list-preference'));
+
+  /// Uploads a board cover picture (`POST /api/boards/upload-cover`, field `file`); returns its URL
+  /// to save as the board's `image_url`.
+  Future<String> uploadBoardCover(MultipartFile file) async {
+    final form = FormData()..files.add(MapEntry('file', file));
+    final d = _dataMap(await _send('POST', '/api/boards/upload-cover', data: form));
+    return '${d['url'] ?? ''}';
+  }
+
+  /// Board look / settings fields (`image_url`, `icon`, `color`, …) — only the keys given change.
+  Future<Map<String, dynamic>> updateBoard(String boardId, Map<String, dynamic> body) async =>
+      _dataMap(await _send('PUT', '/api/boards/$boardId', data: body));
+
+  /// Archive / restore a board (same as the web's board menu).
+  Future<Map<String, dynamic>> setBoardArchived(String boardId, bool archived) async =>
+      _dataMap(await _send('PUT', '/api/boards/$boardId', data: {'archived': archived}));
+
+  /// Boards I opened lately, newest first: `[{board_id, opened_at}]` (shared with the web).
+  Future<List<Map<String, dynamic>>> getRecentBoards({String? businessId}) async {
+    final env = await _send('GET', '/api/me/recent-boards', query: {if (businessId != null) 'business_id': businessId});
+    final d = env['data'];
+    if (d is Map && d['items'] is List) return extractMapList(d['items']);
+    return extractMapList(d);
+  }
+
+  /// Records that I opened a board (feeds "เปิดล่าสุด" on the web and the app).
+  Future<void> touchRecentBoard(String boardId, {String? businessId}) async {
+    await _send('POST', '/api/me/recent-boards', data: {
+      'board_id': int.tryParse(boardId) ?? boardId,
+      if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getWorkspaceItems({
     String? boardIds,
     String? q,
@@ -1608,12 +1650,15 @@ class ApiClient {
     String? description,
     int? remainingMinutes,
     String? startedAt,
+    bool updateComment = false,
   }) async =>
       _dataMap(await _send('PUT', '/api/boards/$boardId/tasks/$taskId/worklogs/$worklogId', data: {
         'time_spent_minutes': minutes,
         'work_description': description ?? '',
         if (remainingMinutes != null) 'time_remaining_minutes': remainingMinutes,
         if (startedAt != null) 'started_at': startedAt,
+        // Also rewrite the comment posted with this worklog (web "อัปเดตคอมเมนต์ด้วย").
+        if (updateComment) 'update_comment': true,
       }));
 
   Future<void> deleteWorklog(String boardId, String taskId, String worklogId) async {
@@ -2692,6 +2737,48 @@ class ApiClient {
       'business_id': int.tryParse(businessId) ?? businessId,
     });
   }
+
+  Object _bid(String id) => int.tryParse(id) ?? id;
+
+  /// New business owned by me: `{id, business_name, business_code}`.
+  Future<Map<String, dynamic>> createBusiness(String name) async =>
+      _dataMap(await _send('POST', '/api/businesses', data: {'business_name': name.trim()}));
+
+  /// Joins a business with the join code from its admin: `{joined, business_id}`.
+  Future<Map<String, dynamic>> joinBusiness(String code) async =>
+      _dataMap(await _send('POST', '/api/me/join-business', data: {'serial_key': code.trim()}));
+
+  Future<void> leaveBusiness(String businessId) async {
+    await _send('POST', '/api/me/leave-business', data: {'business_id': _bid(businessId)});
+  }
+
+  /// Deletes a business for good (owner only).
+  Future<void> deleteBusiness(String businessId) async {
+    await _send('DELETE', '/api/businesses/$businessId');
+  }
+
+  /// My status (`status` online/away, `status_type` busy/sick_leave/…, `status_message`), or null.
+  Future<Map<String, dynamic>?> getMyPresence(String userId) async {
+    final data = _dataMap(await _send('GET', '/api/presence'));
+    final map = data['presence'];
+    if (map is! Map) return null;
+    final mine = map[userId] ?? map[int.tryParse(userId)];
+    return mine is Map ? Map<String, dynamic>.from(mine) : null;
+  }
+
+  Future<void> setMyPresence({required String status, String? statusType, String? message}) async {
+    await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message});
+  }
+
+  /// Join codes of a business (admins): `/api/serial-keys?business_id=`.
+  Future<List<Map<String, dynamic>>> getJoinCodes(String businessId) async {
+    final data = _dataMap(await _send('GET', '/api/serial-keys', query: {'business_id': businessId}));
+    return extractMapList(data['items']);
+  }
+
+  /// Who is signed in to the business now (admins): `{counts, sessions:[{user_id,user_name,client,…}]}`.
+  Future<Map<String, dynamic>> getBusinessOnline(String businessId) async =>
+      _dataMap(await _send('GET', '/api/businesses/$businessId/usage/online'));
 
   /// Files in the business root. `/api/files` returns `{folders, files, breadcrumb}`.
   Future<List<Map<String, dynamic>>> getFiles({int limit = 40, String? q}) async {

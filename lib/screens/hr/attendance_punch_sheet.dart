@@ -17,6 +17,7 @@ import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_map_view.dart';
 import 'attendance_places.dart';
 import 'points_widgets.dart';
+import '../../core/app_theme.dart';
 import '../calendar/visit_check_sheet.dart' show CheckInfoRow, CheckPhotoButton, thaiDateTime, stayDuration;
 
 /// What a clock in / out recorded (the caller refreshes its view).
@@ -382,14 +383,14 @@ class _PunchBodyState extends State<_PunchBody> {
           key: const ValueKey('punch-confirm'),
           style: FilledButton.styleFrom(
             backgroundColor: accent,
-            foregroundColor: Colors.white,
+            foregroundColor: AppTheme.onColor(accent),
             shape: const StadiumBorder(),
             minimumSize: const Size.fromHeight(54),
             textStyle: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           onPressed: _step == _Step.review && fix != null ? _confirm : null,
           child: sending
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+              ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: AppTheme.onColor(accent)))
               : Text(tr('ยืนยัน$_verb')),
         ),
         const SizedBox(height: 6),

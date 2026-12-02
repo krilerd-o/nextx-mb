@@ -33,7 +33,8 @@ class GeoAddress {
       out = null;
     }
     if (out != null && out.trim().isEmpty) out = null;
-    _cache[k] = out;
+    // Only real answers are kept: a timeout / offline moment must not hide the place for good.
+    if (out != null) _cache[k] = out;
     return out;
   }
 

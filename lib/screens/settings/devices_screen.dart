@@ -1,26 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_config.dart';
 import '../../core/app_version.dart';
 import '../../core/i18n.dart';
-import '../../core/menu_access.dart';
-import '../../core/navigation/app_routes.dart';
-import '../../core/nx_page_route.dart';
-import '../../core/shell_tabs.dart';
 import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
 import '../../services/device_push_service.dart';
+import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_logout.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../../widgets/settings_tiles.dart';
-import '../dashboard/home_layout_editor.dart';
 import '../notifications/notification_center_screen.dart' show relativeTime;
-import '../onboarding/tab_setup_screen.dart' show TabBarPreview;
 import '../profile/profile_ui.dart';
 
 /// Platform icon + Thai label for a session row.
@@ -119,9 +113,11 @@ Map<String, dynamic> thisDeviceInfo() {
       _ => (NxI.deviceMobile, 'มือถือ'),
     };
 
-/// "จัดการอุปกรณ์": this device (always), the other devices signed in to the
-/// account (sign out one / all others, with confirmation), and the settings
-/// that shape the app on this device: bottom menu, role, Home layout.
+/// "จัดการอุปกรณ์": this device (always), then the other devices signed in to the
+/// account — counts that filter (app / web / unused), search once the list is long,
+/// groups by last use with long groups folded, a details sheet per device, and
+/// sign-out (one, unused for 30 days, all others, everywhere) with confirmation.
+/// Menu / role / Home layout live in จัดการธีม.
 /// Older servers (no `/api/me/sessions` or `unavailable`) keep this device's
 /// card and say the server needs an update.
 class DevicesScreen extends StatefulWidget {
@@ -138,6 +134,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
   bool _unavailable = false;
   bool _busy = false;
   bool _loading = true;
+
+  /// Search text and kind filter of the other devices.
+  String _q = '';
+  DeviceFilter _filter = DeviceFilter.all;
+
+  /// Age groups opened past their first rows; push list opened in full.
+  final Set<DeviceAge> _expanded = {};
+  bool _pushAll = false;
 
   /// `GET /api/notifications/devices`: null while loading; hidden on older servers (404).
   List<Map<String, dynamic>>? _push;
@@ -283,6 +287,38 @@ class _DevicesScreenState extends State<DevicesScreen> {
     await config.logout();
   }
 
+  /// Signs out every device not used for 30 days, one by one (no bulk endpoint).
+  Future<void> _kickIdle(List<Map<String, dynamic>> idle) async {
+    if (!await _confirm(
+      'ออกจากระบบเครื่องที่ไม่ได้ใช้ ${idle.length} เครื่อง?',
+      'เครื่องที่ไม่ได้ใช้งานเกิน 30 วันจะต้องเข้าสู่ระบบใหม่ เครื่องนี้และเครื่องที่ใช้อยู่ไม่ถูกออก',
+      'ออกจากระบบ',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final api = context.read<AppConfig>().apiClient;
+    await _run(() async {
+      for (final s in idle) {
+        await api.revokeDeviceSession(s['sid'].toString());
+      }
+    }, 'ออกจากระบบ ${idle.length} เครื่องแล้ว');
+  }
+
+  Future<void> _openDevice(Map<String, dynamic> s) => showAppBottomSheet<void>(
+        context: context,
+        title: deviceDisplayName(s),
+        child: _DeviceDetail(
+          s: s,
+          onKick: _busy
+              ? null
+              : () {
+                  Navigator.of(context, rootNavigator: true).pop();
+                  _kick(s);
+                },
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final config = context.watch<AppConfig>();
@@ -293,12 +329,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final others = [for (final s in list) if (!_isCurrent(s)) s]
       ..sort((a, b) => _clean(b['last_seen_at']).compareTo(_clean(a['last_seen_at'])));
     final session = config.session;
-    final tabs = resolveShellTabs(
-      roles: config.shellConfig?.roles ?? const ['general'],
-      custom: config.shellConfig?.tabs,
-      allowed: (keys) => MenuAccess.any(session, keys),
-    );
     final sessionsWork = !_unavailable && _error == null && !_loading;
+    final shown = filterDevices(others, query: _q, filter: _filter);
+    final groups = <DeviceAge, List<Map<String, dynamic>>>{};
+    for (final s in shown) {
+      groups.putIfAbsent(deviceAge(s['last_seen_at'] ?? s['created_at']), () => []).add(s);
+    }
+    final idle = [for (final s in others) if (deviceAge(s['last_seen_at'] ?? s['created_at']) == DeviceAge.older) s];
+    // Search + filters only help once the list is long.
+    final many = others.length > 5;
     var i = 0;
 
     return ProfileSubPage(
@@ -336,39 +375,74 @@ class _DevicesScreenState extends State<DevicesScreen> {
             ),
           ),
         if (_loading) const NxSkeletonSettings(key: ValueKey('devices-skeleton'), groups: [1, 2], trailing: NxSkelTrailing.none, padded: false),
-        if (sessionsWork)
+
+        // ── Other devices: overview, search / filter, grouped by when they were last used.
+        if (sessionsWork) ...[
+          const SizedBox(height: 18),
           SettingsAppear(
             index: i++,
-            child: SettingsGroup(
-              title: 'อุปกรณ์อื่น (${others.length})',
-              caption: 'แตะไอคอนออกจากระบบ หรือปัดซ้ายเพื่อออกจากระบบเครื่องนั้น',
-              children: [
-                if (others.isEmpty)
-                  Padding(
-                    key: const ValueKey('dev-no-others'),
-                    padding: const EdgeInsets.all(18),
-                    child: Row(children: [
-                      Icon(NxI.shieldCheck, color: const Color(0xFF16A34A).withValues(alpha: 0.9)),
-                      const SizedBox(width: 12),
-                      Expanded(child: Text(tr('ไม่มีอุปกรณ์อื่นที่เข้าสู่ระบบอยู่'), style: theme.textTheme.bodyMedium)),
-                    ]),
-                  )
-                else
-                  for (final s in others) _DeviceRow(s: s, onKick: _busy ? null : () => _kick(s)),
-              ],
+            child: _Overview(others: others, filter: _filter, onFilter: (f) => setState(() => _filter = f)),
+          ),
+          if (many) ...[
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('dev-search'),
+              onChanged: (v) => setState(() => _q = v),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isDense: true,
+                prefixIcon: const Icon(NxI.magnifyingGlass, size: 18),
+                hintText: tr('ค้นหาชื่อเครื่อง เบราว์เซอร์ IP หรือสถานที่'),
+                filled: true,
+                fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
             ),
-          ),
-        if (sessionsWork && others.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            key: const ValueKey('dev-revoke-others'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), foregroundColor: nxDangerColor(context)),
-            onPressed: _busy ? null : () => _kickOthers(others.length),
-            icon: const Icon(NxI.signOut, size: 18),
-            label: Text(tr('ออกจากระบบอุปกรณ์อื่นทั้งหมด (${others.length})')),
-          ),
-        ],
-        if (sessionsWork)
+          ],
+          if (others.isEmpty)
+            Padding(
+              key: const ValueKey('dev-no-others'),
+              padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
+              child: Row(children: [
+                const Icon(NxI.shieldCheck, color: Color(0xFF16A34A)),
+                const SizedBox(width: 12),
+                Expanded(child: Text(tr('ไม่มีอุปกรณ์อื่นที่เข้าสู่ระบบอยู่'), style: theme.textTheme.bodyMedium)),
+              ]),
+            )
+          else if (shown.isEmpty)
+            Padding(
+              key: const ValueKey('dev-no-match'),
+              padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
+              child: Text(tr('ไม่พบอุปกรณ์ที่ตรงกับการค้นหา'), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+            ),
+          for (final age in DeviceAge.values)
+            if (groups[age] != null)
+              SettingsAppear(
+                index: i++,
+                child: _ageGroup(age, groups[age]!),
+              ),
+
+          // ── Sign-out actions, together at the end.
+          if (others.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            if (idle.isNotEmpty && idle.length < others.length) ...[
+              OutlinedButton.icon(
+                key: const ValueKey('dev-revoke-idle'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                onPressed: _busy ? null : () => _kickIdle(idle),
+                icon: const Icon(NxI.clockCountdown, size: 18),
+                label: Text(tr('ออกจากระบบเครื่องที่ไม่ได้ใช้เกิน 30 วัน (${idle.length})')),
+              ),
+              const SizedBox(height: 8),
+            ],
+            OutlinedButton.icon(
+              key: const ValueKey('dev-revoke-others'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: nxDangerColor(context)),
+              onPressed: _busy ? null : () => _kickOthers(others.length),
+              icon: const Icon(NxI.signOut, size: 18),
+              label: Text(tr('ออกจากระบบอุปกรณ์อื่นทั้งหมด (${others.length})')),
+            ),
+          ],
           Center(
             child: TextButton(
               key: const ValueKey('dev-revoke-all'),
@@ -377,6 +451,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
               child: Text(tr('ออกจากระบบทุกอุปกรณ์ (รวมเครื่องนี้)')),
             ),
           ),
+        ],
 
         // ── Phones / browsers that get this account's notifications.
         if (!_pushHidden && (_push != null || _pushError != null))
@@ -385,7 +460,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
             child: SettingsGroup(
               key: const ValueKey('dev-push'),
               title: _push == null ? 'อุปกรณ์ที่รับแจ้งเตือน' : 'อุปกรณ์ที่รับแจ้งเตือน (${_push!.length})',
-              caption: 'เครื่องที่ได้รับการแจ้งเตือนของบัญชีนี้ — ออกจากระบบเครื่องไหน เครื่องนั้นจะหยุดรับ',
+              caption: 'ออกจากระบบเครื่องไหน เครื่องนั้นจะหยุดรับการแจ้งเตือน',
               children: [
                 if (_pushError != null)
                   Padding(
@@ -408,57 +483,175 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       Expanded(child: Text(tr('ยังไม่มีเครื่องที่รับแจ้งเตือน — เปิดแอปและอนุญาตการแจ้งเตือนก่อน'), style: theme.textTheme.bodyMedium)),
                     ]),
                   )
-                else
-                  for (final d in _sortedPush(_push!)) _PushDeviceRow(d: d),
+                else ...[
+                  for (final d in _sortedPush(_push!).take(_pushAll ? 1 << 30 : _kPushShown)) _PushDeviceRow(d: d),
+                  if (!_pushAll && _push!.length > _kPushShown)
+                    _MoreRow(
+                      key: const ValueKey('dev-push-more'),
+                      label: 'แสดงอีก ${_push!.length - _kPushShown} เครื่อง',
+                      onTap: () => setState(() => _pushAll = true),
+                    ),
+                ],
               ],
             ),
           ),
+      ],
+    );
+  }
 
-        // ── How the app looks / works on this device (moved from settings).
-        SettingsAppear(
-          index: i++,
-          child: SettingsGroup(
-            title: 'ปรับแต่งการใช้งานบนเครื่องนี้',
-            caption: 'เมนูล่าง บทบาท และกล่องบนหน้าหลัก',
-            children: [
-              SettingsTile(
-                key: const ValueKey('dev-tab-editor'),
-                icon: NxI.panelBottom,
-                tint: const Color(0xFF6366F1),
-                title: 'ปรับแต่งเมนู',
-                subtitle: 'เลือกและเรียงแท็บที่ต้องการบนแถบเมนูล่าง',
-                onTap: () => context.push(AppRoutes.tabEditor),
-                below: IgnorePointer(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      // A picture of the bar: drawn at its own size whatever the text scale.
-                      child: MediaQuery.withNoTextScaling(child: SizedBox(width: 360, child: TabBarPreview(tabs: tabs))),
-                    ),
+  Widget _ageGroup(DeviceAge age, List<Map<String, dynamic>> rows) {
+    // Long groups open with their first rows; searching shows everything.
+    final open = _expanded.contains(age) || _q.trim().isNotEmpty || rows.length <= _kGroupShown + 1;
+    final visible = open ? rows : rows.take(_kGroupShown).toList();
+    return SettingsGroup(
+      key: ValueKey('dev-group-${age.name}'),
+      title: '${age.label} (${rows.length})',
+      children: [
+        for (final s in visible) _DeviceRow(s: s, onOpen: () => _openDevice(s), onKick: _busy ? null : () => _kick(s)),
+        if (!open)
+          _MoreRow(
+            key: ValueKey('dev-more-${age.name}'),
+            label: 'แสดงอีก ${rows.length - _kGroupShown} เครื่อง',
+            onTap: () => setState(() => _expanded.add(age)),
+          ),
+      ],
+    );
+  }
+}
+
+const _kGroupShown = 5;
+const _kPushShown = 3;
+
+/// When a device was last used — the groups of the list.
+enum DeviceAge {
+  today('ใช้งานวันนี้'),
+  week('7 วันที่ผ่านมา'),
+  month('30 วันที่ผ่านมา'),
+  older('ไม่ได้ใช้เกิน 30 วัน');
+
+  const DeviceAge(this.label);
+  final String label;
+}
+
+DeviceAge deviceAge(Object? lastSeen, {DateTime? now}) {
+  final d = parseThai(_clean(lastSeen));
+  if (d == null) return DeviceAge.older;
+  final days = (now ?? thaiNow()).difference(d).inHours / 24;
+  if (days < 1) return DeviceAge.today;
+  if (days < 7) return DeviceAge.week;
+  if (days < 30) return DeviceAge.month;
+  return DeviceAge.older;
+}
+
+enum DeviceFilter { all, app, web, idle }
+
+bool _isWeb(Map<String, dynamic> s) => s['client']?.toString() == 'web';
+
+/// Other devices matching the kind filter and the search text (name, browser, kind, IP, place, version).
+List<Map<String, dynamic>> filterDevices(List<Map<String, dynamic>> list, {String query = '', DeviceFilter filter = DeviceFilter.all}) {
+  final q = query.trim().toLowerCase();
+  return [
+    for (final s in list)
+      if (switch (filter) {
+            DeviceFilter.all => true,
+            DeviceFilter.app => !_isWeb(s),
+            DeviceFilter.web => _isWeb(s),
+            DeviceFilter.idle => deviceAge(s['last_seen_at'] ?? s['created_at']) == DeviceAge.older,
+          } &&
+          (q.isEmpty ||
+              [deviceDisplayName(s), deviceKind(s).$2, browserFromUserAgent(_clean(s['user_agent'])), s['ip'], s['location'], s['app_version']]
+                  .any((v) => _clean(v).toLowerCase().contains(q))))
+        s,
+  ];
+}
+
+/// Counts that double as filters: ทั้งหมด / แอป / เว็บ / ไม่ได้ใช้.
+class _Overview extends StatelessWidget {
+  const _Overview({required this.others, required this.filter, required this.onFilter});
+  final List<Map<String, dynamic>> others;
+  final DeviceFilter filter;
+  final ValueChanged<DeviceFilter> onFilter;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final n = {for (final f in DeviceFilter.values) f: filterDevices(others, filter: f).length};
+    Widget tile(DeviceFilter f, String label, IconData icon, Color tint) {
+      final on = filter == f;
+      return Expanded(
+        child: Material(
+          color: on ? cs.primaryContainer : cs.surfaceContainerHighest.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            key: ValueKey('dev-filter-${f.name}'),
+            borderRadius: BorderRadius.circular(16),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onFilter(on && f != DeviceFilter.all ? DeviceFilter.all : f);
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(icon, size: 18, color: on ? cs.onPrimaryContainer : tint),
+                const SizedBox(height: 6),
+                Text(
+                  '${n[f]}',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: on ? cs.onPrimaryContainer : cs.onSurface,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ),
-              SettingsTile(
-                key: const ValueKey('dev-role-editor'),
-                icon: NxI.users,
-                tint: const Color(0xFF0EA5E9),
-                title: 'บทบาทของฉัน',
-                subtitle: roleSummary(config.shellConfig?.roles ?? const []),
-                onTap: () => context.push(AppRoutes.roleEditor),
-              ),
-              SettingsTile(
-                key: const ValueKey('dev-home-editor'),
-                icon: NxI.squaresFour,
-                tint: const Color(0xFF10B981),
-                title: 'ปรับแต่งหน้าหลัก',
-                subtitle: 'เรียงและซ่อน/แสดงกล่องบนหน้าหลัก',
-                onTap: () => nxPush<bool>(context, const HomeLayoutEditorScreen(), root: true),
-              ),
-            ],
+                Text(
+                  tr(label),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(color: on ? cs.onPrimaryContainer : cs.onSurfaceVariant),
+                ),
+              ]),
+            ),
           ),
         ),
-      ],
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 8),
+        child: Text(tr('อุปกรณ์อื่นที่เข้าสู่ระบบ'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+      ),
+      Row(children: [
+        tile(DeviceFilter.all, 'ทั้งหมด', NxI.monitorSmartphone, cs.primary),
+        const SizedBox(width: 8),
+        tile(DeviceFilter.app, 'แอป', NxI.deviceMobile, const Color(0xFF0EA5E9)),
+        const SizedBox(width: 8),
+        tile(DeviceFilter.web, 'เว็บ', NxI.globe, const Color(0xFF8B5CF6)),
+        const SizedBox(width: 8),
+        tile(DeviceFilter.idle, 'ไม่ได้ใช้นาน', NxI.clockCountdown, const Color(0xFFF59E0B)),
+      ]),
+    ]);
+  }
+}
+
+class _MoreRow extends StatelessWidget {
+  const _MoreRow({super.key, required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(tr(label), style: Theme.of(context).textTheme.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
+          const SizedBox(width: 4),
+          Icon(NxI.caretDown, size: 16, color: cs.primary),
+        ]),
+      ),
     );
   }
 }
@@ -528,7 +721,8 @@ class _PushDeviceRow extends StatelessWidget {
   }
 }
 
-/// This phone: always shown, filled from the server's row when it has one.
+/// This phone: always shown, filled from the server's row when it has one. Compact:
+/// icon, name + "เครื่องนี้", kind · version · place, and its sign-out button.
 class _ThisDeviceCard extends StatelessWidget {
   const _ThisDeviceCard({required this.server, required this.busy, required this.onLogout});
   final Map<String, dynamic>? server;
@@ -545,37 +739,36 @@ class _ThisDeviceCard extends StatelessWidget {
     final (icon, kind) = deviceKind(s);
     final name = deviceDisplayName(s);
     final version = _clean(s['app_version']).isEmpty ? AppVersion.value : _clean(s['app_version']);
-    final ip = _clean(s['ip']);
-    final location = _clean(s['location']);
-    Widget fact(IconData i, String text) => Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Row(children: [
-            Icon(i, size: 15, color: cs.onSurfaceVariant),
-            const SizedBox(width: 8),
-            Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
-          ]),
-        );
+    final place = [_clean(s['location']), _clean(s['ip'])].where((e) => e.isNotEmpty).join(' · ');
     return Container(
       key: const ValueKey('dev-this-device'),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color.alphaBlend(green.withValues(alpha: 0.16), cs.surfaceContainerHighest), cs.surfaceContainerHighest],
-        ),
-        border: Border.all(color: green.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(22),
+        color: Color.alphaBlend(green.withValues(alpha: 0.08), cs.surfaceContainerHighest.withValues(alpha: 0.7)),
+        border: Border.all(color: green.withValues(alpha: 0.3)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(color: green.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(16)),
-            child: Icon(icon, color: green, size: 28),
-          ),
-          const SizedBox(width: 14),
+          Stack(clipBehavior: Clip.none, children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(color: green.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(14)),
+              child: Icon(icon, color: green, size: 24),
+            ),
+            // "Online now" dot.
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(color: green, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 2.5)),
+              ),
+            ),
+          ]),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
@@ -588,18 +781,25 @@ class _ThisDeviceCard extends StatelessWidget {
                   child: Text(tr('เครื่องนี้'), style: theme.textTheme.labelSmall?.copyWith(color: green, fontWeight: FontWeight.w800)),
                 ),
               ]),
-              Text(tr(kind), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              Text(
+                '${tr(kind)} · v$version',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              Text(
+                [tr('ใช้งานอยู่ตอนนี้'), if (place.isNotEmpty) place].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
             ]),
           ),
         ]),
-        const SizedBox(height: 6),
-        fact(NxI.package, '${tr('เวอร์ชันแอป')} $version'),
-        if (ip.isNotEmpty || location.isNotEmpty) fact(NxI.mapPin, [location, ip].where((e) => e.isNotEmpty).join(' · ')),
-        fact(NxI.clock, tr('ใช้งานอยู่ตอนนี้')),
         const SizedBox(height: 10),
         FilledButton.tonalIcon(
           key: const ValueKey('dev-logout-here'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(42)),
           onPressed: busy ? null : onLogout,
           icon: const Icon(NxI.signOut, size: 18),
           label: Text(tr('ออกจากระบบเครื่องนี้')),
@@ -609,9 +809,12 @@ class _ThisDeviceCard extends StatelessWidget {
   }
 }
 
+/// One other device, one compact row: icon, name, "kind · v1.2 · 3 ชม.ที่แล้ว".
+/// Tap for details (IP, place, exact time); the icon / swipe left signs it out.
 class _DeviceRow extends StatelessWidget {
-  const _DeviceRow({required this.s, required this.onKick});
+  const _DeviceRow({required this.s, required this.onOpen, required this.onKick});
   final Map<String, dynamic> s;
+  final VoidCallback onOpen;
   final VoidCallback? onKick;
 
   @override
@@ -620,48 +823,41 @@ class _DeviceRow extends StatelessWidget {
     final cs = theme.colorScheme;
     final (icon, kind) = deviceKind(s);
     final name = deviceDisplayName(s);
-    final details = [
+    final rel = tr(relativeTime(_clean(s['last_seen_at'] ?? s['created_at'])));
+    final tint = _isWeb(s) ? const Color(0xFF8B5CF6) : const Color(0xFF0EA5E9);
+    final line = [
       if (name != kind) tr(kind),
       if (_clean(s['app_version']).isNotEmpty) 'v${_clean(s['app_version'])}',
+      if (rel.isNotEmpty) rel,
     ].join(' · ');
-    final place = [_clean(s['location']), _clean(s['ip'])].where((e) => e.isNotEmpty).join(' · ');
-    final seen = deviceLastActive(s['last_seen_at'] ?? s['created_at']);
-    final row = Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final row = InkWell(
+      key: ValueKey('dev-row-${s['sid']}'),
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 2, 10),
+        child: Row(children: [
           Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, color: cs.primary, size: 22),
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(color: tint.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, color: tint, size: 20),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(tr(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                if (details.isNotEmpty) Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
-                if (place.isNotEmpty)
-                  Text(place, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                if (seen.isNotEmpty)
-                  Text(
-                    '${tr('ใช้งานล่าสุด')} $seen',
-                    key: ValueKey('dev-seen-${s['sid']}'),
-                    style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-              ],
-            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              if (line.isNotEmpty)
+                Text(line, key: ValueKey('dev-line-${s['sid']}'), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
           ),
           IconButton(
             key: ValueKey('dev-kick-${s['sid']}'),
             tooltip: tr('ออกจากระบบอุปกรณ์นี้'),
-            icon: Icon(NxI.signOut, color: onKick == null ? cs.outline : nxDangerColor(context)),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(NxI.signOut, size: 20, color: onKick == null ? cs.outline : nxDangerColor(context)),
             onPressed: onKick,
           ),
-        ],
+        ]),
       ),
     );
     if (onKick == null) return row;
@@ -680,6 +876,53 @@ class _DeviceRow extends StatelessWidget {
         child: const Icon(NxI.signOut, color: Colors.white),
       ),
       child: row,
+    );
+  }
+}
+
+/// Everything known about one device, with its sign-out button.
+class _DeviceDetail extends StatelessWidget {
+  const _DeviceDetail({required this.s, required this.onKick});
+  final Map<String, dynamic> s;
+  final VoidCallback? onKick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final (icon, kind) = deviceKind(s);
+    final browser = browserFromUserAgent(_clean(s['user_agent']));
+    final seen = deviceLastActive(s['last_seen_at'] ?? s['created_at']);
+    final signedIn = _clean(s['created_at']).isEmpty ? '' : formatThaiField(_clean(s['created_at']), null, year: uiYear);
+    Widget fact(IconData i, String label, String value, {Key? key}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(i, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 12),
+            SizedBox(width: 108, child: Text(tr(label), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+            Expanded(child: Text(value, key: key, style: theme.textTheme.bodyMedium)),
+          ]),
+        );
+    return Padding(
+      key: ValueKey('dev-detail-${s['sid']}'),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        fact(icon, 'ประเภท', tr(kind)),
+        if (browser != null) fact(NxI.globe, 'เบราว์เซอร์', browser),
+        if (_clean(s['app_version']).isNotEmpty) fact(NxI.package, 'เวอร์ชันแอป', _clean(s['app_version'])),
+        if (_clean(s['location']).isNotEmpty) fact(NxI.mapPin, 'สถานที่', _clean(s['location'])),
+        if (_clean(s['ip']).isNotEmpty) fact(NxI.hash, 'IP', _clean(s['ip'])),
+        if (seen.isNotEmpty) fact(NxI.clock, 'ใช้งานล่าสุด', seen, key: ValueKey('dev-seen-${s['sid']}')),
+        if (signedIn.isNotEmpty) fact(NxI.signIn, 'เข้าสู่ระบบเมื่อ', signedIn),
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          key: ValueKey('dev-detail-kick-${s['sid']}'),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), backgroundColor: nxDangerColor(context), foregroundColor: Colors.white),
+          onPressed: onKick,
+          icon: const Icon(NxI.signOut, size: 18),
+          label: Text(tr('ออกจากระบบเครื่องนี้')),
+        ),
+      ]),
     );
   }
 }

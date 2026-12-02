@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/i18n.dart';
 import 'nx_avatar.dart';
+import '../core/app_theme.dart';
 
 /// One row of a history timeline.
 class NxTimelineEntry {
@@ -140,7 +141,7 @@ class _Row extends StatelessWidget {
                           alignment: Alignment.center,
                           child: Text(
                             NxTimeline.two(at.day),
-                            style: theme.textTheme.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, height: 1.2),
+                            style: theme.textTheme.labelLarge?.copyWith(color: AppTheme.onColor(accent), fontWeight: FontWeight.w800, height: 1.2),
                           ),
                         ),
                         Padding(
