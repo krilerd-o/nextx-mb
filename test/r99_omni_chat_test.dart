@@ -31,6 +31,9 @@ import 'package:nextx_mobile/screens/omni/omni_inbox_screen.dart';
 import 'package:nextx_mobile/screens/omni/omni_pickers.dart';
 import 'package:nextx_mobile/screens/omni/omni_desk_settings_screen.dart';
 import 'package:nextx_mobile/screens/omni/omni_record_chats_section.dart';
+import 'package:nextx_mobile/screens/omni/omni_reports_screen.dart';
+import 'package:nextx_mobile/screens/omni/omni_quick_replies_screen.dart';
+import 'package:nextx_mobile/screens/omni/omni_crm_timeline_screen.dart';
 
 import 'support/fake_api.dart';
 
@@ -125,6 +128,14 @@ Future<(FakeNextxAdapter, AppConfig)> _pump(WidgetTester tester, Widget screen, 
   await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: screen)));
   await _settle(tester);
   return (adapter, config);
+}
+
+/// Scrolls the last scrollable (sheet / list) until [key] is on screen, then taps it.
+Future<void> _tapIn(WidgetTester tester, String key) async {
+  final f = find.byKey(ValueKey(key));
+  await tester.scrollUntilVisible(f, 150, scrollable: find.byType(Scrollable).last);
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.tap(f);
 }
 
 Future<void> _settle(WidgetTester tester, [int n = 8]) async {
@@ -372,7 +383,7 @@ void main() {
       final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
       await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
       await _settle(tester, 8);
-      await tester.tap(find.byKey(const ValueKey('omni-info-pin')));
+      await _tapIn(tester, 'omni-info-pin');
       await _settle(tester, 6);
       expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['pinned'], true);
       await _settle(tester, 50);
@@ -678,6 +689,8 @@ void main() {
       });
       expect(find.byKey(const ValueKey('omni-note-101')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('omni-strip-close')));
+      await _settle(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('omni-close-skip')));
       await _settle(tester, 6);
       expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['status'], 'closed');
       // Let the "ปิดเรื่องแล้ว" snackbar go away (it covers the composer).
@@ -721,12 +734,10 @@ void main() {
       });
       await tester.tap(find.byKey(const ValueKey('omni-desk-auto')));
       await _settle(tester, 4);
-      await tester.tap(find.byKey(const ValueKey('omni-desk-member-8')));
-      await tester.ensureVisible(find.byKey(const ValueKey('omni-desk-sla')));
-      await tester.tap(find.byKey(const ValueKey('omni-desk-sla')));
+      await _tapIn(tester, 'omni-desk-member-8');
+      await _tapIn(tester, 'omni-desk-sla');
       await _settle(tester, 4);
-      await tester.ensureVisible(find.byKey(const ValueKey('omni-desk-sla-30')));
-      await tester.tap(find.byKey(const ValueKey('omni-desk-sla-30')));
+      await _tapIn(tester, 'omni-desk-sla-30');
       await _settle(tester, 3);
       await tester.tap(find.byKey(const ValueKey('omni-desk-save')));
       await _settle(tester, 8);
@@ -759,6 +770,169 @@ void main() {
       expect(q['crm_id'], '7');
       expect(find.byKey(const ValueKey('omni-record-chat-11')), findsOneWidget);
       expect(find.byKey(const ValueKey('omni-record-chat-12')), findsNothing);
+    });
+  });
+
+  group('round 3', () {
+    const admin = SessionState(accessToken: 't', userId: '2', businessId: '1', displayName: 'คุณบี', menusLoaded: true, menuKeys: ['social-platform', 'lead'], businessRole: 'owner');
+
+    test('model: close reason, satisfaction, mute, system message, settings', () {
+      final c = OmniConversation({'close_reason': 'ขายได้', 'csat_score': 4, 'muted_by': [2, 5]});
+      expect(c.closeReason, 'ขายได้');
+      expect(c.csatScore, 4);
+      expect(c.isMutedBy('2'), isTrue);
+      expect(c.isMutedBy('3'), isFalse);
+      expect(OmniMessage({'direction': 'out', 'metadata': {'system': 'out_of_hours'}}).isSystem, isTrue);
+      final d = OmniDeskSettings({'close_reasons': ['ขายได้', 'ราคาสูง'], 'business_hours': {'enabled': true}, 'csat': {'enabled': true}});
+      expect(d.closeReasons, ['ขายได้', 'ราคาสูง']);
+      expect(d.hours['enabled'], true);
+      expect(RealtimeService.forwardedEvents, contains('social:presence'));
+    });
+
+    testWidgets('closing asks why and sends close_reason', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]), extra: {
+        'GET /api/social/settings': {'settings': {'close_reasons': ['ขายได้', 'ราคาสูง']}},
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-strip-close')));
+      await _settle(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('omni-close-reason-ราคาสูง')));
+      await _settle(tester, 6);
+      final body = _json(a.calls.lastWhere((c) => c.method == 'PATCH'));
+      expect(body, {'status': 'closed', 'close_reason': 'ราคาสูง'});
+      await _settle(tester, 80);
+    });
+
+    testWidgets('teammate viewing / typing banner; my presence is sent', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
+      RealtimeService.instance.dispatchForTest('social:presence', {'conversation_id': 11, 'user_id': 9, 'name': 'คุณเอ', 'state': 'viewing'});
+      await _settle(tester, 4);
+      expect(find.text('คุณเอ กำลังดูแชทนี้อยู่'), findsOneWidget);
+      RealtimeService.instance.dispatchForTest('social:presence', {'conversation_id': 11, 'user_id': 9, 'name': 'คุณเอ', 'state': 'typing'});
+      await _settle(tester, 4);
+      expect(find.text('คุณเอ กำลังพิมพ์ตอบลูกค้า…'), findsOneWidget);
+      // Mine and other chats are ignored.
+      RealtimeService.instance.dispatchForTest('social:presence', {'conversation_id': 12, 'user_id': 8, 'name': 'X', 'state': 'typing'});
+      RealtimeService.instance.dispatchForTest('social:presence', {'conversation_id': 11, 'user_id': 2, 'name': 'คุณบี', 'state': 'typing'});
+      await _settle(tester, 4);
+      expect(find.textContaining('X '), findsNothing);
+      RealtimeService.instance.dispatchForTest('social:presence', {'conversation_id': 11, 'user_id': 9, 'state': 'left'});
+      await _settle(tester, 4);
+      expect(find.byKey(const ValueKey('omni-presence')), findsNothing);
+      await _settle(tester, 80);
+    });
+
+    testWidgets('inbox: pick chats, close them together with a reason', (tester) async {
+      final (a, _) = await _pump(tester, const OmniInboxScreen(), extra: {
+        'POST /api/social/conversations/bulk': {'updated': 2},
+        'GET /api/social/settings': {'settings': {'close_reasons': ['ขายได้']}},
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-select-toggle')));
+      await _settle(tester, 4);
+      await tester.tap(find.byKey(const ValueKey('omni-pick-11')));
+      await tester.tap(find.byKey(const ValueKey('omni-pick-12')));
+      await _settle(tester, 3);
+      expect(find.text('เลือกแล้ว 2'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-bulk-close')));
+      await _settle(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('omni-close-reason-ขายได้')));
+      await _settle(tester, 8);
+      final body = _json(a.calls.lastWhere((c) => c.path == '/api/social/conversations/bulk'));
+      expect((body['ids'] as List).toSet(), {11, 12});
+      expect(body['status'], 'closed');
+      expect(body['close_reason'], 'ขายได้');
+      expect(find.byKey(const ValueKey('omni-bulk-bar')), findsNothing);
+      await _settle(tester, 30);
+    });
+
+    testWidgets('mute this chat from customer info', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await _settle(tester, 10);
+      await _tapIn(tester, 'omni-info-mute');
+      await _settle(tester, 6);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH'))['muted'], true);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('report screen shows KPIs and switches period', (tester) async {
+      final (a, _) = await _pump(tester, const OmniReportsScreen(), extra: {
+        'GET /api/social/reports': {
+          'days': 7,
+          'totals': {'new': 12, 'closed': 9, 'open_now': 3, 'overdue_now': 1, 'avg_first_reply_minutes': 75, 'within_sla_pct': 80, 'csat_avg': 4.6, 'csat_count': 5},
+          'sla_minutes': 15,
+          'agents': [{'user_id': 2, 'name': 'คุณบี', 'open': 1, 'new': 6, 'closed': 5, 'avg_first_reply_minutes': 12, 'csat_avg': 4.8}],
+          'channels': [{'channel_id': 5, 'name': 'ร้าน OA', 'platform': 'line', 'new': 12}],
+          'close_reasons': [{'reason': 'ขายได้', 'count': 6}],
+          'per_day': [for (var i = 0; i < 7; i++) {'date': '2026-11-2$i', 'new': i, 'closed': i ~/ 2}],
+        },
+      });
+      expect(find.text('12'), findsWidgets);
+      expect(find.text('1 ชม. 15 นาที'), findsOneWidget);
+      expect(find.text('★ 4.6 (5)'), findsOneWidget);
+      expect(find.text('คุณบี'), findsOneWidget);
+      await tester.tap(find.text('30 วัน'));
+      await _settle(tester, 6);
+      expect(a.calls.lastWhere((c) => c.path == '/api/social/reports').queryParameters['days'], '30');
+    });
+
+    testWidgets('quick replies: admin adds one', (tester) async {
+      final (a, _) = await _pump(tester, const OmniQuickRepliesScreen(), session: admin, extra: {
+        'GET /api/ai/knowledge': {'items': [{'id': 1, 'type': 'social_reply', 'title': 'ทักทาย', 'content': 'สวัสดีค่ะ', 'is_active': true}]},
+        'POST /api/ai/knowledge': {'item': {'id': 2}},
+      });
+      expect(find.text('ทักทาย'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-qr-add')));
+      await _settle(tester, 8);
+      await tester.enterText(find.byKey(const ValueKey('omni-qr-title')), 'เวลาเปิด');
+      await tester.enterText(find.byKey(const ValueKey('omni-qr-content')), 'เปิด 9 โมงค่ะ คุณ{{customer_name}}');
+      await tester.tap(find.byKey(const ValueKey('omni-qr-save')));
+      await _settle(tester, 8);
+      final body = _json(a.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/ai/knowledge'));
+      expect(body['type'], 'social_reply');
+      expect(body['title'], 'เวลาเปิด');
+    });
+
+    testWidgets('quick replies are read only for members', (tester) async {
+      await _pump(tester, const OmniQuickRepliesScreen(), extra: {
+        'GET /api/ai/knowledge': {'items': [{'id': 1, 'title': 'ทักทาย', 'content': 'สวัสดีค่ะ'}]},
+      });
+      expect(find.byKey(const ValueKey('omni-qr-add')), findsNothing);
+    });
+
+    testWidgets('CRM timeline: every channel in one list', (tester) async {
+      final (a, _) = await _pump(tester, const OmniCrmTimelineScreen(module: 'lead', recordId: '7'), extra: {
+        'GET /api/social/crm-timeline': {
+          'list': [
+            {'id': 3, 'conversation_id': 12, 'direction': 'in', 'content': 'จาก Messenger', 'message_type': 'text', 'platform': 'facebook', 'channel_name': 'Page', 'sent_at': _iso(const Duration(minutes: 1))},
+            {'id': 2, 'conversation_id': 11, 'direction': 'out', 'content': 'ตอบใน LINE', 'message_type': 'text', 'platform': 'line', 'channel_name': 'OA', 'sent_at': _iso(const Duration(minutes: 5))},
+          ],
+          'has_more': false,
+        },
+      });
+      expect(a.calls.first.queryParameters['crm_id'], '7');
+      expect(find.text('จาก Messenger'), findsOneWidget);
+      expect(find.text('ตอบใน LINE'), findsOneWidget);
+      expect(find.textContaining('Messenger · Page'), findsOneWidget);
+    });
+
+    testWidgets('settings: business hours, close reasons and survey are saved', (tester) async {
+      final (a, _) = await _pump(tester, const OmniDeskSettingsScreen(), session: admin, extra: {
+        'GET /api/social/settings': {'settings': {'labels': [], 'close_reasons': ['ขายได้'], 'business_hours': {'enabled': false}, 'csat': {'enabled': false}}},
+        'GET /api/users': {'list': []},
+        'PUT /api/social/settings': {'settings': {}},
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-desk-hours')));
+      await _settle(tester, 4);
+      await _tapIn(tester, 'omni-desk-day-6');
+      await _tapIn(tester, 'omni-desk-csat');
+      await _settle(tester, 4);
+      await tester.tap(find.byKey(const ValueKey('omni-desk-save')));
+      await _settle(tester, 8);
+      final body = _json(a.calls.lastWhere((c) => c.method == 'PUT'));
+      expect(body['business_hours']['enabled'], true);
+      expect(body['business_hours']['days'], [1, 2, 3, 4, 5, 6]);
+      expect(body['close_reasons'], ['ขายได้']);
+      expect(body['csat']['enabled'], true);
     });
   });
 }

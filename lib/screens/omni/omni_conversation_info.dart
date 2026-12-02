@@ -15,6 +15,7 @@ import '../../widgets/fields/nx_entity_picker_sheet.dart';
 import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/nx_icons.dart';
 import '../crm/entity_create_screen.dart';
+import 'omni_pickers.dart';
 import 'omni_widgets.dart';
 
 /// CRM modules a customer chat can be linked to.
@@ -321,7 +322,14 @@ class _InfoSheetState extends State<_InfoSheet> {
                 key: ValueKey('omni-info-status-$k'),
                 label: Text(tr(l)),
                 selected: c.status == k,
-                onSelected: _busy ? null : (_) => _patch({'status': k}),
+                onSelected: _busy
+                    ? null
+                    : (_) async {
+                        if (k != 'closed') return _patch({'status': k});
+                        final reason = await showOmniCloseReasonPicker(context, _desk?.closeReasons ?? const ['ขายได้', 'ไม่สนใจ', 'แก้ปัญหาแล้ว', 'อื่น ๆ']);
+                        if (reason == null || !mounted) return;
+                        await _patch({'status': 'closed', if (reason.isNotEmpty) 'close_reason': reason});
+                      },
               ),
           ]),
         ),
@@ -349,6 +357,18 @@ class _InfoSheetState extends State<_InfoSheet> {
           subtitle: Text(c.assignedUserId == null ? tr('ยังไม่มี') : (c.isMine(me) ? tr('คุณ') : (c.assignedUserName ?? '#${c.assignedUserId}'))),
           trailing: const Icon(NxI.caretRight),
           onTap: _busy ? null : _assign,
+        ),
+        SwitchListTile(
+          key: const ValueKey('omni-info-mute'),
+          secondary: Icon(c.isMutedBy(me) ? NxI.bellSlash : NxI.bell),
+          title: Text(tr('ปิดแจ้งเตือนแชทนี้')),
+          subtitle: Text(tr('เฉพาะคุณ — ยังเห็นตัวเลขยังไม่อ่าน')),
+          value: c.isMutedBy(me),
+          onChanged: _busy
+              ? null
+              : (v) => _patch({'muted': v}, local: {
+                    'muted_by': v ? [...{...((c.raw['muted_by'] as List?) ?? const []).map((e) => '$e'), me}] : [for (final x in ((c.raw['muted_by'] as List?) ?? const [])) if ('$x' != me) x],
+                  }),
         ),
         SwitchListTile(
           key: const ValueKey('omni-info-pin'),

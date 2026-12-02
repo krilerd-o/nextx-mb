@@ -152,3 +152,28 @@ String _size(dynamic raw) {
   if (n >= 1024) return '${(n / 1024).toStringAsFixed(0)} KB';
   return '${n.toInt()} B';
 }
+
+/// When closing a chat: pick why (business list), or skip. Null = cancelled; '' = closed without a reason.
+Future<String?> showOmniCloseReasonPicker(BuildContext context, List<String> reasons) => showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(tr('ปิดเรื่องเพราะอะไร'), style: Theme.of(ctx).textTheme.titleMedium),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final r in reasons)
+                ActionChip(key: ValueKey('omni-close-reason-$r'), label: Text(tr(r)), onPressed: () => Navigator.pop(ctx, r)),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          TextButton(key: const ValueKey('omni-close-skip'), onPressed: () => Navigator.pop(ctx, ''), child: Text(tr('ปิดโดยไม่ระบุเหตุผล'))),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );

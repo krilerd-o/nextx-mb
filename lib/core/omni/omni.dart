@@ -104,6 +104,12 @@ class OmniConversation {
   bool get slaOverdue => raw['sla_overdue'] == true && !isClosed;
 
   bool isMine(String? me) => me != null && assignedUserId == me;
+
+  String? get closeReason => _str(raw['close_reason']);
+  int? get csatScore => raw['csat_score'] is num ? (raw['csat_score'] as num).toInt() : int.tryParse('${raw['csat_score'] ?? ''}');
+
+  /// This person turned off alerts for the chat (per person, `muted_by`).
+  bool isMutedBy(String? me) => me != null && (raw['muted_by'] is List ? (raw['muted_by'] as List).map((e) => '$e').contains(me) : false);
 }
 
 /// Inbox chips. `all` | `unread` | `mine` | `unassigned` — same names as the server's `filter`.
@@ -269,6 +275,9 @@ class OmniMessage {
   String get id => '${raw['id'] ?? raw['client_id'] ?? ''}';
   bool get outgoing => raw['direction'] == 'out';
 
+  /// Sent by the system (out-of-hours reply, satisfaction survey), not a person.
+  bool get isSystem => raw['metadata'] is Map && (raw['metadata'] as Map)['system'] != null && (raw['metadata'] as Map)['system'] != false;
+
   /// Internal note: only the team sees it (never sent to the customer).
   bool get isNote => raw['direction'] == 'note' || raw['message_type'] == 'note';
   String get type => (_str(raw['message_type']) ?? 'text').toLowerCase();
@@ -421,13 +430,23 @@ class OmniDeskSettings {
         autoAssign = raw['auto_assign'] is Map && (raw['auto_assign'] as Map)['enabled'] == true,
         memberIds = [for (final m in (raw['auto_assign'] is Map && (raw['auto_assign'] as Map)['member_ids'] is List ? (raw['auto_assign'] as Map)['member_ids'] as List : const [])) '$m'],
         slaOn = raw['sla'] is Map && (raw['sla'] as Map)['enabled'] == true,
-        slaMinutes = raw['sla'] is Map ? (int.tryParse('${(raw['sla'] as Map)['first_reply_minutes'] ?? ''}') ?? 15) : 15;
+        slaMinutes = raw['sla'] is Map ? (int.tryParse('${(raw['sla'] as Map)['first_reply_minutes'] ?? ''}') ?? 15) : 15,
+        closeReasons = [for (final r in (raw['close_reasons'] is List ? raw['close_reasons'] as List : const ['ขายได้', 'ไม่สนใจ', 'แก้ปัญหาแล้ว', 'อื่น ๆ'])) if ('$r'.trim().isNotEmpty) '$r'],
+        hours = raw['business_hours'] is Map ? Map<String, dynamic>.from(raw['business_hours'] as Map) : const {},
+        csat = raw['csat'] is Map ? Map<String, dynamic>.from(raw['csat'] as Map) : const {};
 
   final List<({String name, Color? color})> labels;
   final bool autoAssign;
   final List<String> memberIds;
   final bool slaOn;
   final int slaMinutes;
+  final List<String> closeReasons;
+
+  /// `{enabled, days:[1..7], start:'HH:MM', end:'HH:MM', message}`
+  final Map<String, dynamic> hours;
+
+  /// `{enabled, message, thanks}`
+  final Map<String, dynamic> csat;
 
   Color? colorOf(String label) => labels.where((l) => l.name == label).firstOrNull?.color;
 

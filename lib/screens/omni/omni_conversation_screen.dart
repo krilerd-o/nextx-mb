@@ -92,6 +92,13 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   Map<String, dynamic>? _ai;
   bool _aiOn(String key) => _ai == null || _ai![key] != false;
 
+  // teammates in this chat (collision guard): user id → who / what / when
+  final Map<String, ({String name, String state, DateTime at})> _presence = {};
+  Timer? _presenceTimer;
+  DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
+  late final String _myName = context.read<AppConfig>().session.displayName ?? '';
+  late final String? _myId = context.read<AppConfig>().session.userId;
+
   // help desk
   bool _noteMode = false;
   List<Map<String, dynamic>>? _team;
@@ -108,13 +115,27 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   void initState() {
     super.initState();
     OmniOpenConversation.id = widget.conversationId;
+    // Read now: dispose sends 'left' without touching context.
+    _myName;
+    _myId;
     _highlightQuery = widget.highlight;
     _controller.addListener(_onTyping);
     _scroll.addListener(_onScroll);
     _subs
       ..add(RealtimeService.instance.on('social:message').listen(_onRealtimeMessage))
       ..add(RealtimeService.instance.on('social:conversation_updated').listen(_onRealtimeConversation))
-      ..add(RealtimeService.instance.on(RealtimeService.connectedEvent).listen((_) => _refreshLatest()));
+      ..add(RealtimeService.instance.on(RealtimeService.connectedEvent).listen((_) {
+        _refreshLatest();
+        _sendPresence('viewing');
+      }))
+      ..add(RealtimeService.instance.on('social:presence').listen(_onPresence));
+    _sendPresence('viewing');
+    // Keep saying "viewing" and drop teammates who went quiet.
+    _presenceTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      _sendPresence('viewing');
+      final cut = DateTime.now().subtract(const Duration(seconds: 35));
+      if (_presence.values.any((p) => p.at.isBefore(cut)) && mounted) setState(() => _presence.removeWhere((_, p) => p.at.isBefore(cut)));
+    });
     _queueSub = OmniSendQueue.instance.sent.listen(_onQueueSent);
     NxNetwork.instance.online.addListener(_onOnline);
     watchBusiness();
@@ -131,6 +152,8 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       s.cancel();
     }
     _queueSub?.cancel();
+    _presenceTimer?.cancel();
+    _sendPresence('left');
     NxNetwork.instance.online.removeListener(_onOnline);
     _readTimer?.cancel();
     OmniUnread.instance.refreshSoon();
@@ -189,11 +212,16 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   }
 
   Future<void> _setStatus(String status) async {
+    String? reason;
+    if (status == 'closed') {
+      reason = await showOmniCloseReasonPicker(context, _desk?.closeReasons ?? const ['ขายได้', 'ไม่สนใจ', 'แก้ปัญหาแล้ว', 'อื่น ๆ']);
+      if (reason == null || !mounted) return; // cancelled
+    }
     HapticFeedback.mediumImpact();
     final before = _conv.status;
-    _changed({'status': status});
+    _changed({'status': status, if (reason != null && reason.isNotEmpty) 'close_reason': reason});
     try {
-      await _api.patchOmniConversation(widget.conversationId, {'status': status});
+      await _api.patchOmniConversation(widget.conversationId, {'status': status, if (reason != null && reason.isNotEmpty) 'close_reason': reason});
       _snack(status == 'closed' ? 'ปิดเรื่องแล้ว' : (status == 'pending' ? 'ตั้งเป็นรอดำเนินการแล้ว' : 'เปิดเรื่องอีกครั้งแล้ว'));
     } catch (e) {
       _changed({'status': before});
@@ -361,6 +389,59 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       _readTimer = Timer(const Duration(seconds: 2), () => _api.getOmniMessages(widget.conversationId, limit: 1).catchError((_) => <String, dynamic>{}));
       if (_aiSuggestions != null) setState(() => _aiSuggestions = null);
     }
+  }
+
+  // Uses fields read when the screen opened: also called from dispose (no context lookups there).
+  void _sendPresence(String state) {
+    RealtimeService.instance.emit('social:presence', {
+      'conversation_id': int.tryParse(widget.conversationId) ?? widget.conversationId,
+      'state': state,
+      'name': _myName,
+    });
+  }
+
+  void _onPresence(RealtimeEvent e) {
+    if ('${e.data['conversation_id']}' != widget.conversationId) return;
+    final uid = '${e.data['user_id'] ?? ''}';
+    if (uid.isEmpty || uid == _myId) return;
+    final state = '${e.data['state'] ?? ''}';
+    setState(() {
+      if (state == 'left') {
+        _presence.remove(uid);
+      } else {
+        _presence[uid] = (name: '${e.data['name'] ?? ''}'.trim().isEmpty ? tr('เพื่อนร่วมทีม') : '${e.data['name']}', state: state, at: DateTime.now());
+      }
+    });
+  }
+
+  Widget _presenceBanner() {
+    if (_presence.isEmpty) return const SizedBox(width: double.infinity);
+    final typing = _presence.values.where((p) => p.state == 'typing').toList();
+    final names = (typing.isNotEmpty ? typing : _presence.values.toList()).map((p) => p.name).toList();
+    final who = names.length > 2 ? '${names.take(2).join(', ')} +${names.length - 2}' : names.join(', ');
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('omni-presence'),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: (typing.isNotEmpty ? const Color(0xFFF59E0B) : cs.primary).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        Icon(typing.isNotEmpty ? NxI.pencilSimple : NxI.eye, size: 16, color: typing.isNotEmpty ? const Color(0xFFB45309) : cs.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            typing.isNotEmpty ? '$who ${tr('กำลังพิมพ์ตอบลูกค้า…')}' : '$who ${tr('กำลังดูแชทนี้อยู่')}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: typing.isNotEmpty ? const Color(0xFFB45309) : cs.primary),
+          ),
+        ),
+      ]),
+    );
   }
 
   void _onRealtimeConversation(RealtimeEvent e) {
@@ -604,6 +685,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
 
   void _onTyping() {
     final t = _controller.text;
+    if (!_noteMode && t.trim().isNotEmpty && DateTime.now().difference(_lastTypingSent) > const Duration(seconds: 3)) {
+      _lastTypingSent = DateTime.now();
+      _sendPresence('typing');
+    }
     final q = t.startsWith('/') && !t.contains('\n') ? t.substring(1) : null;
     if (q != _slashQuery) {
       setState(() => _slashQuery = q);
@@ -948,6 +1033,15 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           label: Text(tr('ปิดเรื่อง')),
           visualDensity: VisualDensity.compact,
           onPressed: () => _setStatus('closed'),
+        ),
+      if (c.isClosed && c.closeReason != null)
+        Chip(label: Text(tr(c.closeReason!)), avatar: Icon(NxI.archive, size: 14, color: cs.onSurfaceVariant), visualDensity: VisualDensity.compact),
+      if (c.csatScore != null)
+        Chip(
+          key: const ValueKey('omni-strip-csat'),
+          avatar: const Icon(NxI.star, size: 14, color: Color(0xFFF59E0B)),
+          label: Text('${c.csatScore}/5'),
+          visualDensity: VisualDensity.compact,
         ),
       if (c.slaOverdue)
         Chip(
@@ -1296,6 +1390,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
                 ])
               : const SizedBox(width: double.infinity),
         ),
+        AnimatedSize(duration: nxMotion(context, 200), child: _presenceBanner()),
         _contextStrip(),
         Expanded(
           child: Stack(children: [

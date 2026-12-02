@@ -25,6 +25,15 @@ class _OmniDeskSettingsScreenState extends State<OmniDeskSettingsScreen> {
   Set<String> _members = {};
   bool _slaOn = false;
   int _slaMinutes = 15;
+  bool _hoursOn = false;
+  Set<int> _days = {1, 2, 3, 4, 5};
+  String _start = '09:00';
+  String _end = '18:00';
+  final _hoursMsg = TextEditingController();
+  List<String> _reasons = [];
+  bool _csatOn = false;
+  final _csatMsg = TextEditingController();
+  final _csatThanks = TextEditingController();
   List<Map<String, dynamic>> _users = const [];
   bool _loading = true;
   bool _saving = false;
@@ -59,6 +68,15 @@ class _OmniDeskSettingsScreenState extends State<OmniDeskSettingsScreen> {
         _members = {...d.memberIds};
         _slaOn = d.slaOn;
         _slaMinutes = d.slaMinutes;
+        _hoursOn = d.hours['enabled'] == true;
+        _days = {for (final x in (d.hours['days'] is List ? d.hours['days'] as List : const [1, 2, 3, 4, 5])) if (int.tryParse('$x') != null) int.parse('$x')};
+        _start = '${d.hours['start'] ?? '09:00'}';
+        _end = '${d.hours['end'] ?? '18:00'}';
+        _hoursMsg.text = '${d.hours['message'] ?? ''}';
+        _reasons = [...d.closeReasons];
+        _csatOn = d.csat['enabled'] == true;
+        _csatMsg.text = '${d.csat['message'] ?? ''}';
+        _csatThanks.text = '${d.csat['thanks'] ?? ''}';
         _users = results[1] as List<Map<String, dynamic>>;
         _loading = false;
       });
@@ -79,6 +97,9 @@ class _OmniDeskSettingsScreenState extends State<OmniDeskSettingsScreen> {
         'labels': [for (final l in _labels) {'name': l.name, 'color': l.color}],
         'auto_assign': {'enabled': _autoAssign, 'member_ids': [for (final m in _members) int.tryParse(m) ?? m]},
         'sla': {'enabled': _slaOn, 'first_reply_minutes': _slaMinutes},
+        'business_hours': {'enabled': _hoursOn, 'days': (_days.toList()..sort()), 'start': _start, 'end': _end, 'message': _hoursMsg.text.trim()},
+        'close_reasons': _reasons,
+        'csat': {'enabled': _csatOn, 'message': _csatMsg.text.trim(), 'thanks': _csatThanks.text.trim()},
       });
       HapticFeedback.lightImpact();
       if (mounted) {
@@ -90,6 +111,35 @@ class _OmniDeskSettingsScreenState extends State<OmniDeskSettingsScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _pickTime(bool start) async {
+    final cur = (start ? _start : _end).split(':');
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: int.tryParse(cur.first) ?? 9, minute: int.tryParse(cur.last) ?? 0),
+      builder: (ctx, child) => MediaQuery(data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true), child: child!),
+    );
+    if (t == null) return;
+    final v = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    setState(() => start ? _start = v : _end = v);
+  }
+
+  Future<void> _addReason() async {
+    final ctrl = TextEditingController();
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('เหตุผลการปิดเรื่อง')),
+        content: TextField(key: const ValueKey('omni-desk-reason-name'), controller: ctrl, autofocus: true, maxLength: 64),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ยกเลิก'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(tr('เพิ่ม'))),
+        ],
+      ),
+    );
+    if (v == null || v.isEmpty || _reasons.contains(v)) return;
+    setState(() => _reasons = [..._reasons, v]);
   }
 
   Future<void> _addLabel() async {
@@ -198,6 +248,76 @@ class _OmniDeskSettingsScreenState extends State<OmniDeskSettingsScreen> {
                             ? (v) => setState(() => v == true ? _members.add('${u['id']}') : _members.remove('${u['id']}'))
                             : null,
                       ),
+                  section('เวลาทำการ', 'นอกเวลา ลูกค้าแชทส่วนตัวได้รับข้อความตอบอัตโนมัติ (ไม่เกิน 1 ครั้งต่อ 12 ชม.)'),
+                  SwitchListTile(
+                    key: const ValueKey('omni-desk-hours'),
+                    title: Text(tr('ตอบอัตโนมัตินอกเวลาทำการ')),
+                    value: _hoursOn,
+                    onChanged: edit ? (v) => setState(() => _hoursOn = v) : null,
+                  ),
+                  if (_hoursOn) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Wrap(spacing: 6, children: [
+                        for (final (d, l) in const [(1, 'จ.'), (2, 'อ.'), (3, 'พ.'), (4, 'พฤ.'), (5, 'ศ.'), (6, 'ส.'), (7, 'อา.')])
+                          FilterChip(
+                            key: ValueKey('omni-desk-day-$d'),
+                            label: Text(tr(l)),
+                            selected: _days.contains(d),
+                            onSelected: edit ? (v) => setState(() => v ? _days.add(d) : _days.remove(d)) : null,
+                          ),
+                      ]),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Row(children: [
+                        Expanded(child: OutlinedButton.icon(key: const ValueKey('omni-desk-start'), onPressed: edit ? () => _pickTime(true) : null, icon: const Icon(NxI.clock, size: 16), label: Text('${tr('เปิด')} $_start'))),
+                        const SizedBox(width: 8),
+                        Expanded(child: OutlinedButton.icon(key: const ValueKey('omni-desk-end'), onPressed: edit ? () => _pickTime(false) : null, icon: const Icon(NxI.clock, size: 16), label: Text('${tr('ปิด')} $_end'))),
+                      ]),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: TextField(
+                        key: const ValueKey('omni-desk-hours-msg'),
+                        controller: _hoursMsg,
+                        enabled: edit,
+                        minLines: 2,
+                        maxLines: 5,
+                        decoration: InputDecoration(labelText: tr('ข้อความตอบนอกเวลา')),
+                      ),
+                    ),
+                  ],
+                  section('เหตุผลการปิดเรื่อง', 'ให้ทีมเลือกตอนกด "ปิดเรื่อง" แล้วสรุปในรายงาน'),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Wrap(spacing: 8, runSpacing: 6, children: [
+                      for (final r in _reasons)
+                        InputChip(
+                          key: ValueKey('omni-desk-reason-$r'),
+                          label: Text(r),
+                          onDeleted: edit && _reasons.length > 1 ? () => setState(() => _reasons = [for (final x in _reasons) if (x != r) x]) : null,
+                        ),
+                      if (edit) ActionChip(key: const ValueKey('omni-desk-reason-add'), avatar: const Icon(NxI.plus, size: 16), label: Text(tr('เพิ่มเหตุผล')), onPressed: _addReason),
+                    ]),
+                  ),
+                  section('แบบประเมินความพึงพอใจ', 'ปิดเรื่องแล้วส่งให้ลูกค้าให้คะแนน 1–5 คะแนนขึ้นในรายงาน'),
+                  SwitchListTile(
+                    key: const ValueKey('omni-desk-csat'),
+                    title: Text(tr('ส่งแบบประเมินเมื่อปิดเรื่อง')),
+                    value: _csatOn,
+                    onChanged: edit ? (v) => setState(() => _csatOn = v) : null,
+                  ),
+                  if (_csatOn) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                      child: TextField(key: const ValueKey('omni-desk-csat-msg'), controller: _csatMsg, enabled: edit, minLines: 2, maxLines: 4, decoration: InputDecoration(labelText: tr('ข้อความขอคะแนน'))),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: TextField(key: const ValueKey('omni-desk-csat-thanks'), controller: _csatThanks, enabled: edit, decoration: InputDecoration(labelText: tr('ข้อความขอบคุณหลังให้คะแนน'))),
+                    ),
+                  ],
                   section('เวลาตอบครั้งแรก (SLA)', 'ลูกค้ารอนานเกินกำหนด แจ้งเตือนผู้รับผิดชอบ และขึ้นป้าย "เกินเวลา"'),
                   SwitchListTile(
                     key: const ValueKey('omni-desk-sla'),

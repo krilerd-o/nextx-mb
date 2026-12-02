@@ -276,7 +276,12 @@ class OmniMessageBubble extends StatelessWidget {
         ...children,
         const SizedBox(height: 3),
         Row(mainAxisSize: MainAxisSize.min, children: [
-          if (out && m.senderName != null) ...[
+          if (out && m.isSystem) ...[
+            Icon(NxI.robot, size: 11, color: fg.withValues(alpha: 0.85)),
+            const SizedBox(width: 3),
+            Text(tr('ระบบอัตโนมัติ'), style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.85), fontWeight: FontWeight.w600)),
+            Text(' · ', style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.75))),
+          ] else if (out && m.senderName != null) ...[
             Flexible(child: Text(m.senderName!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.75)))),
             Text(' · ', style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.75))),
           ],

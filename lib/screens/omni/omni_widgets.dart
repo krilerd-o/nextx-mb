@@ -148,6 +148,7 @@ class OmniConversationTile extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     if (c.pinned) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(NxI.pushPin, size: 14, color: cs.primary)),
+                    if (c.isMutedBy(me)) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(NxI.bellSlash, key: const ValueKey('omni-row-muted'), size: 14, color: cs.onSurfaceVariant)),
                     Expanded(
                       child: Text(
                         c.name,

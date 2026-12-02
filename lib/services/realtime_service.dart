@@ -103,6 +103,8 @@ class RealtimeService extends ChangeNotifier {
     // Omni Chat (LINE / Facebook / Telegram customers), room social:business:<id> — see core/omni/omni.dart.
     'social:message',
     'social:conversation_updated',
+    // Teammates viewing / typing in a customer chat (collision guard).
+    'social:presence',
   ];
 
   /// Synthetic event sent on every (re)connect.

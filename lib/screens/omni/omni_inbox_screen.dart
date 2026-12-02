@@ -25,6 +25,9 @@ import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../../widgets/nx_split_view.dart';
 import 'omni_conversation_screen.dart';
+import 'omni_pickers.dart';
+import 'omni_reports_screen.dart';
+import '../../core/entity_display.dart';
 import 'omni_search_screen.dart';
 import 'omni_widgets.dart';
 
@@ -64,6 +67,8 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
   final _scroll = ScrollController();
   int _loadSeq = 0;
   OmniDeskSettings? _desk;
+  bool _selecting = false;
+  final Set<String> _picked = {};
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
   String? get _me => context.read<AppConfig>().session.userId;
@@ -263,6 +268,146 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
     if (mounted) _load(quiet: true);
   }
 
+  void _togglePick(OmniConversation c) {
+    HapticFeedback.selectionClick();
+    setState(() => _picked.contains(c.id) ? _picked.remove(c.id) : _picked.add(c.id));
+  }
+
+  void _toggleSelecting() => setState(() {
+        _selecting = !_selecting;
+        _picked.clear();
+      });
+
+  /// One change for every picked chat (POST /conversations/bulk), shown at once, reloaded after.
+  Future<void> _bulk(Map<String, dynamic> patch, Map<String, dynamic> local, String done) async {
+    final ids = _picked.toList();
+    if (ids.isEmpty) return;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _list = [for (final x in _list) ids.contains(x.id) ? OmniConversation({...x.raw, ...local}) : x]..sort(omniCompare);
+      _selecting = false;
+      _picked.clear();
+    });
+    try {
+      final n = await _api.bulkOmniConversations(ids, patch);
+      _snack('$done ($n)');
+      OmniUnread.instance.refreshSoon();
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+    if (mounted) _load(quiet: true);
+  }
+
+  Future<void> _bulkAssign() async {
+    final s = context.read<AppConfig>().session;
+    List<Map<String, dynamic>> users;
+    try {
+      users = await _api.getUsers(limit: 200);
+    } catch (e) {
+      _snack(formatApiError(e));
+      return;
+    }
+    if (!mounted) return;
+    final pick = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.sizeOf(ctx).height * 0.6,
+        child: ListView(children: [
+          ListTile(key: const ValueKey('omni-bulk-me'), leading: const Icon(NxI.userCheck), title: Text(tr('ฉันเอง')), onTap: () => Navigator.pop(ctx, {'id': s.userId, 'name': s.displayName})),
+          for (final u in users)
+            if ('${u['id']}' != s.userId)
+              ListTile(key: ValueKey('omni-bulk-user-${u['id']}'), leading: const Icon(NxI.user), title: Text(userDisplayName(u)), onTap: () => Navigator.pop(ctx, {'id': '${u['id']}', 'name': userDisplayName(u)})),
+        ]),
+      ),
+    );
+    if (pick == null) return;
+    final id = int.tryParse('${pick['id']}') ?? pick['id'];
+    await _bulk({'assigned_user_id': id, 'assigned_user_name': pick['name']}, {'assigned_user_id': id, 'assigned_user_name': pick['name']}, 'มอบหมายแล้ว');
+  }
+
+  Future<void> _bulkClose() async {
+    final reason = await showOmniCloseReasonPicker(context, _desk?.closeReasons ?? const ['ขายได้', 'ไม่สนใจ', 'แก้ปัญหาแล้ว', 'อื่น ๆ']);
+    if (reason == null) return;
+    final patch = {'status': 'closed', if (reason.isNotEmpty) 'close_reason': reason};
+    await _bulk(patch, patch, 'ปิดเรื่องแล้ว');
+  }
+
+  Future<void> _bulkLabel() async {
+    final labels = [for (final l in _desk?.labels ?? const <({String name, Color? color})>[]) l.name];
+    if (labels.isEmpty) {
+      _snack('ยังไม่มีป้ายกำกับ — ตั้งได้ที่ ช่องทาง › ตั้งค่า Help desk');
+      return;
+    }
+    final pick = await showModalBottomSheet<(String, bool)>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final l in labels)
+            ListTile(
+              key: ValueKey('omni-bulk-label-$l'),
+              leading: Icon(Icons.circle, size: 12, color: _desk?.colorOf(l)),
+              title: Text(l),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                TextButton(onPressed: () => Navigator.pop(ctx, (l, false)), child: Text(tr('เอาออก'))),
+                FilledButton.tonal(key: ValueKey('omni-bulk-label-add-$l'), onPressed: () => Navigator.pop(ctx, (l, true)), child: Text(tr('ติดป้าย'))),
+              ]),
+            ),
+        ]),
+      ),
+    );
+    if (pick == null) return;
+    final (label, add) = pick;
+    await _bulk(add ? {'labels_add': [label]} : {'labels_remove': [label]}, const {}, add ? 'ติดป้ายแล้ว' : 'เอาป้ายออกแล้ว');
+  }
+
+  Widget _bulkBar() {
+    final cs = Theme.of(context).colorScheme;
+    final n = _picked.length;
+    Widget act(String key, IconData icon, String label, VoidCallback? onTap) => Expanded(
+          child: InkWell(
+            key: ValueKey('omni-bulk-$key'),
+            onTap: n == 0 ? null : onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, color: n == 0 ? cs.onSurfaceVariant : cs.primary),
+                const SizedBox(height: 2),
+                Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+              ]),
+            ),
+          ),
+        );
+    return Material(
+      key: const ValueKey('omni-bulk-bar'),
+      elevation: 8,
+      color: cs.surfaceContainerHigh,
+      child: SafeArea(
+        top: false,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+            child: Row(children: [
+              Text('${tr('เลือกแล้ว')} $n', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const Spacer(),
+              TextButton(onPressed: () => setState(() => _picked.addAll(_visible.map((c) => c.id))), child: Text(tr('เลือกทั้งหมด'))),
+            ]),
+          ),
+          Row(children: [
+            act('assign', NxI.userCheck, 'มอบหมาย', _bulkAssign),
+            act('close', NxI.archive, 'ปิดเรื่อง', _bulkClose),
+            act('read', NxI.checks, 'อ่านแล้ว', () => _bulk({'read': true}, {'unread_count': 0}, 'ทำเป็นอ่านแล้ว')),
+            act('label', NxI.tag, 'ป้ายกำกับ', _bulkLabel),
+          ]),
+        ]),
+      ),
+    );
+  }
+
   Future<void> _quickActions(OmniConversation c) async {
     HapticFeedback.mediumImpact();
     final mine = c.isMine(_me);
@@ -358,7 +503,13 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
         await _markRead(c);
       case 'status':
         HapticFeedback.mediumImpact();
-        await _patch(c, {'status': c.isClosed ? 'open' : 'closed'}, done: c.isClosed ? 'เปิดเรื่องอีกครั้งแล้ว' : 'ปิดเรื่องแล้ว');
+        if (c.isClosed) {
+          await _patch(c, {'status': 'open'}, done: 'เปิดเรื่องอีกครั้งแล้ว');
+        } else {
+          final reason = await showOmniCloseReasonPicker(context, _desk?.closeReasons ?? const ['ขายได้', 'ไม่สนใจ', 'แก้ปัญหาแล้ว', 'อื่น ๆ']);
+          if (reason == null) return;
+          await _patch(c, {'status': 'closed', if (reason.isNotEmpty) 'close_reason': reason}, done: 'ปิดเรื่องแล้ว');
+        }
         // Leaves the current tab (active ↔ closed).
         if (mounted && !_options.accepts(_list.firstWhere((x) => x.id == c.id, orElse: () => c))) setState(() {});
     }
@@ -581,12 +732,18 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
       key: ValueKey('omni-conv-${c.id}'),
       conversation: c,
       me: me,
-      selected: _selectedId == c.id,
+      selected: _selecting ? _picked.contains(c.id) : _selectedId == c.id,
       fresh: _fresh.contains(c.id),
       desk: _desk,
-      onTap: () => _open(c),
-      onLongPress: () => _quickActions(c),
+      onTap: _selecting ? () => _togglePick(c) : () => _open(c),
+      onLongPress: _selecting ? () => _togglePick(c) : () => _quickActions(c),
     );
+    if (_selecting) {
+      return Row(children: [
+        Checkbox(key: ValueKey('omni-pick-${c.id}'), value: _picked.contains(c.id), onChanged: (_) => _togglePick(c)),
+        Expanded(child: tile),
+      ]);
+    }
     // Swipe right: take it (or mark read when it is already mine); left: pin / unpin.
     return Dismissible(
       key: ValueKey('omni-swipe-${c.id}'),
@@ -717,12 +874,25 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
                 ? _errorView()
                 : list,
       ),
+         if (_selecting) _bulkBar(),
     ]);
     return NxScrollScaffold(
       header: NxAppHeader(
         title: 'Omni Chat',
         subtitle: unreadChats > 0 ? '$unreadChats ${tr('แชทยังไม่อ่าน')}' : null,
         actions: [
+          IconButton(
+            key: const ValueKey('omni-select-toggle'),
+            tooltip: tr(_selecting ? 'เลิกเลือก' : 'เลือกหลายแชท'),
+            icon: Icon(_selecting ? NxI.x : NxI.listChecks),
+            onPressed: _toggleSelecting,
+          ),
+          IconButton(
+            key: const ValueKey('omni-open-reports'),
+            tooltip: tr('รายงาน'),
+            icon: const Icon(NxI.chartBar),
+            onPressed: () => nxPush<void>(context, const OmniReportsScreen()),
+          ),
           IconButton(
             key: const ValueKey('omni-search-toggle'),
             tooltip: tr('ค้นหา'),

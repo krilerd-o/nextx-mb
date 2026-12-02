@@ -11,6 +11,8 @@ import '../../core/omni/omni.dart';
 import '../../services/api_client.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_surface_card.dart';
+import '../../core/nx_page_route.dart';
+import 'omni_crm_timeline_screen.dart';
 import 'omni_widgets.dart';
 
 /// "แชทลูกค้า" on a Lead / Contact / Account page: customer chats linked to this record
@@ -67,6 +69,13 @@ class _OmniRecordChatsSectionState extends State<OmniRecordChatsSection> {
           Text(tr('แชทลูกค้า'), style: theme.textTheme.titleMedium),
           const SizedBox(width: 6),
           Text('${list.length}', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          const Spacer(),
+          TextButton.icon(
+            key: const ValueKey('omni-record-timeline'),
+            onPressed: () => nxPush<void>(context, OmniCrmTimelineScreen(module: widget.module, recordId: widget.recordId)),
+            icon: const Icon(NxI.listFilter, size: 16),
+            label: Text(tr('ไทม์ไลน์รวม')),
+          ),
         ]),
         const SizedBox(height: 8),
         NxSurfaceCard(

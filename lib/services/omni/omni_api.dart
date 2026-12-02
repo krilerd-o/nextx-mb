@@ -185,12 +185,44 @@ extension OmniApi on ApiClient {
     ];
   }
 
+  /// Help desk report → `{totals, agents, channels, close_reasons, per_day, sla_minutes}`.
+  Future<Map<String, dynamic>> getOmniReport({int days = 7, String? channelId}) async =>
+      _dataMap(await _send('GET', '/api/social/reports', query: {'days': '$days', if (channelId != null && channelId != 'all') 'channel_id': channelId}));
+
+  /// Same change for many chats: status, close_reason, assigned_user_id / _name, labels_add / labels_remove, read.
+  Future<int> bulkOmniConversations(List<String> ids, Map<String, dynamic> patch) async {
+    final d = _dataMap(await _send('POST', '/api/social/conversations/bulk', data: {'ids': [for (final i in ids) int.tryParse(i) ?? i], ...patch}));
+    return (d['updated'] as num?)?.toInt() ?? 0;
+  }
+
+  /// All messages (every channel) of the chats linked to one CRM record, newest first.
+  Future<Map<String, dynamic>> getOmniCrmTimeline(String module, String id, {int limit = 50, String? before}) async {
+    final d = _dataMap(await _send('GET', '/api/social/crm-timeline', query: {'crm_module': module, 'crm_id': id, 'limit': '$limit', 'before': ?before}));
+    return {...d, 'list': extractMapList(d['list'])};
+  }
+
+  // ---- quick replies (AI knowledge `social_reply`; owner / admin edit)
+
+  Future<Map<String, dynamic>> createOmniQuickReply(String title, String content) async =>
+      _dataMap(await _send('POST', '/api/ai/knowledge', data: {'type': 'social_reply', 'title': title, 'content': content, 'is_active': true}));
+
+  Future<Map<String, dynamic>> updateOmniQuickReply(String id, {String? title, String? content, bool? active}) async =>
+      _dataMap(await _send('PUT', '/api/ai/knowledge/$id', data: {'title': ?title, 'content': ?content, 'is_active': ?active, 'type': 'social_reply'}));
+
+  Future<void> deleteOmniQuickReply(String id) async => _send('DELETE', '/api/ai/knowledge/$id');
+
   // ---- AI and quick replies
 
   /// Ready replies the business keeps in AI knowledge (`type=social_reply`): `{id, title, content}`.
   Future<List<Map<String, dynamic>>> getOmniQuickReplies() async {
     final d = _dataMap(await _send('GET', '/api/ai/knowledge', query: {'type': 'social_reply'}));
     return [for (final r in extractMapList(d['items'] ?? d['list'])) if (r['is_active'] != false && r['is_active'] != 0) r];
+  }
+
+  /// Every quick reply, the turned-off ones too (management screen).
+  Future<List<Map<String, dynamic>>> getOmniKnowledgeAll() async {
+    final d = _dataMap(await _send('GET', '/api/ai/knowledge', query: {'type': 'social_reply'}));
+    return extractMapList(d['items'] ?? d['list']);
   }
 
   /// One AI draft reply from the chat [context] (uses the business's `social_reply` guidance).

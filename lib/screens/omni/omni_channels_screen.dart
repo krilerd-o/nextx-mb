@@ -18,6 +18,8 @@ import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../ai/web_session_screen.dart';
 import 'omni_desk_settings_screen.dart';
+import 'omni_quick_replies_screen.dart';
+import 'omni_reports_screen.dart';
 import 'omni_widgets.dart';
 
 /// Connected channels (LINE OA / Facebook Page / Telegram bot): status, last sync, unread, and simple
@@ -301,6 +303,37 @@ class _OmniChannelsScreenState extends State<OmniChannelsScreen> with ReloadOnBu
                             onTap: () => nxPush<void>(context, const OmniDeskSettingsScreen()),
                           ),
                         ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                        child: Row(children: [
+                          Expanded(
+                            child: Card(
+                              elevation: 0,
+                              color: cs.surfaceContainerLow,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              child: ListTile(
+                                key: const ValueKey('omni-ch-quick'),
+                                leading: Icon(NxI.lightning, color: cs.primary),
+                                title: Text(tr('คำตอบด่วน'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                                onTap: () => nxPush<void>(context, const OmniQuickRepliesScreen()),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Card(
+                              elevation: 0,
+                              color: cs.surfaceContainerLow,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              child: ListTile(
+                                key: const ValueKey('omni-ch-reports'),
+                                leading: Icon(NxI.chartBar, color: cs.primary),
+                                title: Text(tr('รายงาน'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                                onTap: () => nxPush<void>(context, const OmniReportsScreen()),
+                              ),
+                            ),
+                          ),
+                        ]),
                       ),
                       for (final ch in list) _card(ch),
                       Padding(
