@@ -2738,6 +2738,48 @@ class ApiClient {
     });
   }
 
+  Object _bid(String id) => int.tryParse(id) ?? id;
+
+  /// New business owned by me: `{id, business_name, business_code}`.
+  Future<Map<String, dynamic>> createBusiness(String name) async =>
+      _dataMap(await _send('POST', '/api/businesses', data: {'business_name': name.trim()}));
+
+  /// Joins a business with the join code from its admin: `{joined, business_id}`.
+  Future<Map<String, dynamic>> joinBusiness(String code) async =>
+      _dataMap(await _send('POST', '/api/me/join-business', data: {'serial_key': code.trim()}));
+
+  Future<void> leaveBusiness(String businessId) async {
+    await _send('POST', '/api/me/leave-business', data: {'business_id': _bid(businessId)});
+  }
+
+  /// Deletes a business for good (owner only).
+  Future<void> deleteBusiness(String businessId) async {
+    await _send('DELETE', '/api/businesses/$businessId');
+  }
+
+  /// My status (`status` online/away, `status_type` busy/sick_leave/…, `status_message`), or null.
+  Future<Map<String, dynamic>?> getMyPresence(String userId) async {
+    final data = _dataMap(await _send('GET', '/api/presence'));
+    final map = data['presence'];
+    if (map is! Map) return null;
+    final mine = map[userId] ?? map[int.tryParse(userId)];
+    return mine is Map ? Map<String, dynamic>.from(mine) : null;
+  }
+
+  Future<void> setMyPresence({required String status, String? statusType, String? message}) async {
+    await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message});
+  }
+
+  /// Join codes of a business (admins): `/api/serial-keys?business_id=`.
+  Future<List<Map<String, dynamic>>> getJoinCodes(String businessId) async {
+    final data = _dataMap(await _send('GET', '/api/serial-keys', query: {'business_id': businessId}));
+    return extractMapList(data['items']);
+  }
+
+  /// Who is signed in to the business now (admins): `{counts, sessions:[{user_id,user_name,client,…}]}`.
+  Future<Map<String, dynamic>> getBusinessOnline(String businessId) async =>
+      _dataMap(await _send('GET', '/api/businesses/$businessId/usage/online'));
+
   /// Files in the business root. `/api/files` returns `{folders, files, breadcrumb}`.
   Future<List<Map<String, dynamic>>> getFiles({int limit = 40, String? q}) async {
     final listing = await getFolderListing();
