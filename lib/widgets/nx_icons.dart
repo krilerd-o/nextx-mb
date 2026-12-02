@@ -10,6 +10,11 @@ import 'package:simple_icons/simple_icons.dart';
 class NxI {
   NxI._();
 
+  static const chartGantt = LucideIcons300.chartGantt;
+  static const slidersHorizontal = LucideIcons300.slidersHorizontal;
+  static const flagBanner = LucideIcons300.flag;
+  static const plusCircle = LucideIcons300.circlePlus;
+  static const rows = LucideIcons300.layoutList;
   static const squaresFour = LucideIcons300.layoutGrid;
   static const squaresFourFill = LucideIcons500.layoutGrid;
   static const house = LucideIcons300.house;

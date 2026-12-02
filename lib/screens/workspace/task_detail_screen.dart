@@ -22,6 +22,7 @@ import '../../services/realtime_service.dart';
 import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/fields/nx_picker_sheet.dart';
 import '../../widgets/nx_app_header.dart';
+import '../../widgets/comments/nx_comments_controller.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_html_view.dart';
 import '../../widgets/nx_attachments.dart';
@@ -97,7 +98,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   ({String text, Widget? widget}) _person(Object? id, {Object? fallback}) {
     if (id == null) return (text: '', widget: null);
     final name = _users['$id'] ?? (fallback == null || '$fallback'.isEmpty ? null : '$fallback');
-    if (name != null) return (text: name, widget: null);
+    if (name != null) {
+      // Photo + name, like the web's assignee / reporter fields.
+      return (
+        text: name,
+        widget: Row(mainAxisSize: MainAxisSize.min, children: [
+          NxAvatar(key: ValueKey('ws-person-$id'), label: name, size: 22, imageUrl: nxUserPhotos['$id']),
+          const SizedBox(width: 8),
+          Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ]),
+      );
+    }
     if (!_loaded) return (text: '', widget: const Align(alignment: AlignmentDirectional.centerStart, child: NxBone(width: 96, height: 12)));
     return (text: '#$id', widget: null);
   }
@@ -163,6 +174,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     if (_boardId.isNotEmpty && _live != null) RealtimeService.instance.leaveWorkspaceBoard(_boardId, businessId: _businessId);
     _titleCtrl.dispose();
     _subtaskCtrl.dispose();
+    _logComment?.dispose();
     super.dispose();
   }
 
@@ -360,19 +372,62 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   // ── time
+  /// Log time like the web: worklog → status after logging (if changed) → the work
+  /// description as a comment with @mentions and files.
   Future<void> _logTime({int? minutes}) async {
-    final r = await showWsLogTimeSheet(context, minutes: minutes, remaining: wsInt(_item['time_remaining_minutes']));
-    if (r == null || !mounted) return;
+    // Draft comment for this sheet (mentions + uploads go to the board like any comment).
+    // Kept until the next sheet / the screen closes (the sheet still paints while it slides out).
+    _logComment?.dispose();
+    final comment = _logComment = NxCommentsController(
+      api: NxCommentsApi.workspace(_api, _boardId, _kind, _id),
+      onChanged: () async {},
+      meId: _me,
+      keyPrefix: 'ws-log-',
+    );
     try {
-      await _api.addWorklog(_boardId, _id, minutes: r.minutes, description: r.description, remainingMinutes: r.remaining, startedAt: r.startedAt);
+      final r = await showWsLogTimeSheet(
+        context,
+        minutes: minutes,
+        remaining: wsInt(_item['time_remaining_minutes']),
+        logged: wsInt(_item['time_spent_minutes']) ?? 0,
+        estimate: wsInt(_item['original_estimate_minutes']),
+        statuses: _statuses,
+        currentStatusId: _item['status_id'] == null ? null : '${_item['status_id']}',
+        comment: comment,
+      );
+      if (r == null || !mounted) return;
+      try {
+        await _api.addWorklog(_boardId, _id, minutes: r.minutes, description: r.description, remainingMinutes: r.remaining, startedAt: r.startedAt);
+      } catch (e) {
+        _snack(formatApiError(e));
+        return;
+      }
       HapticFeedback.mediumImpact();
-      _snack('ลงเวลาแล้ว ${formatMinutes(r.minutes)}');
+      final problems = <String>[];
+      // Status after logging (same order as the web: worklog first, then the item).
+      if (r.statusId != null) {
+        final sid = int.tryParse(r.statusId!) ?? r.statusId;
+        try {
+          final updated = await _api.updateWorkspaceItem(_boardId, _kind, _id, {'status_id': sid});
+          if (mounted) setState(() => _item = {..._item, ...updated, 'status_id': sid});
+        } catch (e) {
+          problems.add('${tr('เปลี่ยนสถานะไม่สำเร็จ')}: ${formatApiError(e)}');
+        }
+      }
+      if (!comment.isEmpty) {
+        final ok = await comment.send();
+        if (!ok) problems.add(tr(comment.error ?? 'โพสต์คอมเมนต์ไม่สำเร็จ'));
+      }
+      _snack(problems.isEmpty ? 'ลงเวลาแล้ว ${formatMinutes(r.minutes)}' : '${tr('ลงเวลาแล้ว ${formatMinutes(r.minutes)}')} · ${problems.join(' · ')}');
+      if (!mounted) return;
       _activity.currentState?.showTab(1);
       await Future.wait([_reloadItem(), _activity.currentState?.reload() ?? Future.value()]);
     } catch (e) {
       _snack(formatApiError(e));
     }
   }
+
+  NxCommentsController? _logComment;
 
   // ── field editors
   Future<void> _pickUser(String field) async {
@@ -1394,7 +1449,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                           child: Row(
                             children: [
                               if (assignee != null) ...[
-                                NxAvatar(label: assignee, size: 16),
+                                NxAvatar(label: assignee, size: 16, imageUrl: nxUserPhotos['${c['assignee_id']}']),
                                 const SizedBox(width: 4),
                                 Flexible(child: Text(assignee, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant))),
                                 const SizedBox(width: 10),
@@ -1532,7 +1587,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         children: [
           for (final w in _watchers)
             InputChip(
-              avatar: NxAvatar(label: _watcherName(w), size: 22),
+              avatar: NxAvatar(label: _watcherName(w), size: 22, imageUrl: nxUserPhotos['${w['user_id']}']),
               label: Text(_watcherName(w)),
               onDeleted: () => _toggleWatch('${w['user_id']}'),
             ),

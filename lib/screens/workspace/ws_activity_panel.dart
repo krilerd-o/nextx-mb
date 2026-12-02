@@ -242,12 +242,13 @@ class WsActivityPanelState extends State<WsActivityPanel> {
       description: stripHtmlPreview('${log['work_description'] ?? ''}', maxLen: 100000),
       remaining: wsInt(log['time_remaining_minutes']),
       startedAt: '${log['started_at'] ?? log['created_at'] ?? ''}',
+      hasComment: log['comment_id'] != null,
     );
     if (r == null) return;
     try {
       await _api.updateWorklog(widget.boardId, widget.itemId, '${log['id']}',
-          minutes: r.minutes, description: r.description, remainingMinutes: r.remaining, startedAt: r.startedAt);
-      await Future.wait([loadWorklogs(), _loadHistory()]);
+          minutes: r.minutes, description: r.description, remainingMinutes: r.remaining, startedAt: r.startedAt, updateComment: r.updateComment);
+      await Future.wait([loadWorklogs(), _loadHistory(), if (r.updateComment) _loadComments()]);
       widget.onWorklogChanged?.call();
     } catch (e) {
       _snack(formatApiError(e));
@@ -354,7 +355,7 @@ class WsActivityPanelState extends State<WsActivityPanel> {
             Chip(avatar: const Icon(NxI.timer, size: 16), label: Text(tr('รวม ${formatMinutes(total)}'))),
             for (final e in perUser.entries)
               Chip(
-                avatar: NxAvatar(label: widget.lookups.user(e.key), size: 20),
+                avatar: NxAvatar(label: widget.lookups.user(e.key), size: 20, imageUrl: nxUserPhotos[e.key]),
                 label: Text('${widget.lookups.user(e.key)} · ${formatMinutes(e.value)}'),
               ),
           ],

@@ -828,6 +828,7 @@ class WsTaskCard extends StatelessWidget {
     final est = wsInt(item['original_estimate_minutes']) ?? 0;
     final labels = [for (final l in (item['labels'] is List ? item['labels'] as List : const [])) '$l'];
     final done = '${item['is_completed']}' == '1';
+    final files = item['attachments'] is List ? (item['attachments'] as List).length : 0;
     return Material(
       color: selected ? cs.primaryContainer : cs.surface,
       borderRadius: BorderRadius.circular(16),
@@ -873,7 +874,7 @@ class WsTaskCard extends StatelessWidget {
                   ],
                 ),
               ],
-              if (!dense && (due != null || est > 0 || spent > 0 || assignee != null)) ...[
+              if (!dense && (due != null || est > 0 || spent > 0 || files > 0 || assignee != null)) ...[
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -886,6 +887,10 @@ class WsTaskCard extends StatelessWidget {
                     if (est > 0 || spent > 0) ...[
                       const SizedBox(width: 8),
                       _Meta(icon: NxI.timer, text: est > 0 ? '${formatMinutes(spent)}/${formatMinutes(est)}' : formatMinutes(spent), color: cs.onSurfaceVariant),
+                    ],
+                    if (files > 0) ...[
+                      const SizedBox(width: 8),
+                      _Meta(key: ValueKey('ws-card-files-${item['id']}'), icon: NxI.paperclip, text: '$files', color: cs.onSurfaceVariant),
                     ],
                     const Spacer(),
                     if (assignee != null)
@@ -947,7 +952,7 @@ class _Tag extends StatelessWidget {
 }
 
 class _Meta extends StatelessWidget {
-  const _Meta({required this.icon, required this.text, required this.color});
+  const _Meta({super.key, required this.icon, required this.text, required this.color});
   final IconData icon;
   final String text;
   final Color color;

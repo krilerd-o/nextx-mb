@@ -196,11 +196,14 @@ class _Suggestions extends StatelessWidget {
 /// [sticky]: sits at the bottom of the screen (a Scaffold's bottom bar) and
 /// rises with the keyboard.
 class NxCommentComposer extends StatelessWidget {
-  const NxCommentComposer({super.key, required this.controller, this.sticky = false, this.enabled = true, this.hint = 'เขียนคอมเม้นท์…'});
+  const NxCommentComposer({super.key, required this.controller, this.sticky = false, this.enabled = true, this.hint = 'เขียนคอมเม้นท์…', this.showSend = true});
   final NxCommentsController controller;
   final bool sticky;
   final bool enabled;
   final String hint;
+
+  /// False inside a form that posts the comment with its own save button (time log).
+  final bool showSend;
 
   Future<void> _attach(BuildContext context) async {
     final source = await showNxBlurPanel<String>(
@@ -335,18 +338,20 @@ class NxCommentComposer extends StatelessWidget {
                     ]),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: IconButton.filled(
-                    key: ValueKey('${p}comment-send'),
-                    tooltip: tr(c.hasUploading ? 'รออัปโหลดให้เสร็จ' : 'ส่ง'),
-                    onPressed: enabled && c.canSend ? c.send : null,
-                    icon: c.sending
-                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
-                        : const Icon(NxI.paperPlaneTilt, size: 18),
+                if (showSend) ...[
+                  const SizedBox(width: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: IconButton.filled(
+                      key: ValueKey('${p}comment-send'),
+                      tooltip: tr(c.hasUploading ? 'รออัปโหลดให้เสร็จ' : 'ส่ง'),
+                      onPressed: enabled && c.canSend ? c.send : null,
+                      icon: c.sending
+                          ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
+                          : const Icon(NxI.paperPlaneTilt, size: 18),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ],

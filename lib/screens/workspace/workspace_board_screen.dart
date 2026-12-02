@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
+import '../../core/board_branding.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/workspace_models.dart';
@@ -22,10 +23,12 @@ import 'task_detail_screen.dart';
 import 'workspace_item_form.dart';
 import 'ws_bulk_dock.dart';
 import 'ws_kanban.dart';
+import 'ws_views.dart';
 import '../../widgets/nx_refresh.dart';
 
-/// One board: Kanban (drag & drop with edge auto-scroll), grouped list, or
-/// epics; search/filters; quick add per column; multi-select actions.
+/// One board with the web's views — summary, list, tree, Kanban (drag & drop with edge
+/// auto-scroll), backlog, timeline, calendar, weekly, epics — as a tab row the user can
+/// reorder / hide (remembered per board); search/filters; quick add; multi-select.
 class WorkspaceBoardScreen extends StatefulWidget {
   const WorkspaceBoardScreen({super.key, required this.board});
   final Map<String, dynamic> board;
@@ -37,6 +40,7 @@ class WorkspaceBoardScreen extends StatefulWidget {
 /// In-memory last load per board — reopening shows it at once, then refreshes.
 final Map<String, ({List<Map<String, dynamic>> statuses, List<Map<String, dynamic>> tasks, List<Map<String, dynamic>> epics})>
     _boardCache = {};
+
 
 class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
   Map<String, dynamic> _board = {};
@@ -50,6 +54,8 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
   Timer? _debounce;
   String? _businessId;
   String _view = 'kanban';
+  WsViewPrefs _views = WsViewPrefs.initial();
+  List<Map<String, dynamic>> _sprints = [];
   NxListQuery _q = const NxListQuery();
   late final NxListPrefs _prefs = NxListPrefs('ws_board_${_boardId}_${context.read<AppConfig>().prefsScope}');
   final Set<String> _selected = {};
@@ -67,8 +73,13 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
     _prefs.loadQuery().then((q) {
       if (q != null && mounted) setState(() => _q = q);
     });
+    _loadViews();
     _load();
     _businessId = context.read<AppConfig>().session.businessId;
+    // "เปิดล่าสุด" on the web and the app's workspace home.
+    if (int.tryParse(_boardId) != null) {
+      context.read<AppConfig>().apiClient.touchRecentBoard(_boardId, businessId: _businessId).catchError((_) {});
+    }
     if (_boardId.isNotEmpty) RealtimeService.instance.joinWorkspaceBoard(_boardId, businessId: _businessId);
     // Someone edits the board on the web → reload (debounced for bursts).
     _live = RealtimeService.instance.events.where((e) => e.type.startsWith('workspace:item_')).listen((_) {
@@ -85,6 +96,56 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
     _debounce?.cancel();
     if (_boardId.isNotEmpty) RealtimeService.instance.leaveWorkspaceBoard(_boardId, businessId: _businessId);
     super.dispose();
+  }
+
+  String get _viewScope => context.read<AppConfig>().prefsScope;
+
+  /// Tab layout + last view on this device; else the web's default view for this board.
+  Future<void> _loadViews() async {
+    final scope = _viewScope;
+    final p = await WsViewPrefs.load(scope, _boardId);
+    if (!mounted) return;
+    setState(() {
+      _views = p;
+      if (p.last != null && !p.hidden.contains(p.last)) _view = p.last!;
+    });
+    if (p.last != null || int.tryParse(_boardId) == null) return;
+    try {
+      final pref = await context.read<AppConfig>().apiClient.getBoardListPreference(_boardId);
+      final v = wsViewIdFromWeb('${pref['default_view'] ?? ''}');
+      if (v.isNotEmpty && mounted && _views.last == null && !_views.hidden.contains(v)) setState(() => _view = v);
+    } catch (_) {}
+  }
+
+  void _setView(String v) {
+    setState(() {
+      _view = v;
+      _views = _views.copyWith(last: v);
+    });
+    _views.save(_viewScope, _boardId);
+  }
+
+  Future<void> _manageViews() async {
+    final next = await showWsViewManager(context, _views);
+    if (next == null || !mounted) return;
+    setState(() {
+      _views = next;
+      if (next.hidden.contains(_view)) _view = next.visible.first.id;
+    });
+    _views = _views.copyWith(last: _view);
+    _views.save(_viewScope, _boardId);
+  }
+
+  Future<void> _moveToSprint(Map<String, dynamic> item, String? sprintId) async {
+    final api = context.read<AppConfig>().apiClient;
+    try {
+      await api.updateWorkspaceItem(_boardId, 'task', '${item['id']}', {'sprint_id': sprintId == null ? null : (int.tryParse(sprintId) ?? sprintId)});
+      HapticFeedback.lightImpact();
+      final i = _tasks.indexWhere((t) => '${t['id']}' == '${item['id']}');
+      if (i >= 0 && mounted) setState(() => _tasks[i] = {..._tasks[i], 'sprint_id': sprintId == null ? null : (int.tryParse(sprintId) ?? sprintId)});
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    }
   }
 
   void _apply(List<Map<String, dynamic>> st, List<Map<String, dynamic>> tasks, List<Map<String, dynamic>> epics) {
@@ -110,6 +171,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
         api.getBoardEpics(_boardId),
         api.getBoard(_boardId).then<Object>((b) => b).catchError((_) => <String, dynamic>{}),
         api.getUsersCached().then<Object>((u) => u).catchError((_) => <Map<String, dynamic>>[]),
+        api.getBoardSprints(_boardId).then<Object>((s) => s).catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       final st = r[0] as List<Map<String, dynamic>>;
@@ -127,6 +189,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
                 ? [u['first_name'], u['last_name']].where((e) => e != null && '$e'.isNotEmpty).join(' ').trim()
                 : '${u['user_name'] ?? u['email1'] ?? u['id']}',
         };
+        _sprints = r[5] as List<Map<String, dynamic>>;
         _apply(st, tasks, epics);
         _error = null;
       });
@@ -173,9 +236,12 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
     ];
   }
 
-  List<Map<String, dynamic>> get _visibleTasks {
+  List<Map<String, dynamic>> get _visibleTasks => _filtered();
+
+  /// [children]: keep sub-tasks / checklist items (the Tree view nests them under their parent).
+  List<Map<String, dynamic>> _filtered({bool children = false}) {
     final me = context.read<AppConfig>().session.userId ?? '';
-    final showChildren = _q.has('show', 'children') || _q.values('type').any((t) => t == 'subtask' || t == 'checklist');
+    final showChildren = children || _q.has('show', 'children') || _q.values('type').any((t) => t == 'subtask' || t == 'checklist');
     return nxApplyLocalQuery<Map<String, dynamic>>(
       [
         for (final t in _tasks)
@@ -307,20 +373,24 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final (v, label, icon) in const [
-              ('kanban', 'บอร์ด', NxI.kanban),
-              ('list', 'รายการ', NxI.listBullets),
-              ('epic', 'Epic', NxI.lightning),
-            ])
+            for (final d in _views.visible)
               ListTile(
-                leading: Icon(icon, color: _view == v ? cs.primary : null),
-                title: Text(tr(label)),
-                trailing: _view == v ? Icon(NxI.check, color: cs.primary) : null,
+                leading: Icon(d.icon, color: _view == d.id ? cs.primary : null),
+                title: Text(tr(d.label)),
+                trailing: _view == d.id ? Icon(NxI.check, color: cs.primary) : null,
                 onTap: () {
                   Navigator.pop(ctx);
-                  setState(() => _view = v);
+                  _setView(d.id);
                 },
               ),
+            ListTile(
+              leading: const Icon(NxI.slidersHorizontal),
+              title: Text(tr('จัดการแท็บ')),
+              onTap: () {
+                Navigator.pop(ctx);
+                _manageViews();
+              },
+            ),
           ],
         ),
       ),
@@ -332,10 +402,23 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
     final name = '${_board['name'] ?? 'บอร์ด'}';
     final theme = Theme.of(context);
     final tasks = _loading ? const <Map<String, dynamic>>[] : _visibleTasks;
+    // Automatic deal codes (D26…) mean nothing to people.
+    final showCode = !(_code.isEmpty || RegExp(r'^D\d{8,}$').hasMatch(_code) || _code.toUpperCase() == name.toUpperCase());
     final PreferredSizeWidget header = NxAppHeader(
             title: name,
-            // Automatic deal codes (D26…) mean nothing to people.
-            subtitle: _code.isEmpty || RegExp(r'^D\d{8,}$').hasMatch(_code) || _code.toUpperCase() == name.toUpperCase() ? null : _code,
+            // Board picture (cover / icon) like the web's breadcrumb mark.
+            subtitleWidget: Row(mainAxisSize: MainAxisSize.min, children: [
+              WsBoardMark(key: const ValueKey('ws-board-mark'), board: _board, resolve: context.read<AppConfig>().apiClient.absoluteUrl, size: 16, radius: 4),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  showCode ? _code : tr(wsViewDef(_view).label),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ]),
             actions: [
             ],
             menu: [
@@ -355,17 +438,9 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       extraActions: [
         NxChromeAction(
           id: 'view',
-          icon: switch (_view) { 'list' => NxI.listBullets, 'epic' => NxI.lightning, _ => NxI.kanban },
+          icon: wsViewDef(_view).icon,
           tooltip: 'มุมมอง',
           onTap: _pickView,
-        ),
-      ],
-      // Compact view switch (icons; the current one also shows its name),
-      // on the same row as the "ของฉัน" chip.
-      leading: [
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: _ViewSwitch(value: _view, onChanged: (v) => setState(() => _view = v)),
         ),
       ],
       sorts: const [
@@ -380,6 +455,11 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       },
     );
 
+    final smap = {for (final s in _statuses) s.id: s};
+    final epicsShown = [
+      for (final e in _epics)
+        if (_q.q.isEmpty || '${wsKey(e, boardCode: _code)} ${e['title'] ?? ''}'.toLowerCase().contains(_q.q.toLowerCase())) e,
+    ];
     Widget body;
     if (_loading) {
       body = _view == 'kanban' ? const NxSkeletonBoard() : const NxSkeletonList();
@@ -389,6 +469,27 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       body = _epicList(theme);
     } else if (_view == 'list') {
       body = _groupedList(theme, tasks);
+    } else if (_view == 'summary') {
+      body = WsSummaryView(tasks: _tasks, epics: _epics, statuses: _statuses, users: _users, onRefresh: _load, onOpen: _open, boardCode: _code);
+    } else if (_view == 'tree') {
+      body = WsTreeView(epics: epicsShown, tasks: _filtered(children: true), statuses: smap, users: _users, onOpen: _open, onRefresh: _load, boardCode: _code);
+    } else if (_view == 'backlog') {
+      body = WsBacklogView(
+        tasks: tasks,
+        sprints: _sprints,
+        statuses: smap,
+        users: _users,
+        onOpen: _open,
+        onMoveToSprint: _moveToSprint,
+        onRefresh: _load,
+        boardCode: _code,
+      );
+    } else if (_view == 'calendar') {
+      body = WsCalendarView(items: [...epicsShown, ...tasks], statuses: smap, users: _users, onOpen: _open, boardCode: _code, onRefresh: _load);
+    } else if (_view == 'timeline') {
+      body = WsTimelineView(items: [...epicsShown, ...tasks], statuses: smap, onOpen: _open, boardCode: _code, onRefresh: _load);
+    } else if (_view == 'weekly') {
+      body = WsWeeklyView(items: tasks, statuses: smap, users: _users, onOpen: _open, boardCode: _code, onRefresh: _load);
     } else {
       body = WsKanban(
         statuses: _statuses,
@@ -410,6 +511,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       body: Column(
         children: [
           toolbar,
+          WsViewTabs(views: _views.visible, value: _view, onChanged: _setView, onManage: _manageViews),
           Expanded(child: body),
         ],
       ),
@@ -594,65 +696,6 @@ class _StatusSectionState extends State<_StatusSection> {
           child: _open ? Column(children: [for (final t in widget.items) widget.builder(t)]) : const SizedBox(width: double.infinity),
         ),
       ],
-    );
-  }
-}
-
-class _ViewSwitch extends StatelessWidget {
-  const _ViewSwitch({required this.value, required this.onChanged});
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  static const _views = [('kanban', 'บอร์ด', NxI.kanban), ('list', 'รายการ', NxI.listBullets), ('epic', 'Epic', NxI.lightning)];
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Container(
-      // Same height as the chips next to it; the purple pill fills it.
-      height: 40,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (v, label, icon) in _views)
-            Semantics(
-              button: true,
-              selected: v == value,
-              label: tr(label),
-              child: GestureDetector(
-                key: ValueKey('ws-view-$v'),
-                onTap: () {
-                  if (v == value) return;
-                  HapticFeedback.selectionClick();
-                  onChanged(v);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOutCubic,
-                  height: double.infinity,
-                  constraints: const BoxConstraints(minWidth: 40),
-                  alignment: Alignment.center,
-                  padding: EdgeInsets.symmetric(horizontal: v == value ? 12 : 9),
-                  decoration: BoxDecoration(color: v == value ? cs.primary : Colors.transparent, borderRadius: BorderRadius.circular(17)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icon, size: 18, color: v == value ? cs.onPrimary : cs.onSurfaceVariant),
-                    if (v == value) ...[
-                      const SizedBox(width: 4),
-                      Text(tr(label), style: theme.textTheme.labelMedium?.copyWith(color: cs.onPrimary, fontWeight: FontWeight.w700)),
-                    ],
-                  ]),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

@@ -1445,6 +1445,36 @@ class ApiClient {
     return extractMapList(env['data']);
   }
 
+  /// Sprints of a board (`GET /api/boards/:id/sprints`): `{id, name, state, start_date, end_date, sort_order}`.
+  Future<List<Map<String, dynamic>>> getBoardSprints(String boardId) async {
+    final env = await _send('GET', '/api/boards/$boardId/sprints');
+    return extractMapList(env['data']);
+  }
+
+  /// My saved board settings on the web (`default_view`, list columns…); `{}` when none.
+  Future<Map<String, dynamic>> getBoardListPreference(String boardId) async =>
+      _dataMap(await _send('GET', '/api/boards/$boardId/list-preference'));
+
+  /// Archive / restore a board (same as the web's board menu).
+  Future<Map<String, dynamic>> setBoardArchived(String boardId, bool archived) async =>
+      _dataMap(await _send('PUT', '/api/boards/$boardId', data: {'archived': archived}));
+
+  /// Boards I opened lately, newest first: `[{board_id, opened_at}]` (shared with the web).
+  Future<List<Map<String, dynamic>>> getRecentBoards({String? businessId}) async {
+    final env = await _send('GET', '/api/me/recent-boards', query: {if (businessId != null) 'business_id': businessId});
+    final d = env['data'];
+    if (d is Map && d['items'] is List) return extractMapList(d['items']);
+    return extractMapList(d);
+  }
+
+  /// Records that I opened a board (feeds "เปิดล่าสุด" on the web and the app).
+  Future<void> touchRecentBoard(String boardId, {String? businessId}) async {
+    await _send('POST', '/api/me/recent-boards', data: {
+      'board_id': int.tryParse(boardId) ?? boardId,
+      if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getWorkspaceItems({
     String? boardIds,
     String? q,
@@ -1608,12 +1638,15 @@ class ApiClient {
     String? description,
     int? remainingMinutes,
     String? startedAt,
+    bool updateComment = false,
   }) async =>
       _dataMap(await _send('PUT', '/api/boards/$boardId/tasks/$taskId/worklogs/$worklogId', data: {
         'time_spent_minutes': minutes,
         'work_description': description ?? '',
         if (remainingMinutes != null) 'time_remaining_minutes': remainingMinutes,
         if (startedAt != null) 'started_at': startedAt,
+        // Also rewrite the comment posted with this worklog (web "อัปเดตคอมเมนต์ด้วย").
+        if (updateComment) 'update_comment': true,
       }));
 
   Future<void> deleteWorklog(String boardId, String taskId, String worklogId) async {
