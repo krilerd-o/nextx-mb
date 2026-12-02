@@ -499,7 +499,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
             width: 150,
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6))),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              WsBoardCover(board: b, resolve: _api.absoluteUrl, height: 62, radius: 18),
+              SizedBox(height: 62, child: WsBoardVisual(board: b, resolve: _api.absoluteUrl)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
                 child: Text('${b['name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
@@ -670,7 +670,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
               physics: const NeverScrollableScrollPhysics(),
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
-              childAspectRatio: 1.0,
+              childAspectRatio: 0.76,
               children: [for (final b in shown) _gridCard(context, b)],
             );
           })
@@ -717,68 +717,129 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     );
   }
 
+  /// Card shadow: soft in light mode, a hairline border in dark mode.
+  BoxDecoration _cardDeco(ColorScheme cs, bool dark, double r) => BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(r),
+        border: dark ? Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)) : null,
+        boxShadow: dark
+            ? null
+            : [
+                BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 14, offset: const Offset(0, 4)),
+                BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 2, offset: const Offset(0, 1)),
+              ],
+      );
+
+  /// Small round button on top of a picture (pin badge / ⋯), frosted.
+  Widget _glass(BuildContext context, Widget child, {VoidCallback? onTap, String? tooltip, Key? key}) {
+    final cs = Theme.of(context).colorScheme;
+    final dot = Container(
+      width: 30,
+      height: 30,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: cs.surface.withValues(alpha: 0.88),
+        shape: BoxShape.circle,
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.10), blurRadius: 6, offset: const Offset(0, 2))],
+      ),
+      child: child,
+    );
+    if (onTap == null) return dot;
+    return Tooltip(
+      message: tooltip ?? '',
+      child: InkResponse(key: key, radius: 20, onTap: onTap, child: dot),
+    );
+  }
+
+  /// Grid card like the web hub: ONE picture (cover → icon → letter), then name,
+  /// tasks + members and a thin progress line. Pin badge and ⋯ sit on the picture.
   Widget _gridCard(BuildContext context, Map<String, dynamic> b) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final total = wsInt(b['task_count']) ?? 0;
     final done = wsInt(b['done_count']) ?? 0;
     final color = boardColor(b['color'], cs.primary);
     final pinned = _pins.contains('${b['id']}');
-    return Material(
-      color: cs.surface,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        key: ValueKey('ws-board-${b['id']}'),
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => _openBoard(b),
-        onLongPress: () => _boardMenu(b),
-        child: Container(
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Stack(children: [
-              WsBoardCover(board: b, resolve: _api.absoluteUrl, height: 74, radius: 20),
-              if (pinned)
-                Positioned(
-                  top: 6,
-                  right: 6,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(color: cs.surface.withValues(alpha: 0.9), shape: BoxShape.circle),
-                    child: Icon(NxI.pushPin, size: 13, color: cs.primary),
+    final pct = total == 0 ? null : (done * 100 / total).round();
+    return WsPressScale(
+      child: Container(
+        decoration: _cardDeco(cs, dark, 22),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: ValueKey('ws-board-${b['id']}'),
+            onTap: () => _openBoard(b),
+            onLongPress: () => _boardMenu(b),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              AspectRatio(
+                aspectRatio: 1.45,
+                child: Stack(fit: StackFit.expand, children: [
+                  WsBoardVisual(board: b, resolve: _api.absoluteUrl),
+                  if (pinned)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        key: ValueKey('ws-board-pinned-${b['id']}'),
+                        width: 24,
+                        height: 24,
+                        decoration: const BoxDecoration(color: Color(0xFFFBBF24), shape: BoxShape.circle),
+                        child: const Icon(NxI.pushPin, size: 13, color: Color(0xFF451A03)),
+                      ),
+                    ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Builder(
+                      builder: (bc) => _glass(
+                        context,
+                        Icon(NxI.dotsThree, size: 18, color: cs.onSurface),
+                        tooltip: tr('เพิ่มเติม'),
+                        onTap: NxTapTracker.from(bc, () => _boardMenu(b)),
+                      ),
+                    ),
                   ),
-                ),
-              Positioned(
-                left: 10,
-                bottom: -0,
-                child: Transform.translate(
-                  offset: const Offset(0, 14),
-                  child: Container(
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: cs.surface, width: 2)),
-                    child: WsBoardMark(board: {...b, 'image_url': null}, resolve: _api.absoluteUrl, size: 28, radius: 8),
-                  ),
+                  if (pct != null)
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: cs.surface.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(10)),
+                        child: Text('$pct%', style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800, color: pct == 100 ? const Color(0xFF059669) : cs.onSurface)),
+                      ),
+                    ),
+                ]),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text(
+                      '${b['name'] ?? tr('บอร์ด')}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.25, letterSpacing: -0.1),
+                    ),
+                    const Spacer(),
+                    Row(children: [
+                      Icon(NxI.checkSquare, size: 13, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 4),
+                      Expanded(child: Text('${nxInt(done)}/${nxInt(total)}', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant))),
+                      _members(context, b, size: 20),
+                    ]),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 4, color: color, backgroundColor: color.withValues(alpha: 0.12)),
+                    ),
+                  ]),
                 ),
               ),
             ]),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 18, 12, 0),
-              child: Text('${b['name'] ?? tr('บอร์ด')}', maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.2)),
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: Row(children: [
-                Expanded(child: Text('${nxInt(done)}/${nxInt(total)} ${tr('งาน')}', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant))),
-                _members(context, b, size: 20),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 5, color: color, backgroundColor: color.withValues(alpha: 0.12)),
-              ),
-            ),
-          ]),
+          ),
         ),
       ),
     );
@@ -924,71 +985,76 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     );
   }
 
+  /// List row: one square picture, name, code · tasks · members, progress line.
   Widget _boardCard(BuildContext context, Map<String, dynamic> b) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final total = wsInt(b['task_count']) ?? 0;
     final done = wsInt(b['done_count']) ?? 0;
     final color = boardColor(b['color'], cs.primary);
     final members = wsInt(b['member_count']) ?? 0;
+    final pinned = _pins.contains('${b['id']}');
+    final code = '${b['code'] ?? ''}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          key: ValueKey('ws-board-${b['id']}'),
-          borderRadius: BorderRadius.circular(20),
-          onTap: () => _openBoard(b),
-          onLongPress: () => _boardMenu(b), // long-press: anchored at the finger
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(children: [
-                  WsBoardMark(board: b, resolve: _api.absoluteUrl, size: 40),
+      child: WsPressScale(
+        child: Container(
+          decoration: _cardDeco(cs, dark, 20),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: ValueKey('ws-board-${b['id']}'),
+              onTap: () => _openBoard(b),
+              onLongPress: () => _boardMenu(b), // long-press: anchored at the finger
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Row(children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: SizedBox(width: 56, height: 56, child: WsBoardVisual(board: b, resolve: _api.absoluteUrl)),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${b['name'] ?? tr('บอร์ด')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-                        Text(
-                          [
-                            // Automatic deal codes (D26…) say nothing to people — hide them.
-                            if ('${b['code'] ?? ''}'.isNotEmpty && !RegExp(r'^D\d{8,}$').hasMatch('${b['code']}') && '${b['code']}'.toUpperCase() != '${b['name'] ?? ''}'.toUpperCase())
-                              '${b['code']}',
-                            '${nxInt(total)} ${tr('งาน')}',
-                            if (members > 0) '${nxInt(members)} ${tr('สมาชิก')}',
-                          ].join(' · '),
-                          style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Flexible(
+                          child: Text('${b['name'] ?? tr('บอร์ด')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
                         ),
-                      ],
+                        if (pinned) ...[const SizedBox(width: 4), const Icon(NxI.pushPin, size: 14, color: Color(0xFFF59E0B))],
+                      ]),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          // Automatic deal codes (D26…) say nothing to people — hide them.
+                          if (code.isNotEmpty && !RegExp(r'^D\d{8,}$').hasMatch(code) && code.toUpperCase() != '${b['name'] ?? ''}'.toUpperCase()) code,
+                          '${nxInt(done)}/${nxInt(total)} ${tr('งาน')}',
+                          if (members > 0) '${nxInt(members)} ${tr('สมาชิก')}',
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 4, color: color, backgroundColor: color.withValues(alpha: 0.12)),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(width: 6),
+                  _members(context, b),
+                  Builder(
+                    builder: (bc) => IconButton(
+                      tooltip: tr('เพิ่มเติม'),
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(NxI.dotsThreeVertical, size: 18, color: cs.onSurfaceVariant),
+                      onPressed: NxTapTracker.from(bc, () => _boardMenu(b)),
                     ),
                   ),
-                  if (_pins.contains('${b['id']}')) Icon(NxI.pushPin, size: 16, color: cs.primary),
-                  _members(context, b),
-                  Builder(builder: (bc) => IconButton(tooltip: tr('เพิ่มเติม'), icon: const Icon(NxI.dotsThree), onPressed: NxTapTracker.from(bc, () => _boardMenu(b)))),
                 ]),
-                if (total > 0) ...[
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(value: done / total, minHeight: 6, color: color, backgroundColor: color.withValues(alpha: 0.12)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text('${tr('เสร็จ')} ${nxInt(done)}/${nxInt(total)}', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-                  ]),
-                ],
-              ],
+              ),
             ),
           ),
         ),

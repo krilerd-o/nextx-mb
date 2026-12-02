@@ -80,7 +80,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ws-home-tab-all')));
     await tester.pumpAndSettle();
     expect(find.text('[QA] Mobile board'), findsWidgets);
-    expect(find.text('1/4 งาน'), findsOneWidget);
+    expect(find.text('1/4'), findsOneWidget);
     expect(find.byKey(const ValueKey('nx-list-search')), findsNothing);
     await tester.tap(find.byTooltip('ค้นหา'));
     await tester.pumpAndSettle();

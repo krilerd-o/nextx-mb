@@ -94,49 +94,83 @@ class WsBoardMark extends StatelessWidget {
   }
 }
 
-/// Wide cover banner (grid cards, board header) — the image, or a soft gradient of the
-/// board colour with the icon.
-class WsBoardCover extends StatelessWidget {
-  const WsBoardCover({super.key, required this.board, required this.resolve, this.height = 88, this.radius = 16});
+/// One board picture filling its box, like the web's `BoardHubVisual`: the cover image,
+/// else the chosen icon on a soft gradient of the board colour, else the first letter.
+/// (Only one picture per card — no second mark on top.)
+class WsBoardVisual extends StatelessWidget {
+  const WsBoardVisual({super.key, required this.board, required this.resolve});
 
   final Map<String, dynamic> board;
   final String Function(String) resolve;
-  final double height;
-  final double radius;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final color = boardColor(board['color'], cs.primary);
     final url = boardImageUrl(board, resolve);
     final emoji = boardIconEmoji(board['icon']);
-    final placeholder = Container(
-      height: height,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
-        gradient: LinearGradient(
-          colors: [color.withValues(alpha: 0.30), color.withValues(alpha: 0.10)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    final name = '${board['name'] ?? board['code'] ?? ''}'.trim();
+    final letter = name.isEmpty ? '?' : String.fromCharCodes(name.runes.take(1)).toUpperCase();
+    final placeholder = LayoutBuilder(builder: (context, c) {
+      final side = c.biggest.shortestSide.isFinite ? c.biggest.shortestSide : 120.0;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? [Color.lerp(cs.surfaceContainerHighest, color, 0.22)!, cs.surfaceContainerHigh]
+                : [Color.lerp(Colors.white, color, 0.16)!, Color.lerp(Colors.white, color, 0.05)!],
+          ),
         ),
-      ),
-      child: Text(emoji ?? '▦', style: TextStyle(fontSize: height * 0.36, color: color, fontFamilyFallback: kEmojiFallback)),
-    );
-    if (url == null || !url.startsWith('http')) return placeholder;
-    return ClipRRect(
-      key: const ValueKey('ws-board-cover-wide'),
-      borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
-      child: SizedBox(
-        height: height,
-        width: double.infinity,
-        child: Image(
-          image: CachedNetworkImageProvider(url),
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => placeholder,
-          frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : placeholder,
+        child: Center(
+          child: emoji != null
+              ? Text(
+                  emoji,
+                  style: TextStyle(
+                    fontSize: side * 0.36,
+                    color: color,
+                    height: 1.1,
+                    fontFamilyFallback: kEmojiFallback,
+                    shadows: [Shadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 10, offset: const Offset(0, 4))],
+                  ),
+                )
+              : Text(letter, style: TextStyle(fontSize: side * 0.34, fontWeight: FontWeight.w800, color: color.withValues(alpha: 0.85))),
         ),
+      );
+    });
+    if (url == null || !url.startsWith('http')) return SizedBox.expand(child: placeholder);
+    return SizedBox.expand(
+      child: Image(
+        key: const ValueKey('ws-board-cover-wide'),
+        image: CachedNetworkImageProvider(url),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => placeholder,
+        frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : placeholder,
       ),
     );
   }
+}
+
+/// Shrinks a little while pressed — a light, modern touch for cards.
+class WsPressScale extends StatefulWidget {
+  const WsPressScale({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<WsPressScale> createState() => _WsPressScaleState();
+}
+
+class _WsPressScaleState extends State<WsPressScale> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+        onPointerDown: (_) => setState(() => _down = true),
+        onPointerUp: (_) => setState(() => _down = false),
+        onPointerCancel: (_) => setState(() => _down = false),
+        child: AnimatedScale(scale: _down ? 0.97 : 1, duration: const Duration(milliseconds: 120), curve: Curves.easeOut, child: widget.child),
+      );
 }
