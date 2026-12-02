@@ -21,6 +21,7 @@ import 'auth/qr_login_scan_screen.dart';
 import 'approvals/approvals_screen.dart';
 import 'calendar/calendar_home_screen.dart';
 import 'chat/chat_home_screen.dart';
+import 'omni/omni_inbox_screen.dart';
 import 'commerce/commerce_home_screen.dart';
 import 'crm/crm_home_screen.dart';
 import 'crm/entity_list_screen.dart';
@@ -59,6 +60,8 @@ Widget shellTabScreen(String id) {
       return const CalendarHomeScreen();
     case 'chat':
       return const ChatHomeScreen();
+    case 'omni':
+      return const OmniInboxScreen();
     case 'mail':
       return const MailHomeScreen();
     case 'workspace':
@@ -144,6 +147,7 @@ class _AppShellState extends State<AppShell> {
       ..add(_current);
     _prewarm(ids);
     final notifIndex = ids.indexOf('notifications');
+    final omniIndex = ids.indexOf('omni');
     final destinations = [
       for (final id in ids)
         if (id == kMenuTabId)
@@ -157,9 +161,10 @@ class _AppShellState extends State<AppShell> {
     if (routeVisible || _shownDock == null) _shownDock = config.navDock;
     final dock = _shownDock!;
     final nav = ListenableBuilder(
-      listenable: UnreadNotifications.instance,
+      listenable: Listenable.merge([UnreadNotifications.instance, OmniUnread.instance]),
       builder: (context, _) {
         final unread = UnreadNotifications.instance.count;
+        final omniUnread = OmniUnread.instance.count;
         return NxTabNav(
           destinations: destinations,
           selectedIndex: selected,
@@ -171,7 +176,10 @@ class _AppShellState extends State<AppShell> {
           },
           rail: bp.useRail && dock.vertical,
           docked: bp.useRail,
-          badges: {if (notifIndex >= 0 && unread > 0) notifIndex: unread},
+          badges: {
+            if (notifIndex >= 0 && unread > 0) notifIndex: unread,
+            if (omniIndex >= 0 && omniUnread > 0) omniIndex: omniUnread,
+          },
         );
       },
     );

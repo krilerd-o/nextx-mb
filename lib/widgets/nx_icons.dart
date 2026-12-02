@@ -120,7 +120,6 @@ class NxI {
   static const mapPin = LucideIcons300.mapPin;
   static const mapTrifold = LucideIcons300.map;
   static const mapPinned = LucideIcons300.mapPinned;
-  static const userCheck = LucideIcons300.userCheck;
   static const aperture = LucideIcons300.aperture;
   static const flashOff = LucideIcons300.zapOff;
   static const stamp = LucideIcons300.stamp;
@@ -203,7 +202,6 @@ class NxI {
   static const archiveRestore = LucideIcons300.archiveRestore;
   static const arrowDownToLine = LucideIcons300.arrowDownToLine;
   static const messageSquarePlus = LucideIcons300.messageSquarePlus;
-  static const wandSparkles = LucideIcons300.wandSparkles;
   static const thumbsUp = LucideIcons300.thumbsUp;
   static const thumbsDown = LucideIcons300.thumbsDown;
   static const thumbsUpFill = LucideIcons500.thumbsUp;
@@ -249,6 +247,18 @@ class NxI {
   static const IconData brandInstagram = SimpleIcons.instagram;
   static const IconData brandWhatsapp = SimpleIcons.whatsapp;
   static const IconData brandYoutube = SimpleIcons.youtube;
+  static const IconData brandTelegram = SimpleIcons.telegram;
+  static const IconData brandMessenger = SimpleIcons.messenger;
+  // Omni Chat
+  static const chatsCircle = LucideIcons300.messagesSquare;
+  static const sticker = LucideIcons300.sticker;
+  static const wifiOff = LucideIcons300.wifiOff;
+  static const plug = LucideIcons300.plug;
+  static const botMessage = LucideIcons300.botMessageSquare;
+  static const listFilter = LucideIcons300.listFilter;
+  static const ticket = LucideIcons300.ticket;
+  static const userCheck = LucideIcons300.userCheck;
+  static const wandSparkles = LucideIcons300.wandSparkles;
 
   // Chat & calls
   static const fileXls = LucideIcons300.fileSpreadsheet;

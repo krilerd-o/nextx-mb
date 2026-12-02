@@ -121,4 +121,9 @@ class AppRoutes {
   static String board(String id) => '/workspace/$id';
   static String task(String boardId, String taskId) => '/workspace/$boardId/$taskId';
   static String chatRoom(String id) => '/chat/$id';
+
+  /// Omni Chat (customer chats): inbox, one conversation, channels.
+  static const String omniChat = '/omni-chat';
+  static const String omniChannels = '/omni-chat/channels';
+  static String omniConversation(String id) => '/omni-chat/${Uri.encodeComponent(id)}';
 }

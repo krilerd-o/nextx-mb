@@ -18,6 +18,10 @@ import '../../screens/app_shell.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/calendar/calendar_home_screen.dart';
 import '../../screens/chat/chat_home_screen.dart';
+import '../../screens/omni/omni_channels_screen.dart';
+import '../../screens/omni/omni_conversation_screen.dart';
+import '../../screens/omni/omni_inbox_screen.dart';
+import '../omni/omni.dart';
 import '../../screens/crm/crm_home_screen.dart';
 import '../../screens/fsm/fsm_home_screen.dart';
 import '../../screens/crm/field_gallery_screen.dart';
@@ -332,6 +336,22 @@ GoRouter createAppRouter(AppConfig config) {
         path: AppRoutes.chatHome,
         builder: (_, _) => const ChatHomeScreen(),
       ),
+      // Omni Chat (customer chats). /omni-chat/channels before /omni-chat/:id.
+      GoRoute(
+        path: AppRoutes.omniChat,
+        builder: (_, state) => OmniInboxScreen(key: ValueKey('omni-${state.uri.queryParameters['ch'] ?? ''}'), initialChannelId: state.uri.queryParameters['ch']),
+      ),
+      GoRoute(path: AppRoutes.omniChannels, builder: (_, _) => const OmniChannelsScreen()),
+      GoRoute(
+        path: '${AppRoutes.omniChat}/:id',
+        builder: (_, state) => OmniConversationScreen(
+          key: ValueKey('omni-conv-${state.pathParameters['id']}-${state.uri.queryParameters['m'] ?? ''}'),
+          conversationId: state.pathParameters['id'] ?? '',
+          focusMessageId: state.uri.queryParameters['m'],
+        ),
+      ),
+      // Web links (/social-platform?ch=&cv=, AI tools ?channel=&conversation=).
+      GoRoute(path: '/social-platform', redirect: (_, state) => omniRouteFromWeb(state.uri)),
       GoRoute(
         path: AppRoutes.aiChat,
         builder: (_, state) {

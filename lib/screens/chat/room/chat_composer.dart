@@ -22,6 +22,16 @@ import 'chat_message_bubble.dart';
 
 typedef ChatPickedFile = ({Uint8List bytes, String name});
 
+/// Extra tile in the "+" panel (e.g. Omni Chat: File Manager, coupons).
+class ChatAttachExtra {
+  const ChatAttachExtra({required this.key, required this.icon, required this.label, required this.color, required this.onTap});
+  final String key;
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+}
+
 /// Composer: + (camera / photos & videos / files / location), emoji, @mention, formatting,
 /// voice message, per-room draft, reply / edit bars.
 class ChatComposer extends StatefulWidget {
@@ -39,6 +49,12 @@ class ChatComposer extends StatefulWidget {
     this.onCancelEdit,
     this.sending = false,
     this.recorderFactory,
+    this.formatting = true,
+    this.above,
+    this.extraTools = const [],
+    this.hintText,
+    this.extraAttach = const [],
+    this.showLocation = true,
   });
 
   final TextEditingController controller;
@@ -55,6 +71,22 @@ class ChatComposer extends StatefulWidget {
 
   /// Tests replace the microphone.
   final AudioRecorder Function()? recorderFactory;
+
+  /// Markdown formatting bar (team chat). Off for customer chats (LINE / Messenger show plain text).
+  final bool formatting;
+
+  /// Shown above the input (quick replies, AI suggestions…).
+  final Widget? above;
+
+  /// Extra buttons inside the input, before the emoji button (stickers, AI…).
+  final List<Widget> extraTools;
+
+  final String? hintText;
+
+  /// More tiles in the "+" panel, after the built-in ones.
+  final List<ChatAttachExtra> extraAttach;
+
+  final bool showLocation;
 
   @override
   State<ChatComposer> createState() => _ChatComposerState();
@@ -195,18 +227,23 @@ class _ChatComposerState extends State<ChatComposer> {
               borderRadius: BorderRadius.circular(16),
               onTap: () => Navigator.pop(ctx, key),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  CircleAvatar(radius: 26, backgroundColor: color.withValues(alpha: 0.15), child: Icon(icon, color: color)),
-                  const SizedBox(height: 6),
-                  Text(tr(label), style: Theme.of(ctx).textTheme.labelMedium),
-                ]),
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                // Scales down instead of overflowing (long labels, large system text).
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    CircleAvatar(radius: 26, backgroundColor: color.withValues(alpha: 0.15), child: Icon(icon, color: color)),
+                    const SizedBox(height: 6),
+                    Text(tr(label), maxLines: 1, textAlign: TextAlign.center, style: Theme.of(ctx).textTheme.labelMedium),
+                  ]),
+                ),
               ),
             );
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
           child: GridView.count(
             crossAxisCount: 4,
+            childAspectRatio: 0.8,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             children: [
@@ -214,13 +251,20 @@ class _ChatComposerState extends State<ChatComposer> {
               tile('video', NxI.videoCamera, 'ถ่ายวิดีโอ', const Color(0xFFEF4444)),
               tile('gallery', NxI.images, 'รูป/วิดีโอ', const Color(0xFF8B5CF6)),
               tile('file', NxI.file, 'ไฟล์', const Color(0xFFF59E0B)),
-              tile('location', NxI.mapPin, 'ตำแหน่ง', const Color(0xFF10B981)),
+              if (widget.showLocation) tile('location', NxI.mapPin, 'ตำแหน่ง', const Color(0xFF10B981)),
+              for (final x in widget.extraAttach) tile('x:${x.key}', x.icon, x.label, x.color),
             ],
           ),
         );
       },
     );
     if (choice == null || !mounted) return;
+    if (choice.startsWith('x:')) {
+      for (final x in widget.extraAttach) {
+        if ('x:${x.key}' == choice) x.onTap();
+      }
+      return;
+    }
     try {
       final picker = ImagePicker();
       switch (choice) {
@@ -342,6 +386,7 @@ class _ChatComposerState extends State<ChatComposer> {
         : widget.members.where((u) => chatSenderName(u).toLowerCase().contains(q)).take(6).toList();
 
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      ?widget.above,
       if (mentionList.isNotEmpty)
         Container(
           key: const ValueKey('chat-mention-list'),
@@ -441,7 +486,7 @@ class _ChatComposerState extends State<ChatComposer> {
                       maxLines: 6,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
-                        hintText: tr('พิมพ์ข้อความ…'),
+                        hintText: tr(widget.hintText ?? 'พิมพ์ข้อความ…'),
                         filled: true,
                         fillColor: cs.surfaceContainerHighest,
                         isDense: true,
@@ -450,7 +495,8 @@ class _ChatComposerState extends State<ChatComposer> {
                         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
                         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
                         suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
+                          ...widget.extraTools,
+                          if (widget.formatting) IconButton(
                             key: const ValueKey('chat-format'),
                             tooltip: tr('จัดรูปแบบ'),
                             visualDensity: VisualDensity.compact,

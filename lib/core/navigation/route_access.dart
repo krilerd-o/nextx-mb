@@ -33,6 +33,9 @@ List<String>? requiredMenusFor(String path) {
       return const [MenuAccess.workspace];
     case 'chat':
       return const [MenuAccess.chat];
+    case 'omni-chat':
+    case 'social-platform':
+      return const [MenuAccess.omniChat];
     case 'ai':
       return const [MenuAccess.ai];
     case 'approvals':
