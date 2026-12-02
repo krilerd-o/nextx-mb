@@ -22,6 +22,7 @@ import '../crm/card_scan/card_capture_screen.dart';
 import '../crm/card_scan/card_ocr.dart';
 import '../crm/card_scan/card_scan_models.dart';
 import 'lead_form_renderer.dart';
+import '../../widgets/nx_action_snack.dart';
 
 String _uuid() {
   final r = Random.secure();
@@ -157,13 +158,15 @@ class _LeadFormFillScreenState extends State<LeadFormFillScreen> {
         _cardImage = m['card_image'] is Map ? Map<String, dynamic>.from(m['card_image'] as Map) : null;
         _serverDraftId = (m['server_draft_id'] as num?)?.toInt();
       });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(tr('กู้คืนคำตอบที่กรอกค้างไว้แล้ว')),
-        action: SnackBarAction(label: tr('ล้าง'), onPressed: () {
+      showNxActionSnack(
+        context,
+        text: tr('กู้คืนคำตอบที่กรอกค้างไว้แล้ว'),
+        actionLabel: 'ล้าง',
+        onAction: () {
           _clearLocalDraft();
           _reset();
-        }),
-      ));
+        },
+      );
     } catch (_) {}
   }
 

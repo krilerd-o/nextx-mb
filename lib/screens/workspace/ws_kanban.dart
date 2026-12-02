@@ -11,6 +11,7 @@ import '../../core/workspace_models.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_chrome.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_action_snack.dart';
 import 'ws_detail_parts.dart' show confirmWsStatus;
 
 /// Result of a drop: item moved to [statusId], column order after the drop.
@@ -363,24 +364,12 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
     final count = next[target]?.length ?? 0;
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(SnackBar(
+    messenger?.showSnackBar(nxActionSnackBar(
       key: const ValueKey('ws-move-snack'),
-      behavior: SnackBarBehavior.floating,
-      duration: const Duration(seconds: 5),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(tr('ย้ายไปยัง ${s?.label ?? ''} แล้ว'), style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text(tr('$count งาน'), style: const TextStyle(fontSize: 12)),
-        ],
-      ),
-      // Actions make snackbars persist by default; these must time out.
-      persist: false,
-      action: SnackBarAction(
-        label: tr('เลิกทำ'),
-        onPressed: () => _undo(moved, from, before[from] ?? const []),
-      ),
+      text: tr('ย้ายไปยัง ${s?.label ?? ''} แล้ว'),
+      subtitle: tr('$count งาน'),
+      actionLabel: 'เลิกทำ',
+      onAction: () => _undo(moved, from, before[from] ?? const []),
     ));
   }
 

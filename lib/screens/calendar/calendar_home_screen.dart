@@ -36,6 +36,7 @@ import 'cal/cal_time_grid.dart';
 import 'cal/cal_widgets.dart';
 import 'cal/cal_year_view.dart';
 import '../../widgets/nx_refresh.dart';
+import '../../widgets/nx_action_snack.dart';
 
 export 'cal/cal_model.dart' show groupActivitiesByDay, activityTimeLabel, weekStart, CalView;
 
@@ -286,15 +287,11 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
       await api.putEntity('activity', e.id, {'date_start': ymdhm(start), 'date_end': ymdhm(end)});
       HapticFeedback.lightImpact();
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(SnackBar(
+      messenger.showSnackBar(nxActionSnackBar(
         key: const ValueKey('cal-moved-snack'),
-        behavior: SnackBarBehavior.floating,
-        content: Text(tr('${e.title}: ${start.day} ${monthShort(start.month)} ${hm(start)}–${hm(end)}')),
-        // Actions make snackbars persist by default; these must time out.
-        persist: false,
-        action: SnackBarAction(
-          label: tr('เลิกทำ'),
-          onPressed: () async {
+        text: tr('${e.title}: ${start.day} ${monthShort(start.month)} ${hm(start)}–${hm(end)}'),
+        actionLabel: 'เลิกทำ',
+          onAction: () async {
             _store.replace(e);
             try {
               await api.putEntity('activity', e.id, {'date_start': ymdhm(e.start), 'date_end': ymdhm(e.end)});
@@ -302,7 +299,6 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
               messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(err)))));
             }
           },
-        ),
       ));
     } catch (err) {
       _store.replace(e);

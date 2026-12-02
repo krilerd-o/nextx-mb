@@ -18,6 +18,7 @@ import '../comm_ai/comm_ai_isaac.dart';
 import 'notebook_chat_settings.dart';
 import 'notebook_sources_pane.dart';
 import 'notebook_widgets.dart';
+import '../../widgets/nx_action_snack.dart';
 
 /// "แชท" tab: questions answered only from the enabled sources, with inline
 /// `[n]` citations that open the cited passage.
@@ -154,10 +155,11 @@ class NotebookChatPaneState extends State<NotebookChatPane> {
       final note = await c.saveAsNote(m);
       HapticFeedback.mediumImpact();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(tr('บันทึกเป็นโน้ตแล้ว')),
-        action: widget.onNoteSaved == null ? null : SnackBarAction(label: tr('ดูโน้ต'), onPressed: () => widget.onNoteSaved!(note)),
-      ));
+      if (widget.onNoteSaved == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('บันทึกเป็นโน้ตแล้ว'))));
+      } else {
+        showNxActionSnack(context, text: tr('บันทึกเป็นโน้ตแล้ว'), actionLabel: 'ดูโน้ต', onAction: () => widget.onNoteSaved!(note));
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(notebookError(e).text))));
     }

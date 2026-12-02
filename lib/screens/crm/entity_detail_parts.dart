@@ -21,6 +21,7 @@ import '../../core/thai_time.dart';
 import '../../core/entity_display.dart';
 import '../../core/history_events.dart';
 import '../../widgets/nx_overlay_panel.dart';
+import '../../widgets/nx_action_snack.dart';
 
 export 'entity_comments_panel.dart';
 
@@ -373,13 +374,11 @@ class PendingEntityDeletes extends ChangeNotifier {
     notifyListeners();
     var undone = false;
     messenger.hideCurrentSnackBar();
-    final ctrl = messenger.showSnackBar(SnackBar(
+    final ctrl = messenger.showSnackBar(nxActionSnackBar(
       duration: window,
-      behavior: SnackBarBehavior.floating,
-      content: Text(tr('ลบ $label แล้ว')),
-      // Actions make snackbars persist by default; these must time out.
-      persist: false,
-      action: SnackBarAction(label: tr('เลิกทำ'), onPressed: () => undone = true),
+      text: tr('ลบ $label แล้ว'),
+      actionLabel: 'เลิกทำ',
+      onAction: () => undone = true,
     ));
     ctrl.closed.then((_) async {
       if (!undone) {

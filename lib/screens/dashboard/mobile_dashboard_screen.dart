@@ -20,6 +20,7 @@ import '../../core/nx_breakpoint.dart';
 import '../../services/api_client.dart';
 import '../../services/unread_service.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_action_snack.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../core/thai_time.dart';
 import '../../core/workspace_models.dart';
@@ -266,23 +267,22 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
     if (i < 0) return;
     final removed = _draft[i];
     setState(() => _draft = [..._draft]..removeAt(i));
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(tr('ซ่อน "${tr(HomeWidgetInfo.of(id).title)}" แล้ว')),
-        action: SnackBarAction(
-          label: tr('เลิกทำ'),
-          onPressed: () {
-            if (!mounted || !_editing || _draft.any((e) => e.id == id)) return;
-            setState(
-              () =>
-                  _draft = [..._draft]
-                    ..insert(i.clamp(0, _draft.length), removed),
-            );
-          },
-        ),
-      ),
+    // 6 s countdown, works while editing and after "เสร็จ" (then it is saved back).
+    showNxActionSnack(
+      context,
+      key: const ValueKey('home-hide-undo'),
+      text: tr('ซ่อน "${tr(HomeWidgetInfo.of(id).title)}" แล้ว'),
+      onAction: () {
+        if (!mounted) return;
+        if (_editing) {
+          if (_draft.any((e) => e.id == id)) return;
+          setState(() => _draft = [..._draft]..insert(i.clamp(0, _draft.length), removed));
+          return;
+        }
+        final saved = HomeLayout.instance.entries;
+        if (saved.any((e) => e.id == id)) return;
+        HomeLayout.instance.saveEntries(context.read<AppConfig>().businessScope, [...saved]..insert(i.clamp(0, saved.length), removed));
+      },
     );
   }
 

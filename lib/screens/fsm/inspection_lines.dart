@@ -10,6 +10,7 @@ import '../../core/i18n.dart';
 import '../../services/api_client.dart';
 import '../../widgets/nx_icons.dart';
 import '../docs/document_preview.dart';
+import '../../widgets/nx_action_snack.dart';
 
 /// Result of one inspection line.
 enum InspResult { none, pass, fail, na }
@@ -199,18 +200,14 @@ class _InspectionLinesEditorState extends State<InspectionLinesEditor> {
     final removed = _lines.removeAt(i);
     _remarkOpen.clear();
     _changed(now: true);
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(tr('ลบรายการแล้ว')),
-        action: SnackBarAction(
-          label: tr('เลิกทำ'),
-          onPressed: () {
-            if (!mounted) return;
-            _lines.insert(i.clamp(0, _lines.length), removed);
-            _changed(now: true);
-          },
-        ),
-      ),
+    showNxActionSnack(
+      context,
+      text: tr('ลบรายการแล้ว'),
+      onAction: () {
+        if (!mounted) return;
+        _lines.insert(i.clamp(0, _lines.length), removed);
+        _changed(now: true);
+      },
     );
   }
 
