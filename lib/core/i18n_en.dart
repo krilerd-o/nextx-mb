@@ -4692,7 +4692,6 @@ const Map<String, String> enStrings = {
   // Omni Chat
   'รอส่ง · จะส่งเองเมื่อกลับมาออนไลน์': 'Waiting · sends when you\'re back online',
   'Omni Chat': 'Omni Chat',
-  'แชทลูกค้า LINE · Facebook · Telegram': 'Customer chats on LINE · Facebook · Telegram',
   'ซิงค์เสร็จแล้ว': 'Sync finished',
   'ซิงค์บางส่วนไม่สำเร็จ': 'Part of the sync failed',
   'เชื่อมต่อสำเร็จ': 'Connected',

@@ -40,7 +40,7 @@ const shellTabCatalog = <ShellTabDef>[
   ShellTabDef(id: 'crm', label: 'ลูกค้า', icon: NxI.users, selectedIcon: NxI.users, anyMenu: MenuAccess.crmKeys, description: 'CRM ทั้งหมด'),
   ShellTabDef(id: 'cases', label: 'เคส', icon: NxI.headset, selectedIcon: NxI.headsetFill, anyMenu: ['case'], description: 'เคสบริการลูกค้า'),
   ShellTabDef(id: 'calendar', label: 'ปฏิทิน', icon: NxI.calendarBlank, selectedIcon: NxI.calendarCheck, anyMenu: [MenuAccess.calendar, MenuAccess.incoming, MenuAccess.pending], description: 'นัดหมายและเช็คอิน'),
-  ShellTabDef(id: 'omni', label: 'Omni Chat', icon: NxI.chatsCircle, selectedIcon: NxI.chatsCircle, anyMenu: [MenuAccess.omniChat], description: 'แชทลูกค้า LINE · Facebook · Telegram'),
+  ShellTabDef(id: 'omni', label: 'Omni Chat', icon: NxI.chatsCircle, selectedIcon: NxI.chatsCircle, anyMenu: [MenuAccess.omniChat], description: 'LINE · Messenger · Telegram'),
   ShellTabDef(id: 'chat', label: 'แชททีม', icon: NxI.chatCircle, selectedIcon: NxI.chatCircle, anyMenu: [MenuAccess.chat], description: 'แชททีม'),
   ShellTabDef(id: 'mail', label: 'กล่องจดหมาย', icon: NxI.envelope, selectedIcon: NxI.envelope, anyMenu: [MenuAccess.mailbox], description: 'อ่าน เขียน และตอบกลับเมล'),
   ShellTabDef(id: 'workspace', label: 'เวิร์กสเปซ', icon: NxI.kanban, selectedIcon: NxI.kanban, anyMenu: [MenuAccess.workspace], description: 'บอร์ดงาน Workspace'),
