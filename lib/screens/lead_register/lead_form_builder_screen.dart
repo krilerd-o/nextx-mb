@@ -14,6 +14,7 @@ import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_icons.dart';
 import 'lead_form_fill_screen.dart';
 import 'lead_form_renderer.dart';
+import '../../core/app_theme.dart';
 
 /// Native form builder: questions of every UI type (add / edit / reorder /
 /// duplicate / delete), sections, layout + settings, and the auto flow.
@@ -337,7 +338,7 @@ class _LeadFormBuilderScreenState extends State<LeadFormBuilderScreen> {
             child: CircleAvatar(
               radius: 18,
               backgroundColor: leadAccent({'accent': c}),
-              child: theme['accent'] == c ? const Icon(NxI.check, color: Colors.white, size: 18) : null,
+              child: theme['accent'] == c ? Icon(NxI.check, color: AppTheme.onColor(leadAccent({'accent': c})), size: 18) : null,
             ),
           ),
       ]),

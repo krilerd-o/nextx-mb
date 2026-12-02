@@ -1291,13 +1291,19 @@ class _WsWeeklyViewState extends State<WsWeeklyView> {
                   child: Text(tr('วันนี้'), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: dark ? Colors.black87 : Colors.white)),
                 ),
               ],
-              const Spacer(),
-              Text(
-                [
-                  '${list.length} ${tr('งาน')}',
-                  if (spent > 0 || est > 0) est > 0 ? '${formatMinutes(spent)}/${formatMinutes(est)}' : formatMinutes(spent),
-                ].join(' · '),
-                style: theme.textTheme.labelSmall?.copyWith(color: ink, fontWeight: FontWeight.w700),
+              const SizedBox(width: 8),
+              // Long day names + "วันนี้" + totals must fit a narrow phone.
+              Expanded(
+                child: Text(
+                  [
+                    '${list.length} ${tr('งาน')}',
+                    if (spent > 0 || est > 0) est > 0 ? '${formatMinutes(spent)}/${formatMinutes(est)}' : formatMinutes(spent),
+                  ].join(' · '),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(color: ink, fontWeight: FontWeight.w700),
+                ),
               ),
             ]),
           ),

@@ -12,6 +12,7 @@ import '../nx_overlay_panel.dart';
 import 'nx_comment_format.dart';
 import 'nx_comments_controller.dart';
 import 'nx_link_preview.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Max files in one comment (the server keeps 20) and per-file size (web: 500 MB).
 const kCommentMaxFiles = 10;
@@ -343,6 +344,7 @@ class NxCommentComposer extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 2),
                     child: IconButton.filled(
+                      style: nxFilledIconStyle(context, tonal: false),
                       key: ValueKey('${p}comment-send'),
                       tooltip: tr(c.hasUploading ? 'รออัปโหลดให้เสร็จ' : 'ส่ง'),
                       onPressed: enabled && c.canSend ? c.send : null,

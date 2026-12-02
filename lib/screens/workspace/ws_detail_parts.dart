@@ -17,6 +17,7 @@ import '../../widgets/nx_confirm_sheet.dart';
 import '../../widgets/nx_hero_cta.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_status_stepper.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 
 /// Shared status confirm for a workspace item (task / epic / subtask):
@@ -811,6 +812,7 @@ class WsCommentBox extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(right: 2, bottom: 2),
                   child: IconButton.filled(
+                    style: nxFilledIconStyle(context, tonal: false),
                     key: ValueKey('${p}comment-send'),
                     tooltip: tr(c.hasUploading ? 'รออัปโหลดให้เสร็จ' : 'ส่ง'),
                     visualDensity: VisualDensity.compact,

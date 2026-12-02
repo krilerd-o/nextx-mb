@@ -19,6 +19,7 @@ import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
 import 'chat_attachments.dart' show ChatTicker;
 import 'chat_message_bubble.dart';
+import '../../../widgets/nx_icon_button_style.dart';
 
 typedef ChatPickedFile = ({Uint8List bytes, String name});
 
@@ -464,6 +465,7 @@ class _ChatComposerState extends State<ChatComposer> {
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
+                    style: nxFilledIconStyle(context, tonal: false),
                     key: const ValueKey('chat-voice-send'),
                     tooltip: tr('ส่งข้อความเสียง'),
                     onPressed: () => _stopVoice(send: true),
@@ -520,6 +522,7 @@ class _ChatComposerState extends State<ChatComposer> {
                     transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                     child: hasText || editing != null
                         ? IconButton.filled(
+                            style: nxFilledIconStyle(context, tonal: false),
                             key: const ValueKey('chat-send'),
                             tooltip: tr('ส่ง'),
                             onPressed: widget.sending || !hasText ? null : _send,
@@ -528,6 +531,7 @@ class _ChatComposerState extends State<ChatComposer> {
                                 : Icon(editing != null ? NxI.check : NxI.paperPlaneTilt),
                           )
                         : IconButton.filledTonal(
+                            style: nxFilledIconStyle(context, tonal: true),
                             key: const ValueKey('chat-mic'),
                             tooltip: tr('อัดข้อความเสียง'),
                             onPressed: widget.sending ? null : _startVoice,

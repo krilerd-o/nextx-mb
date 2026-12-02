@@ -32,6 +32,7 @@ import '../journey/quotation_journey.dart' show showSubmitApprovalSheet;
 import 'barcode_scan_sheet.dart';
 import 'doc_form_shell.dart';
 import 'doc_pickers.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 const _steps = [
   DocStepInfo('ลูกค้า', NxI.buildings),
@@ -1231,7 +1232,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
               child: IconButton.filledTonal(
                 key: const ValueKey('qt-scan'),
                 tooltip: tr('สแกนบาร์โค้ด'),
-                style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                style: nxFilledIconStyle(context, tonal: true, style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
                 onPressed: _scanToLine,
                 icon: const Icon(NxI.scanLine),
               ),

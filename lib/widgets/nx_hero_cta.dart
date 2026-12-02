@@ -32,15 +32,16 @@ class NxHeroCta extends StatelessWidget {
           ),
           child: Center(
             child: busy
-                ? const SizedBox(
+                ? SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary),
                   )
                 : Text(
                     tr(label),
                     style: theme.textTheme.titleMedium?.copyWith(
-                      color: Colors.white,
+                      // White on deep accents, dark ink on pastel ones (theme decides).
+                      color: theme.colorScheme.onPrimary,
                       fontWeight: FontWeight.w600,
                       fontSize: 16,
                     ),

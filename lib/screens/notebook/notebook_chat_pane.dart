@@ -19,6 +19,7 @@ import 'notebook_chat_settings.dart';
 import 'notebook_sources_pane.dart';
 import 'notebook_widgets.dart';
 import '../../widgets/nx_action_snack.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// "แชท" tab: questions answered only from the enabled sources, with inline
 /// `[n]` citations that open the cited passage.
@@ -551,14 +552,14 @@ class NotebookChatPaneState extends State<NotebookChatPane> {
                   ? IconButton.filled(
                       key: const ValueKey('notebook-stop'),
                       tooltip: tr('หยุด'),
-                      style: IconButton.styleFrom(backgroundColor: cs.error),
+                      style: nxFilledIconStyle(context, tonal: false, style: IconButton.styleFrom(backgroundColor: cs.error)),
                       onPressed: c.stop,
                       icon: const Icon(NxI.stop, color: Colors.white, size: 20),
                     )
                   : IconButton.filled(
                       key: const ValueKey('notebook-send'),
                       tooltip: tr('ส่ง'),
-                      style: IconButton.styleFrom(backgroundColor: kIsaacIndigo, disabledBackgroundColor: cs.surfaceContainerHighest),
+                      style: nxFilledIconStyle(context, tonal: false, style: IconButton.styleFrom(backgroundColor: kIsaacIndigo, disabledBackgroundColor: cs.surfaceContainerHighest)),
                       onPressed: canSend ? _send : null,
                       icon: const Icon(NxI.paperPlaneTilt, color: Colors.white, size: 20),
                     ),

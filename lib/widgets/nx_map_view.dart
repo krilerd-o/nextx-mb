@@ -244,7 +244,7 @@ class _Fallback extends StatelessWidget {
                     shape: BoxShape.circle,
                     boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: 0.4), blurRadius: 18, spreadRadius: 4)],
                   ),
-                  child: const Icon(NxI.mapPin, color: Colors.white, size: 28),
+                  child: Icon(NxI.mapPin, color: cs.onPrimary, size: 28),
                 ),
                 const SizedBox(height: 10),
                 Text(

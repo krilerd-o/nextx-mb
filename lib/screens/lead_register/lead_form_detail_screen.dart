@@ -16,6 +16,7 @@ import 'lead_form_builder_screen.dart';
 import 'lead_form_fill_screen.dart';
 import 'lead_form_renderer.dart';
 import 'lead_response_detail_screen.dart';
+import '../../core/app_theme.dart';
 
 String leadFlowStatusLabel(String s) => switch (s) {
       'done' => 'สำเร็จ',
@@ -106,7 +107,7 @@ class _LeadFormDetailScreenState extends State<LeadFormDetailScreen> {
           tabs: [Tab(text: tr('คำตอบ')), Tab(text: tr('สรุป')), const Tab(text: 'Flow'), Tab(text: tr('แชร์'))],
         ),
         floatingActionButton: FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.white, minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 20), shape: const StadiumBorder(), elevation: 3),
+          style: FilledButton.styleFrom(backgroundColor: accent, foregroundColor: AppTheme.onColor(accent), minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 20), shape: const StadiumBorder(), elevation: 3),
           onPressed: () => nxPush<void>(context, LeadFormFillScreen(formId: widget.formId)),
           icon: const Icon(NxI.penLine),
           label: Text(tr('กรอกแทนลูกค้า')),

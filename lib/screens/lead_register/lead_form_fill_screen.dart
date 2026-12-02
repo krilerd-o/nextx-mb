@@ -23,6 +23,7 @@ import '../crm/card_scan/card_ocr.dart';
 import '../crm/card_scan/card_scan_models.dart';
 import 'lead_form_renderer.dart';
 import '../../widgets/nx_action_snack.dart';
+import '../../core/app_theme.dart';
 
 String _uuid() {
   final r = Random.secure();
@@ -540,8 +541,8 @@ class _LeadFormFillScreenState extends State<LeadFormFillScreen> {
 
   Widget _submitButton(Color accent, {required String label, required VoidCallback onPressed, bool big = false, IconData icon = NxI.arrowRight}) => FilledButton.icon(
         onPressed: _busy ? null : onPressed,
-        style: FilledButton.styleFrom(backgroundColor: accent, minimumSize: Size(big ? 200 : 140, big ? 60 : 50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-        icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Icon(icon, size: 20),
+        style: FilledButton.styleFrom(backgroundColor: accent, foregroundColor: AppTheme.onColor(accent), minimumSize: Size(big ? 200 : 140, big ? 60 : 50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+        icon: _busy ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.onColor(accent))) : Icon(icon, size: 20),
         label: Text(label, style: TextStyle(fontSize: big ? 18 : 15, fontWeight: FontWeight.w600)),
       );
 

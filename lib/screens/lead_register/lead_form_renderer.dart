@@ -9,6 +9,7 @@ import '../../widgets/fields/field_ui_type.dart';
 import '../../widgets/fields/nx_form_field.dart';
 import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/nx_icons.dart';
+import '../../core/app_theme.dart';
 
 Color leadAccent(Map<String, dynamic> theme) {
   final hex = (theme['accent']?.toString() ?? '#6366F1').replaceAll('#', '');
@@ -214,7 +215,7 @@ class _ChoiceTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(multi ? 6 : 99),
                     border: Border.all(color: selected ? accent : cs.outline, width: 1.4),
                   ),
-                  child: selected ? Icon(multi ? NxI.check : NxI.circle, size: multi ? 15 : 8, color: Colors.white) : null,
+                  child: selected ? Icon(multi ? NxI.check : NxI.circle, size: multi ? 15 : 8, color: AppTheme.onColor(accent)) : null,
                 ),
                 const SizedBox(width: 12),
                 Expanded(child: Text(label, style: (big ? Theme.of(context).textTheme.titleMedium : Theme.of(context).textTheme.bodyLarge))),
@@ -378,7 +379,7 @@ class _Scale extends StatelessWidget {
                   HapticFeedback.selectionClick();
                   onChanged(n);
                 },
-                child: Center(child: Text('$n', style: TextStyle(fontWeight: FontWeight.w700, fontSize: big ? 20 : 15, color: value == n ? Colors.white : cs.onSurface))),
+                child: Center(child: Text('$n', style: TextStyle(fontWeight: FontWeight.w700, fontSize: big ? 20 : 15, color: value == n ? AppTheme.onColor(accent) : cs.onSurface))),
               ),
             ),
           ),
