@@ -1095,7 +1095,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           members: _team ?? const [],
           formatting: false,
           showLocation: false,
-          hintText: 'โน้ตภายใน… พิมพ์ @ เพื่อถึงเพื่อนร่วมทีม',
+          hintText: 'โน้ตทีม… พิมพ์ @ ถึงเพื่อน',
           onSend: _sendNote,
           onFiles: (_) async => _snack('โน้ตภายในแนบไฟล์ไม่ได้'),
           onVoice: (_, _) async => _snack('โน้ตภายในแนบไฟล์ไม่ได้'),

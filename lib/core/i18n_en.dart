@@ -4703,7 +4703,7 @@ const Map<String, String> enStrings = {
   'ตอบลูกค้า': 'Reply',
   'โน้ตภายใน': 'Internal note',
   'ลูกค้าไม่เห็น': 'Customer can\'t see it',
-  'โน้ตภายใน… พิมพ์ @ เพื่อถึงเพื่อนร่วมทีม': 'Internal note… type @ to mention a teammate',
+  'โน้ตทีม… พิมพ์ @ ถึงเพื่อน': 'Team note… @ a teammate',
   'โน้ตภายในแนบไฟล์ไม่ได้': 'Internal notes can\'t have files',
   'ตั้งค่า Help desk': 'Help desk settings',
   'ป้ายกำกับ · มอบหมายอัตโนมัติ · เวลาตอบครั้งแรก': 'Labels · auto-assign · first-reply time',
