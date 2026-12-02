@@ -408,7 +408,7 @@ class _NxCommentTileState extends State<NxCommentTile> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        NxAvatar(label: name, size: reply ? 28 : 34),
+        NxAvatar(label: name, size: reply ? 28 : 34, imageUrl: nxUserPhotos['${c['user_id'] ?? ''}']),
         const SizedBox(width: 8),
         Expanded(
           child: Column(

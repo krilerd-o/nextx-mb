@@ -429,6 +429,45 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
   NxCommentsController? _logComment;
 
+  /// Empty sections stay hidden until asked for from the "เพิ่ม" row (subtasks, checklist, links).
+  final Set<String> _reveal = {};
+
+  /// Smart checklist size (-1 while loading) — an empty checklist is hidden.
+  int _checklistCount = -1;
+
+  /// "เพิ่ม" row: one chip per empty section (description, subtasks, checklist, file, link, follower).
+  Widget _addBar(BuildContext context, {required bool desc, required bool children, required bool checklist}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final chips = <(String, IconData, String, VoidCallback)>[
+      if (desc) ('desc', NxI.textT, 'คำอธิบาย', _editDescription),
+      if (children) ('children', NxI.subtask, _isEpic ? 'งาน' : 'งานย่อย', () => setState(() => _reveal.add('children'))),
+      if (checklist) ('checklist', NxI.listChecks, 'เช็กลิสต์', () => setState(() => _reveal.add('checklist'))),
+      if (_attachments.isEmpty) ('file', NxI.paperclip, 'ไฟล์', _addAttachment),
+      if (_links.isEmpty) ('link', NxI.link, 'ลิงก์งาน', _addLink),
+      if (_watchers.isEmpty) ('watch', NxI.eye, 'ผู้ติดตาม', _addWatcher),
+    ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      key: const ValueKey('ws-add-bar'),
+      padding: const EdgeInsets.only(top: 4, bottom: 12),
+      child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text(tr('เพิ่ม'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 2),
+        for (final (k, icon, label, onTap) in chips)
+          ActionChip(
+            key: ValueKey('ws-add-$k'),
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(icon, size: 15, color: cs.primary),
+            label: Text(tr(label)),
+            side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
+            backgroundColor: Colors.transparent,
+            onPressed: _saving ? null : onTap,
+          ),
+      ]),
+    );
+  }
+
   // ── field editors
   Future<void> _pickUser(String field) async {
     final v = await showNxPickerSheet(
@@ -1059,17 +1098,37 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                 // The board's statuses are on their way: hold the stepper's place.
                 const Padding(padding: EdgeInsets.only(bottom: 14), child: NxSkeletonChevronBar(key: ValueKey('task-status-reserve'))),
               if (_online) Padding(padding: const EdgeInsets.only(bottom: 12), child: _isEpic ? _epicTime(children) : _timeCard()),
-              _descriptionSection(context, desc),
+              // Only what has content is shown; empty parts are one tap away in the "เพิ่ม" row.
+              if (desc.trim().isNotEmpty) _descriptionSection(context, desc),
               _fieldsSection(context, epic, parent),
               if (_online && (_isEpic || !_isChild))
-                if (!_loaded && children.isEmpty) const _ChildrenSkeleton() else _childrenSection(context, children),
-              if (_online && !_isEpic) SmartChecklistSection(boardId: _boardId, taskId: _id),
+                if (!_loaded && children.isEmpty)
+                  const _ChildrenSkeleton()
+                else if (children.isNotEmpty || _isEpic || _reveal.contains('children'))
+                  _childrenSection(context, children),
+              if (_online && !_isEpic)
+                // Kept alive (it loads its own items) but out of sight while empty.
+                Visibility(
+                  visible: _checklistCount > 0 || _reveal.contains('checklist'),
+                  maintainState: true,
+                  child: SmartChecklistSection(
+                    boardId: _boardId,
+                    taskId: _id,
+                    onCount: (n) {
+                      if (mounted && n != _checklistCount) setState(() => _checklistCount = n);
+                    },
+                  ),
+                ),
               if (_online) ...[
-                const SizedBox(height: 12),
-                _attachmentsSection(context),
-                _peopleSection(context),
-                _linksSection(context),
-                const SizedBox(height: 4),
+                if (_attachments.isNotEmpty) _attachmentsSection(context),
+                if (_watchers.isNotEmpty) _peopleSection(context),
+                if (_links.isNotEmpty) _linksSection(context),
+                _addBar(
+                  context,
+                  desc: desc.trim().isEmpty && !looksLikeHtmlString(desc),
+                  children: (_isEpic || !_isChild) && _loaded && children.isEmpty && !_isEpic && !_reveal.contains('children'),
+                  checklist: !_isEpic && _checklistCount == 0 && !_reveal.contains('checklist'),
+                ),
               ],
               WsActivityPanel(
                 key: _activity,

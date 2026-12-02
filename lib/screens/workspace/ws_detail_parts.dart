@@ -94,68 +94,58 @@ class WsTimeCard extends StatelessWidget {
     final over = est > 0 && spent > est;
     final color = over ? cs.error : const Color(0xFF10B981);
     final left = remaining ?? (est > 0 ? math.max(0, est - spent) : null);
-    // Compact, modern card: numbers on one line, a slim progress bar, then
-    // the two actions side by side.
+    // One row: time spent (with a slim bar under it), the stopwatch and "ลงเวลา".
     return Container(
       key: const ValueKey('ws-time-card'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(18),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Icon(NxI.timer, size: 18, color: cs.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Text.rich(
-                TextSpan(children: [
-                  TextSpan(text: formatMinutes(spent), style: const TextStyle(fontWeight: FontWeight.w800)),
-                  if (est > 0) TextSpan(text: ' / ${formatMinutes(est)}', style: TextStyle(color: cs.onSurfaceVariant, fontWeight: FontWeight.w500)),
-                ]),
-                style: theme.textTheme.titleMedium,
-              ),
-              const Spacer(),
-              if (left != null)
-                Text(
-                  over ? tr('เกิน ${formatMinutes(spent - est)}') : tr('คงเหลือ ${formatMinutes(left)}'),
-                  style: theme.textTheme.labelMedium?.copyWith(color: over ? cs.error : cs.onSurfaceVariant, fontWeight: FontWeight.w600),
-                )
-              else
-                Text(tr('เวลาที่ใช้'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: ratio.clamp(0, 1).toDouble()),
-            duration: const Duration(milliseconds: 700),
-            curve: Curves.easeOutCubic,
-            builder: (context, v, _) => ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(value: est > 0 || spent > 0 ? v : 0, minHeight: 6, color: color, backgroundColor: cs.outlineVariant.withValues(alpha: 0.4)),
+          Icon(NxI.timer, size: 20, color: cs.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: formatMinutes(spent), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    if (est > 0) TextSpan(text: ' / ${formatMinutes(est)}', style: TextStyle(color: cs.onSurfaceVariant, fontWeight: FontWeight.w500)),
+                    if (left != null)
+                      TextSpan(
+                        text: '  ·  ${over ? tr('เกิน ${formatMinutes(spent - est)}') : tr('คงเหลือ ${formatMinutes(left)}')}',
+                        style: TextStyle(fontSize: 12, color: over ? cs.error : cs.onSurfaceVariant, fontWeight: FontWeight.w500),
+                      ),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 6),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: ratio.clamp(0, 1).toDouble()),
+                  duration: const Duration(milliseconds: 700),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, v, _) => ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(value: est > 0 || spent > 0 ? v : 0, minHeight: 4, color: color, backgroundColor: cs.outlineVariant.withValues(alpha: 0.4)),
+                  ),
+                ),
+              ],
             ),
           ),
-          if (onLog != null || timer != null) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                if (onLog != null)
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      key: const ValueKey('ws-log-time'),
-                      onPressed: onLog,
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(42)),
-                      icon: const Icon(NxI.clock, size: 18),
-                      label: Text(tr('ลงเวลา')),
-                    ),
-                  ),
-                if (onLog != null && timer != null) const SizedBox(width: 8),
-                if (timer != null) Expanded(child: Center(child: timer!)),
-              ],
+          if (timer != null) ...[const SizedBox(width: 4), timer!],
+          if (onLog != null) ...[
+            const SizedBox(width: 4),
+            FilledButton.tonal(
+              key: const ValueKey('ws-log-time'),
+              onPressed: onLog,
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14), visualDensity: VisualDensity.compact),
+              child: Text(tr('ลงเวลา')),
             ),
           ],
         ],
@@ -229,7 +219,7 @@ class _WsTaskTimerState extends State<WsTaskTimer> {
     final d = running ? DateTime.now().difference(_started!) : Duration.zero;
     final label = running ? '${d.inHours > 0 ? '${d.inHours}:' : ''}${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}' : tr('จับเวลา');
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: EdgeInsets.zero,
       child: TextButton.icon(
         key: const ValueKey('ws-timer'),
         onPressed: _toggle,
@@ -558,7 +548,7 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
           const SizedBox(height: 18),
           label('ทำอะไรไปบ้าง'),
           if (widget.comment != null)
-            _LogNote(controller: widget.comment!)
+            WsCommentBox(controller: widget.comment!)
           else ...[
             TextField(
               key: const ValueKey('ws-log-desc'),
@@ -663,11 +653,17 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
   }
 }
 
-/// Compact note box for the time log: one rounded field with the attach / mention
-/// buttons inside it and small file chips — posted as the task comment on save.
-class _LogNote extends StatelessWidget {
-  const _LogNote({required this.controller});
+/// Compact comment box: one rounded field with camera / photos / file / @ inside it,
+/// small file chips, and (when [send] is on) a round send button — used on the task
+/// page and in the time log (where the comment is posted on save instead).
+class WsCommentBox extends StatelessWidget {
+  const WsCommentBox({super.key, required this.controller, this.send = false, this.enabled = true, this.hint});
   final NxCommentsController controller;
+
+  /// Show the send button (the task page). Off in the time log.
+  final bool send;
+  final bool enabled;
+  final String? hint;
 
   Future<void> _attach(BuildContext context, String source) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -692,7 +688,9 @@ class _LogNote extends StatelessWidget {
       listenable: Listenable.merge([controller, controller.focus]),
       builder: (context, _) {
         final c = controller;
+        final p = c.keyPrefix;
         final focused = c.focus.hasFocus;
+        final reply = c.replyTo;
         Widget tool(String key, IconData icon, String tip, VoidCallback onTap) => IconButton(
               key: ValueKey(key),
               tooltip: tr(tip),
@@ -711,16 +709,44 @@ class _LogNote extends StatelessWidget {
             border: Border.all(color: focused ? cs.primary : cs.outlineVariant.withValues(alpha: 0.6), width: focused ? 1.5 : 1),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            if (reply != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2, right: 4),
+                child: Row(children: [
+                  Icon(NxI.arrowBendUpLeft, size: 14, color: cs.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${tr('ตอบกลับ')} ${reply['user_name'] ?? reply['author_name'] ?? ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(color: cs.primary, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  InkResponse(radius: 14, onTap: c.cancelReply, child: Icon(NxI.x, size: 14, color: cs.onSurfaceVariant)),
+                ]),
+              ),
+            if (c.error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2, right: 4),
+                child: Row(children: [
+                  Icon(NxI.warningCircle, size: 14, color: cs.error),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(tr(c.error!), style: theme.textTheme.labelSmall?.copyWith(color: cs.error))),
+                  InkResponse(radius: 14, onTap: c.clearError, child: Icon(NxI.x, size: 14, color: cs.onSurfaceVariant)),
+                ]),
+              ),
             NxMentionField(
               controller: c,
               text: c.text,
               focus: c.focus,
-              fieldKey: const ValueKey('ws-log-comment-input'),
-              hint: 'พิมพ์ @ เพื่อกล่าวถึง (ไม่บังคับ)',
+              enabled: enabled,
+              fieldKey: ValueKey('${p}comment-input'),
+              hint: hint ?? (send ? 'เขียนคอมเมนต์… พิมพ์ @ เพื่อกล่าวถึง' : 'พิมพ์ @ เพื่อกล่าวถึง (ไม่บังคับ)'),
               suggestionsAbove: false,
               // One box only: the field itself has no frame inside the note box.
               decoration: InputDecoration(
-                hintText: tr('พิมพ์ @ เพื่อกล่าวถึง (ไม่บังคับ)'),
+                hintText: tr(hint ?? (send ? 'เขียนคอมเมนต์… พิมพ์ @ เพื่อกล่าวถึง' : 'พิมพ์ @ เพื่อกล่าวถึง (ไม่บังคับ)')),
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
@@ -747,22 +773,38 @@ class _LogNote extends StatelessWidget {
                 ]),
               ),
             Row(children: [
-              tool('ws-log-attach-camera', NxI.camera, 'ถ่ายรูป', () => _attach(context, 'camera')),
-              tool('ws-log-attach-gallery', NxI.images, 'เลือกรูป', () => _attach(context, 'gallery')),
-              tool('ws-log-attach-file', NxI.paperclip, 'แนบไฟล์', () => _attach(context, 'file')),
-              if (c.api.mentionUsers != null) tool('ws-log-mention', NxI.at, 'กล่าวถึง (@)', c.typeAt),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(
-                    tr('โพสต์เป็นคอมเมนต์'),
-                    textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+              tool('${p}attach-camera', NxI.camera, 'ถ่ายรูป', () => _attach(context, 'camera')),
+              tool('${p}attach-gallery', NxI.images, 'เลือกรูป', () => _attach(context, 'gallery')),
+              tool('${p}attach-file', NxI.paperclip, 'แนบไฟล์', () => _attach(context, 'file')),
+              if (c.api.mentionUsers != null) tool('${p}mention', NxI.at, 'กล่าวถึง (@)', c.typeAt),
+              if (send) ...[
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.only(right: 2, bottom: 2),
+                  child: IconButton.filled(
+                    key: ValueKey('${p}comment-send'),
+                    tooltip: tr(c.hasUploading ? 'รออัปโหลดให้เสร็จ' : 'ส่ง'),
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 17,
+                    onPressed: enabled && c.canSend ? c.send : null,
+                    icon: c.sending
+                        ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
+                        : const Icon(NxI.paperPlaneTilt),
                   ),
                 ),
-              ),
+              ] else
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      tr('โพสต์เป็นคอมเมนต์'),
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                ),
             ]),
           ]),
         );

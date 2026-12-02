@@ -11,6 +11,7 @@ class NxI {
   NxI._();
 
   static const chartGantt = LucideIcons300.chartGantt;
+  static const arrowBendUpLeft = LucideIcons300.reply;
   static const slidersHorizontal = LucideIcons300.slidersHorizontal;
   static const flagBanner = LucideIcons300.flag;
   static const plusCircle = LucideIcons300.circlePlus;
