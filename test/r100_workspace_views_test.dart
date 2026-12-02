@@ -14,6 +14,7 @@ import 'package:nextx_mobile/screens/workspace/task_detail_screen.dart';
 import 'package:nextx_mobile/screens/workspace/workspace_board_screen.dart';
 import 'package:nextx_mobile/screens/workspace/workspace_home_screen.dart';
 import 'package:nextx_mobile/screens/workspace/ws_views.dart';
+import 'package:nextx_mobile/screens/workspace/ws_detail_parts.dart' show WsReadMore;
 import 'package:nextx_mobile/widgets/comments/nx_comment_composer.dart' show debugCommentFilePicker;
 import 'dart:typed_data';
 
@@ -410,6 +411,50 @@ void main() {
       expect(w['work_description'], 'แก้หน้า login เสร็จแล้ว');
       expect(_json(a.calls.firstWhere((c) => c.method == 'PUT' && c.path == '/api/boards/1/tasks/1'))['status_id'], 2);
       expect('${_json(a.calls.firstWhere((c) => c.method == 'POST' && c.path == '/api/boards/1/tasks/1/comments'))['body']}', contains('แก้หน้า login'));
+    });
+
+    testWidgets('task page: big stopwatch + log-time bar at the bottom, long description folds', (tester) async {
+      final long = List.generate(20, (i) => '<p>บรรทัดที่ ${i + 1} ของคำอธิบาย</p>').join() + '<p><img src="/uploads/boards/1/shot.png"></p>';
+      SharedPreferences.setMockInitialValues({});
+      final adapter = FakeNextxAdapter({
+        'GET /api/boards/1/tasks': {'list': [{...task, 'description': long}]},
+        'GET /api/boards/1/statuses': statuses,
+        'GET /api/boards/1/epics': {'list': []},
+        'GET /api/users': {'list': []},
+        'GET /api/boards/1/items/task/1/watchers': {'list': []},
+        'GET /api/boards/1/items/task/1/links': {'list': []},
+        'GET /api/boards/1/items/task/1/smart-checklist': {'items': []},
+        'GET /api/boards/1/tasks/1/comments': {'list': []},
+        'GET /api/boards/1/tasks/1/worklogs': {'list': []},
+        'GET /api/boards/1/activity': {'list': []},
+      });
+      final config = AppConfig()..debugOverrideSession(_session);
+      config.apiClient.debugSetHttpAdapter(adapter);
+      tester.view.physicalSize = const Size(430, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: TaskDetailScreen(task: task))));
+      await _settle(tester, 20);
+      // Bottom bar with two big buttons.
+      expect(find.byKey(const ValueKey('ws-time-bar')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('ws-time-bar')), matching: find.text('เริ่มจับเวลา')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('ws-time-bar')), matching: find.byKey(const ValueKey('ws-log-time'))), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ws-timer')));
+      await _settle(tester, 4);
+      expect(find.textContaining('หยุด'), findsWidgets, reason: 'running stopwatch turns into a red stop button with the clock');
+      // Description folded to ~6 lines; "แสดงเพิ่มเติม" opens it, "ย่อ" folds it again.
+      expect(find.text('บรรทัดที่ 1 ของคำอธิบาย'), findsOneWidget);
+      final rm = find.byKey(const ValueKey('ws-read-more'));
+      expect(rm, findsOneWidget);
+      expect(find.text('แสดงเพิ่มเติม'), findsOneWidget);
+      final foldedH = tester.getSize(find.ancestor(of: find.text('บรรทัดที่ 1 ของคำอธิบาย'), matching: find.byType(WsReadMore))).height;
+      await tester.ensureVisible(rm);
+      await tester.tap(rm);
+      await _settle(tester, 10);
+      expect(find.text('ย่อ'), findsOneWidget);
+      final openH = tester.getSize(find.byType(WsReadMore)).height;
+      expect(openH > foldedH * 2, isTrue);
+      expect(find.byKey(const ValueKey('html-img-https://moainext.moai-crm.com/uploads/boards/1/shot.png')), findsOneWidget, reason: 'picture in the description is drawn');
     });
 
     testWidgets('no status change and no text → only the worklog', (tester) async {

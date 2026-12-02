@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -155,9 +156,12 @@ class WsTimeCard extends StatelessWidget {
 }
 
 class WsTaskTimer extends StatefulWidget {
-  const WsTaskTimer({super.key, required this.prefsKey, required this.onStop});
+  const WsTaskTimer({super.key, required this.prefsKey, required this.onStop, this.big = false});
 
   final String prefsKey;
+
+  /// Large button for the task page's bottom bar (start = outlined, running = red with the clock).
+  final bool big;
 
   /// Called with the elapsed minutes (≥ 1) when stopped.
   final ValueChanged<int> onStop;
@@ -218,6 +222,31 @@ class _WsTaskTimerState extends State<WsTaskTimer> {
     String two(int n) => n.toString().padLeft(2, '0');
     final d = running ? DateTime.now().difference(_started!) : Duration.zero;
     final label = running ? '${d.inHours > 0 ? '${d.inHours}:' : ''}${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}' : tr('จับเวลา');
+    if (widget.big) {
+      final style = ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size.fromHeight(50)),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+        // Keep the app font (Thai); only size / weight / even-width digits change.
+        textStyle: WidgetStatePropertyAll(
+          Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      );
+      return running
+          ? FilledButton.icon(
+              key: const ValueKey('ws-timer'),
+              onPressed: _toggle,
+              style: style.copyWith(backgroundColor: WidgetStatePropertyAll(cs.error), foregroundColor: WidgetStatePropertyAll(cs.onError)),
+              icon: const Icon(NxI.stop, size: 18),
+              label: Text('${tr('หยุด')} $label'),
+            )
+          : OutlinedButton.icon(
+              key: const ValueKey('ws-timer'),
+              onPressed: _toggle,
+              style: style.copyWith(side: WidgetStatePropertyAll(BorderSide(color: cs.primary, width: 1.4))),
+              icon: const Icon(NxI.play, size: 18),
+              label: Text(tr('เริ่มจับเวลา')),
+            );
+    }
     return Padding(
       padding: EdgeInsets.zero,
       child: TextButton.icon(
@@ -905,5 +934,110 @@ class WsSection extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Long text folded to about [lines] lines with a soft fade and "แสดงเพิ่มเติม" / "ย่อ".
+/// Pictures count by height, so a big picture folds too.
+class WsReadMore extends StatefulWidget {
+  const WsReadMore({super.key, required this.child, this.lines = 6, this.lineHeight = 24});
+  final Widget child;
+  final int lines;
+  final double lineHeight;
+
+  @override
+  State<WsReadMore> createState() => _WsReadMoreState();
+}
+
+class _WsReadMoreState extends State<WsReadMore> {
+  bool _open = false;
+  double? _full;
+
+  double get _max => widget.lines * widget.lineHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final long = (_full ?? 0) > _max + widget.lineHeight * 0.5;
+    final measured = _MeasureSize(
+      onSize: (sz) {
+        if (_full == null || (sz.height - _full!).abs() > 1) setState(() => _full = sz.height);
+      },
+      child: widget.child,
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AnimatedSize(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: _open || !long
+            ? ConstrainedBox(constraints: BoxConstraints(maxHeight: _open || _full == null ? double.infinity : _max + widget.lineHeight), child: measured)
+            : Stack(children: [
+                SizedBox(
+                  height: _max,
+                  child: ClipRect(
+                    child: OverflowBox(alignment: Alignment.topCenter, maxHeight: double.infinity, child: measured),
+                  ),
+                ),
+                // Fade the last line into the card.
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: widget.lineHeight * 1.6,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [cs.surface.withValues(alpha: 0), cs.surface],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+      ),
+      if (long)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('ws-read-more'),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 4)),
+            onPressed: () => setState(() => _open = !_open),
+            icon: AnimatedRotation(turns: _open ? 0.5 : 0, duration: const Duration(milliseconds: 200), child: const Icon(NxI.caretDown, size: 16)),
+            label: Text(tr(_open ? 'ย่อ' : 'แสดงเพิ่มเติม')),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// Reports its child's laid-out size.
+class _MeasureSize extends SingleChildRenderObjectWidget {
+  const _MeasureSize({required this.onSize, required super.child});
+  final ValueChanged<Size> onSize;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasure(onSize);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasure renderObject) => renderObject.onSize = onSize;
+}
+
+class _RenderMeasure extends RenderProxyBox {
+  _RenderMeasure(this.onSize);
+  ValueChanged<Size> onSize;
+  Size? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final s = child?.size ?? size;
+    if (s != _last) {
+      _last = s;
+      WidgetsBinding.instance.addPostFrameCallback((_) => onSize(s));
+    }
   }
 }

@@ -970,6 +970,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
     final pickedRows = [for (final c in children) if (_picked.contains('${c['id']}')) c];
     final scaffold = NxScrollScaffold(
+      bottomNavigationBar: _online && !_isEpic && _picked.isEmpty ? _timeBar(context) : null,
       // Board in the header; the key shows once, in the path below.
       header: NxAppHeader(
         title: '${_item['board_name'] ?? wsDisplayCode(_code ?? '')}',
@@ -1190,16 +1191,55 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     );
   }
 
+  // Figures only — the stopwatch and "ลงเวลา" are the big buttons in the bottom bar.
   Widget _timeCard() => WsTimeCard(
     spent: wsInt(_item['time_spent_minutes']) ?? 0,
     estimate: wsInt(_item['original_estimate_minutes']),
     remaining: wsInt(_item['time_remaining_minutes']),
-    onLog: _logTime,
-    timer: WsTaskTimer(
-      prefsKey: '${_boardId}_$_id',
-      onStop: (m) => _logTime(minutes: m),
-    ),
   );
+
+  /// Bottom bar, always in reach: start / stop the stopwatch, and log time.
+  Widget _timeBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Container(
+      key: const ValueKey('ws-time-bar'),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: theme.brightness == Brightness.dark ? 0.3 : 0.06), blurRadius: 16, offset: const Offset(0, -4))],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(children: [
+            Expanded(
+              child: WsTaskTimer(
+                big: true,
+                prefsKey: '${_boardId}_$_id',
+                onStop: (m) => _logTime(minutes: m),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('ws-log-time'),
+                onPressed: () => _logTime(),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  textStyle: theme.textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                icon: const Icon(NxI.clock, size: 18),
+                label: Text(tr('ลงเวลา')),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 
   Widget _epicTime(List<Map<String, dynamic>> children) {
     var spent = 0, est = 0;
@@ -1223,7 +1263,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       trailing: _online && !rich ? IconButton(tooltip: tr('แก้ไข'), icon: const Icon(NxI.pencilSimple, size: 18), onPressed: _editDescription) : null,
       child: desc.trim().isEmpty
           ? Text(tr('ไม่มีคำอธิบาย'), style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))
-          : NxHtmlView(html: desc, style: theme.textTheme.bodyLarge),
+          // About 6 lines, then "แสดงเพิ่มเติม" / "ย่อ".
+          : WsReadMore(key: ValueKey('ws-desc-${desc.hashCode}'), child: NxHtmlView(html: desc, style: theme.textTheme.bodyLarge)),
     );
   }
 
