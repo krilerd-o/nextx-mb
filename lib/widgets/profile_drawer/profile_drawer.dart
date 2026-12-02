@@ -804,11 +804,11 @@ class _ProfileCard extends StatelessWidget {
                 Stack(clipBehavior: Clip.none, children: [
                   CircleAvatar(
                     radius: 30,
-                    backgroundColor: cs.primary.withValues(alpha: 0.16),
+                    backgroundColor: cs.primaryContainer,
                     backgroundImage: image,
                     onBackgroundImageError: image == null ? null : (_, _) {},
                     child: image == null
-                        ? Text(name.characters.take(1).toString().toUpperCase(), style: theme.textTheme.titleLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w800))
+                        ? Text(name.characters.take(1).toString().toUpperCase(), style: theme.textTheme.titleLarge?.copyWith(color: cs.onPrimaryContainer, fontWeight: FontWeight.w800))
                         : null,
                   ),
                   Positioned(

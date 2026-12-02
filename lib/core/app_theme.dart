@@ -9,8 +9,8 @@ import 'ui_font.dart';
 class AppTheme {
   AppTheme._();
 
-  /// Default accent (orange) — same as AppConfig.accentOptions[0].
-  static const Color primary = Color(0xFFEA580C);
+  /// Default accent (pastel peach) — same as AppConfig.accentOptions[18].
+  static const Color primary = Color(0xFFFB923C);
 
   static const Color ink = Color(0xFF1C1C1E);
   static const Color inkSecondary = Color(0xFF6B7280);
@@ -231,7 +231,8 @@ class AppTheme {
         shape: const StadiumBorder(),
         backgroundColor: isDark ? const Color(0xFF2A2B36) : const Color(0xFFF2F2F7),
         selectedColor: scheme.primary,
-        checkmarkColor: Colors.white,
+        // White on deep accents, ink on pastels (the default peach included).
+        checkmarkColor: scheme.onPrimary,
         labelStyle: TextStyle(
           fontFamily: family,
           fontFamilyFallback: fallback,
@@ -242,7 +243,7 @@ class AppTheme {
           fontFamily: family,
           fontFamilyFallback: fallback,
           fontWeight: FontWeight.w500,
-          color: Colors.white,
+          color: scheme.onPrimary,
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
