@@ -39,6 +39,7 @@ import '../../widgets/nx_measure_size.dart';
 import '../../core/i18n.dart';
 import '../../widgets/nx_refresh.dart';
 import '../../widgets/nx_tip_banner.dart';
+import '../../widgets/review/review_common.dart' show ReviewScoreChip;
 
 class EntityListScreen extends StatefulWidget {
   const EntityListScreen({
@@ -66,6 +67,54 @@ class _EntityListScreenState extends State<EntityListScreen> {
 
   /// Ids picked in multi-select mode (long-press a row).
   final Set<String> _picked = {};
+
+  /// Case / job: latest customer review per record id (list stars).
+  final Map<String, ReviewScoreBrief> _reviewScores = {};
+
+  static const _reviewModules = {'case', 'job'};
+
+  /// Stars of a loaded page in one batched call (`/api/service-review/scores`)
+  /// for rows that do not carry `review_score` themselves. Fails silently.
+  Future<void> _loadReviewScores(List<Map<String, dynamic>> rows) async {
+    if (!_reviewModules.contains(widget.module) || rows.isEmpty) return;
+    final ids = <String>[];
+    for (final r in rows) {
+      final id = r['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      if (r.containsKey('review_score')) {
+        final own = ReviewScoreBrief.fromRow(r);
+        if (own != null) _reviewScores[id] = own;
+        continue;
+      }
+      ids.add(id);
+    }
+    if (ids.isEmpty) {
+      if (mounted) setState(() {});
+      return;
+    }
+    try {
+      final got = await context.read<AppConfig>().apiClient.getReviewScores(widget.module, ids);
+      if (!mounted) return;
+      setState(() {
+        for (final id in ids) {
+          final b = got[id];
+          if (b == null) {
+            _reviewScores.remove(id);
+          } else {
+            _reviewScores[id] = b;
+          }
+        }
+      });
+    } catch (_) {
+      // No review API / no access: the list shows without stars.
+    }
+  }
+
+  Widget? _reviewChip(String id) {
+    final b = _reviewScores[id];
+    if (b == null || b.score == null) return null;
+    return ReviewScoreChip(key: ValueKey('list-review-$id'), score: b.score!, overdue: b.followUpOverdue);
+  }
 
   List<Map<String, dynamic>> get _visible => [
     for (final r in _items)
@@ -850,6 +899,7 @@ class _EntityListScreenState extends State<EntityListScreen> {
         _refreshing = false;
         _loadingMore = false;
       });
+      _loadReviewScores(page.items);
     } catch (e) {
       if (!mounted) return;
       if (_query.has('scope', 'mine')) {
@@ -1231,12 +1281,14 @@ class _EntityListScreenState extends State<EntityListScreen> {
                   module: widget.module,
                   onTap: open,
                   onLongPress: () => _rowActions(row),
+                  accessory: _reviewChip(id),
                 )
               : NxEntityRow.fromRow(
                   row,
                   module: widget.module,
                   onLongPress: () => _rowActions(row),
                   onTap: open,
+                  accessory: _reviewChip(id),
                 );
           final decorated = picked
               ? DecoratedBox(

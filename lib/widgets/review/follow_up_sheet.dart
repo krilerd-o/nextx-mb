@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
+import '../../core/nx_page_route.dart';
+import '../../screens/deep_link_loaders.dart';
 import '../../services/api_client.dart';
 import '../app_bottom_sheet.dart';
 import '../nx_icons.dart';
@@ -25,11 +27,14 @@ Future<ServiceReview?> showFollowUpSheet(BuildContext context, {required Service
 String? followUpError(String status, String note) => status == 'done' && note.trim().isEmpty ? 'กรุณาบันทึกผลการติดตาม' : null;
 
 class FollowUpSheet extends StatefulWidget {
-  const FollowUpSheet({super.key, required this.review, this.save});
+  const FollowUpSheet({super.key, required this.review, this.save, this.createCase});
   final ServiceReview review;
 
   /// Test seam: replaces `PATCH …/follow-up`.
   final Future<ServiceReview> Function(String status, String note)? save;
+
+  /// Test seam: replaces `POST …/follow-up-case`.
+  final Future<ReviewFollowUpCase> Function(Object reviewId)? createCase;
 
   @override
   State<FollowUpSheet> createState() => _FollowUpSheetState();
@@ -40,6 +45,41 @@ class _FollowUpSheetState extends State<FollowUpSheet> {
   late final _note = TextEditingController(text: widget.review.followUpNote);
   bool _tried = false;
   bool _busy = false;
+  bool _caseBusy = false;
+
+  /// "สร้างเคสติดตาม": a new case for the complaint, linked to the review.
+  /// Snackbar with its number and "เปิด"; 403 (no case menu) shows the
+  /// server's message.
+  Future<void> _createCase() async {
+    final id = widget.review.id;
+    if (id == null || _caseBusy) return;
+    setState(() => _caseBusy = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final nav = Navigator.of(context, rootNavigator: true);
+    try {
+      final c = widget.createCase != null ? await widget.createCase!(id) : await context.read<AppConfig>().apiClient.createReviewFollowUpCase(id);
+      HapticFeedback.mediumImpact();
+      notifyReviewChanged();
+      final no = c.caseNo.isNotEmpty ? c.caseNo : '#${c.caseId}';
+      messenger?.showSnackBar(SnackBar(
+        key: const ValueKey('follow-up-case-snack'),
+        content: Text(tr('สร้างเคสติดตาม $no แล้ว')),
+        action: c.caseId.isEmpty
+            ? null
+            : SnackBarAction(
+                label: tr('เปิด'),
+                onPressed: () {
+                  if (nav.mounted) nxPush<void>(nav.context, EntityByIdLoader(module: 'case', id: c.caseId), root: true);
+                },
+              ),
+      ));
+      if (mounted) Navigator.of(context).pop(c.review ?? widget.review);
+    } catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(reviewErrorText(e))));
+    } finally {
+      if (mounted) setState(() => _caseBusy = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -87,7 +127,16 @@ class _FollowUpSheetState extends State<FollowUpSheet> {
           NxStarRating(value: r.overallScore ?? 0, size: 18),
           Text(reviewScoreLabel(r.overallScore), style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurface, fontWeight: FontWeight.w700)),
           if (r.contactRequest) ReviewPill(icon: NxI.phoneCall, label: tr('ขอให้ติดต่อกลับ'), color: kReviewInfo),
+          if (r.followUpOverdue) const ReviewOverduePill(key: ValueKey('follow-up-overdue')),
         ]),
+        if (r.followUpDueAt != null && reviewDate(r.followUpDueAt).isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            '${tr('ครบกำหนดติดตาม')} ${reviewDate(r.followUpDueAt)}',
+            key: const ValueKey('follow-up-due'),
+            style: theme.textTheme.bodySmall?.copyWith(color: r.followUpOverdue ? kReviewBad : cs.onSurfaceVariant),
+          ),
+        ],
         if (r.comment.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text('“${r.comment}”', style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
@@ -119,6 +168,16 @@ class _FollowUpSheetState extends State<FollowUpSheet> {
           onPressed: _busy ? null : _save,
           child: Text(tr('บันทึก')),
         ),
+        if (r.id != null) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('follow-up-create-case'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+            onPressed: _busy || _caseBusy ? null : _createCase,
+            icon: _caseBusy ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(NxI.headset, size: 18),
+            label: Text(tr('สร้างเคสติดตาม')),
+          ),
+        ],
       ],
     );
   }
