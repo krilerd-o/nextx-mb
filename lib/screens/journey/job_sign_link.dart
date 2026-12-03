@@ -266,6 +266,49 @@ Future<bool> confirmRegeneratePublicLink(BuildContext context) async {
   return ok == true;
 }
 
+/// Makes (or returns) the job's customer signing link → (token, pdf path).
+/// Throws [StateError] when the server gives no token.
+Future<(String, String?)> requestJobPublicLink(ApiClient api, String jobId) async {
+  final r = await api.jobPublicLink(jobId);
+  var token = '${r['token'] ?? ''}'.trim();
+  if (token.isEmpty) {
+    // Older servers: only the path.
+    final m = RegExp(r'/public/job/([A-Za-z0-9]+)').firstMatch('${r['path'] ?? ''}');
+    token = m?.group(1) ?? '';
+  }
+  if (token.isEmpty) throw StateError('no token');
+  return (token, r['pdf_path']?.toString());
+}
+
+/// "ลิงก์ให้ลูกค้าเซ็น" from anywhere (the record dock): the job's link —
+/// made first when there is none — in the share / QR sheet.
+Future<void> openJobSignLink(BuildContext context, {required String jobId, required Map<String, dynamic> row, VoidCallback? onCreated}) async {
+  final api = context.read<AppConfig>().apiClient;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  var token = '${row['public_token'] ?? ''}'.trim();
+  String? pdfPath;
+  if (token.isEmpty) {
+    try {
+      (token, pdfPath) = await requestJobPublicLink(api, jobId);
+      HapticFeedback.mediumImpact();
+      onCreated?.call();
+    } catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(e is StateError ? tr('สร้างลิงก์ไม่สำเร็จ') : tr(journeyErrorText(e)))));
+      return;
+    }
+  }
+  if (!context.mounted) return;
+  final url = api.absoluteUrl('/public/job/$token');
+  final no = '${row['job_no'] ?? ''}'.trim();
+  final head = [if (no.isNotEmpty) '${tr('ใบสั่งงาน')} $no', tr('ลิงก์สำหรับลงนาม')].join(' · ');
+  await showPublicLinkSheet(
+    context,
+    url,
+    pdf: api.absoluteUrl(pdfPath ?? '/api/public/field-service/jobs/public/$token/birt-pdf'),
+    shareText: '$head\n$url',
+  );
+}
+
 /// The signing-link card of the job summary: status, the link itself
 /// (short chip), copy / share / open / QR, and a confirmed regenerate.
 /// [embedded]: a block inside the ลายเซ็น section; otherwise its own card.
@@ -335,19 +378,12 @@ class _JobSignLinkCardState extends State<JobSignLinkCard> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _busy = true);
     try {
-      final r = await api.jobPublicLink(widget.jobId);
-      var token = '${r['token'] ?? ''}'.trim();
-      if (token.isEmpty) {
-        // Older servers: only the path.
-        final m = RegExp(r'/public/job/([A-Za-z0-9]+)').firstMatch('${r['path'] ?? ''}');
-        token = m?.group(1) ?? '';
-      }
-      if (token.isEmpty) throw StateError('no token');
+      final (token, pdfPath) = await requestJobPublicLink(api, widget.jobId);
       HapticFeedback.mediumImpact();
       if (!mounted) return;
       setState(() {
         _token = token;
-        _pdfPath = r['pdf_path']?.toString();
+        _pdfPath = pdfPath;
       });
       messenger?.showSnackBar(SnackBar(content: Text(tr(regenerate ? 'สร้างลิงก์ใหม่แล้ว — ลิงก์เดิมใช้ไม่ได้แล้ว' : 'สร้างลิงก์แล้ว'))));
       widget.onChanged?.call();

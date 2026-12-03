@@ -894,6 +894,16 @@ class _DocEmailSheetState extends State<DocEmailSheet> {
     );
   }
 
+  /// Estimated size of the document PDF when the server says it is too big
+  /// to attach (`pdf_estimate.large`, jobs with many photos) — it goes out
+  /// as a download link instead.
+  int? get _pdfLarge {
+    final e = _d?['pdf_estimate'];
+    if (e is! Map || e['large'] != true) return null;
+    final b = e['bytes'];
+    return b is num ? b.toInt() : int.tryParse('$b') ?? 0;
+  }
+
   Widget _attachments(ThemeData theme, ColorScheme cs, bool enabled) {
     final total = _files.fold<int>(0, (a, f) => a + f.length) + (_includePdf ? (widget.pdfSize ?? 0) : 0);
     final count = (_includePdf ? 1 : 0) + _files.length;
@@ -975,6 +985,21 @@ class _DocEmailSheetState extends State<DocEmailSheet> {
                 itemBuilder: (_, i) => cards[i],
               ),
             ),
+            if (_includePdf && _pdfLarge != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(NxI.link, size: 15, color: cs.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      tr('ไฟล์ใหญ่ (~{size}) จะส่งเป็นลิงก์ดาวน์โหลดแทนไฟล์แนบ').replaceAll('{size}', fmtFileSize(_pdfLarge!)),
+                      key: const ValueKey('compose-pdf-large'),
+                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                ]),
+              ),
             if (count == 0)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

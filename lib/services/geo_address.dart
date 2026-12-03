@@ -6,6 +6,16 @@ import 'package:geocoding/geocoding.dart';
 
 /// Place name / address for a coordinate, from the phone's own geocoder (no
 /// API key). Null when the device can't tell (offline, no service).
+/// A geocoder field without the junk some Android geocoders send: the text
+/// "null" (printed as "null null" on photo stamps), "Unnamed Road", blanks.
+String geoClean(String? s) {
+  final t = (s ?? '').trim();
+  if (t.isEmpty) return '';
+  final words = t.split(RegExp(r'\s+')).where((w) => w.toLowerCase() != 'null').join(' ').trim();
+  if (words.toLowerCase() == 'unnamed road') return '';
+  return words;
+}
+
 class GeoAddress {
   GeoAddress._();
 
@@ -57,7 +67,7 @@ class GeoAddress {
 
   /// `Lumpini Tower\n1168/111 Rama IV Rd\nThung Maha Mek` style lines.
   static String format(Placemark p) {
-    String c(String? s) => (s ?? '').trim();
+    String c(String? s) => geoClean(s);
     final lines = <String>[];
     void add(String s) {
       if (s.isEmpty) return;
@@ -95,7 +105,7 @@ class GeoAddressParts {
   final String postalCode;
 
   factory GeoAddressParts.fromPlacemark(Placemark p) {
-    String c(String? s) => (s ?? '').trim();
+    String c(String? s) => geoClean(s);
     final street = [c(p.subThoroughfare), c(p.thoroughfare)].where((e) => e.isNotEmpty).join(' ');
     // Thailand: subAdministrativeArea = อำเภอ/เขต; locality is sometimes the
     // อำเภอ, sometimes the ตำบล; subLocality = ตำบล/แขวง.

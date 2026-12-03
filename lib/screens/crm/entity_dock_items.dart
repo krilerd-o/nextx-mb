@@ -15,8 +15,62 @@ extension _EntityDock on _EntityDetailScreenState {
 
   List<Map<String, dynamic>> get _commentFiles => [for (final c in _comments) ...commentAttachments(c)];
 
-  List<Map<String, dynamic>> _recordPhotos() =>
-      widget.module == 'job' ? jobEvidencePhotos(_row) : _commentFiles.where(nxIsImageAttachment).toList();
+  /// The record's photos. Comment photos carry where they came from
+  /// (`_comment_id`, `created_at`) so they can be deleted and grouped by day.
+  List<Map<String, dynamic>> _recordPhotos() {
+    if (widget.module == 'job') return jobEvidencePhotos(_row);
+    return [
+      for (final c in _comments)
+        for (final a in commentAttachments(c))
+          if (nxIsImageAttachment(a))
+            {
+              ...a,
+              '_comment_id': c['id'],
+              if (a['created_at'] == null && (c['created_at'] ?? c['createdtime']) != null) 'created_at': c['created_at'] ?? c['createdtime'],
+              if (a['uploaded_by'] == null && (c['user_id'] ?? c['created_by']) != null) 'uploaded_by': c['user_id'] ?? c['created_by'],
+            },
+    ];
+  }
+
+  /// The photos button shows photos not on the server yet (orange).
+  List<NxDockItem> _withPendingPhotos(List<NxDockItem> items) {
+    final p = PhotoUploadCenter.instance.pendingFor(widget.module, _id);
+    final waiting = p.active + p.waiting + p.failed;
+    if (waiting == 0) return items;
+    return [for (final i in items) i.id == 'photos' ? i.copyWith(warn: true) : i];
+  }
+
+  /// Delete photos that came with comments: each comment is saved again
+  /// without them (its text stays; a photo-only comment keeps its text too).
+  Future<bool> _deleteCommentPhotos(List<Map<String, dynamic>> photos) async {
+    final api = context.read<AppConfig>().apiClient;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    String key(Map<String, dynamic> a) => '${a['id'] ?? ''}|${nxAttachmentUrl(a)}';
+    final byComment = <String, Set<String>>{};
+    for (final p in photos) {
+      final cid = p['_comment_id']?.toString();
+      if (cid == null || cid.isEmpty) continue;
+      (byComment[cid] ??= {}).add(key(p));
+    }
+    if (byComment.isEmpty) return false;
+    var ok = 0;
+    Object? error;
+    for (final e in byComment.entries) {
+      final c = _comments.firstWhere((c) => '${c['id']}' == e.key, orElse: () => const {});
+      if (c.isEmpty) continue;
+      final keep = [for (final a in commentAttachments(c)) if (!e.value.contains(key(a))) a];
+      try {
+        await api.updateEntityComment(widget.module, _id, c['id'] as Object, '${c['body'] ?? c['comment'] ?? ''}', attachments: keep);
+        ok++;
+      } catch (err) {
+        error = err;
+      }
+    }
+    if (mounted) await _reloadComments();
+    if (error != null) messenger?.showSnackBar(SnackBar(content: Text(tr(formatApiError(error)))));
+    if (ok > 0) messenger?.showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(tr('ลบ ${photos.length} รูปแล้ว'))));
+    return ok > 0;
+  }
 
   /// Scroll to a section of the primary tab (switching to it first).
   void _dockScroll(String id) {
@@ -29,26 +83,74 @@ extension _EntityDock on _EntityDetailScreenState {
     });
   }
 
-  Future<void> _openPhotos(bool canEdit) {
-    return openRecordPhotos(
+  Future<void> _openPhotos(bool canEdit) async {
+    final job = widget.module == 'job';
+    await openRecordPhotos(
       context,
       module: widget.module,
       id: _id,
       photos: _recordPhotos(),
       canEdit: canEdit,
-      title: widget.module == 'job' ? 'รูปภาพงาน' : 'รูปภาพ',
+      title: job ? 'รูปภาพงาน' : 'รูปภาพ',
+      onDeleteMany: !canEdit || job ? null : _deleteCommentPhotos,
+      // Text under each photo in the document (job): not chosen yet = the
+      // template's old look (template 2 shows everything, template 1 the name).
+      captionMode: job && '${_row['photo_caption_mode'] ?? ''}'.isNotEmpty ? '${_row['photo_caption_mode']}' : null,
+      captionDefault: '${_row['template_key'] ?? ''}'.toLowerCase() == 'template2' ? 'full' : 'name',
+      // May run after the photos page (or this page) was closed: an upload
+      // that ends in the background.
       reload: () async {
+        if (!mounted) return const [];
         await _reload();
-        _jc?.load();
-        return _recordPhotos();
+        return mounted ? _recordPhotos() : const [];
       },
     );
+  }
+
+  /// "ลายเซ็น": sign what is still missing right away (one missing → its
+  /// page; both → ask who signs); all signed → show the section.
+  Future<void> _signJob(bool canEdit) async {
+    final missing = jobReportMissing(_row, slots: _jc?.signatureSlots ?? const []);
+    if (!canEdit || missing.isEmpty) {
+      if (_journey) return _dockScroll('signatures');
+      if (missing.isEmpty) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(tr('ลงนามครบแล้ว'))));
+      }
+      return;
+    }
+    var role = missing.first;
+    if (missing.length > 1) {
+      final picked = await showAppBottomSheet<String>(
+        context: context,
+        title: tr('ใครลงนาม?'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final r in missing)
+              ListTile(
+                key: ValueKey('job-sign-pick-$r'),
+                leading: Icon(r == 'technician' ? NxI.wrench : NxI.user),
+                title: Text(tr(jobSignerTitle(r).th)),
+                subtitle: Text(jobSignerTitle(r).en),
+                trailing: const Icon(NxI.caretRight, size: 18),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                onTap: () => Navigator.of(context).pop(r),
+              ),
+          ]),
+        ),
+      );
+      if (picked == null || !mounted) return;
+      role = picked;
+    }
+    if (!mounted) return;
+    final ok = await signJobReport(context, jobId: _id, row: _row, role: role);
+    if (ok && mounted) await _reload();
   }
 
   Future<void> _openFiles() {
     return nxPush<void>(
       context,
-      _RecordFilesPage(
+      RecordFilesScreen(
         title: entityTitle(_row, module: widget.module),
         files: () => _comments,
         onAdd: _quickAttach,
@@ -124,12 +226,11 @@ extension _EntityDock on _EntityDetailScreenState {
         final canInspect = MenuAccess.allow(session, MenuAccess.inspection);
         return [
           photosItem,
-          if (_journey) ...[
-            NxDockItem('signatures', NxI.signature, 'ลายเซ็น', () => _dockScroll('signatures')),
-            NxDockItem('report', NxI.clipboardText, 'รายงาน', () => _dockScroll('report')),
-          ] else
-            pdf,
+          NxDockItem('signatures', NxI.signature, 'ลายเซ็น', () => _signJob(canEdit)),
+          if (_journey) NxDockItem('report', NxI.clipboardText, 'รายงาน', () => _dockScroll('report')) else pdf,
           ?(primary ?? edit),
+          if (_journey) NxDockItem('signatures-view', NxI.signature, 'ดูส่วนลายเซ็น', () => _dockScroll('signatures'), moreOnly: true),
+          if (canEdit) NxDockItem('sign-link', NxI.link, 'ลิงก์ให้ลูกค้าเซ็น', () => openJobSignLink(context, jobId: _id, row: _row, onCreated: _reload), moreOnly: true),
           if (_journey) NxDockItem('pdf', NxI.filePdf, 'เอกสาร PDF', () => _hasDocumentTab ? _goTab('document') : openRecordDocument(context, m, {..._row, 'id': _id}), moreOnly: true),
           if (canEdit) NxDockItem('email', NxI.envelope, 'ส่งอีเมล', () => showDocEmailSheet(context, kind: 'job', id: _id, docNo: _row['job_no']?.toString()), moreOnly: true),
           if (_journey) ...[
@@ -192,9 +293,14 @@ extension _EntityDock on _EntityDetailScreenState {
           if (_journey && canEdit && !isQuotationFinished(_row)) NxDockItem('cancel', NxI.x, 'ยกเลิกใบเสนอราคา', () => _journeyAction('cancel'), danger: true),
         ];
       case 'inspection':
+        final signed = '${_row['technician_signature'] ?? ''}'.trim().isNotEmpty;
         return [
           NxDockItem('checklist', NxI.listChecks, 'เช็กลิสต์', () => _goTab('checklist')),
           photosItem,
+          if (canEdit && !signed)
+            NxDockItem('sign', NxI.signature, 'ลายเซ็น', () async {
+              if (await useMyInspectionSignature(context, _id) && mounted) await _reload();
+            }),
           pdf,
           ?edit,
           ...tail(withEdit: false),
@@ -307,38 +413,5 @@ extension _EntityDock on _EntityDetailScreenState {
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
     }
-  }
-}
-
-/// Every file of a record on one page (the dock's "ไฟล์").
-class _RecordFilesPage extends StatefulWidget {
-  const _RecordFilesPage({required this.title, required this.files, required this.onAdd});
-  final String title;
-  final List<Map<String, dynamic>> Function() files;
-  final Future<void> Function() onAdd;
-
-  @override
-  State<_RecordFilesPage> createState() => _RecordFilesPageState();
-}
-
-class _RecordFilesPageState extends State<_RecordFilesPage> {
-  Future<void> _add() async {
-    await widget.onAdd();
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      key: const ValueKey('record-files-page'),
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(64),
-        child: SafeArea(bottom: false, child: NxAppHeader(title: tr('ไฟล์ทั้งหมด'), subtitle: widget.title)),
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
-        children: [EntityFilesPanel(comments: widget.files(), onAdd: _add)],
-      ),
-    );
   }
 }
