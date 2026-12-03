@@ -114,6 +114,12 @@ const highImportanceChannel = AndroidNotificationChannel(
     for (final c in key.codeUnits) {
       h = (h * 31 + c) & 0x7fffffff;
     }
+    // Team alerts (assigned / note mention / SLA) keep their own slot so a
+    // customer message for the same chat can't replace them.
+    if (omniPushIsAlert(data)) {
+      h = (h * 31 + 7) & 0x7fffffff;
+      return (id: h, tag: 'omni-alert-$omni');
+    }
     return (id: h, tag: 'omni-$omni');
   }
   final isChatMessage = event == 'chat_message' || event == 'chat_mention' || (event.isEmpty && '${data['url'] ?? ''}'.contains('room='));
@@ -154,7 +160,7 @@ bool shouldShowLocalForeground({required bool ios, required bool hasNotification
 /// conversation): the message is already visible, no banner.
 bool isPushForOpenChat(Map<String, dynamic> data) {
   final omni = omniPushConversation(data);
-  if (omni != null && omni.isNotEmpty) return omni == OmniOpenConversation.id;
+  if (omni != null && omni.isNotEmpty) return !omniPushIsAlert(data) && omni == OmniOpenConversation.id;
   final event = '${data['event'] ?? ''}'.trim();
   final isChat = event == 'chat_message' || event == 'chat_mention' || (event.isEmpty && '${data['url'] ?? ''}'.contains('room='));
   if (!isChat) return false;

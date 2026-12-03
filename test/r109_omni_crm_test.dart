@@ -15,6 +15,7 @@ import 'package:nextx_mobile/core/omni/omni.dart';
 import 'package:nextx_mobile/core/omni/omni_case.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/services/api_client.dart' show extractMapList;
+import 'package:nextx_mobile/services/device_push_service.dart' show foregroundNotificationSlot, isPushForOpenChat;
 import 'package:nextx_mobile/screens/omni/omni_conversation_screen.dart';
 import 'package:nextx_mobile/screens/omni/omni_record_chats_section.dart';
 
@@ -142,12 +143,12 @@ Map<String, Object?> _base() => {
       },
     };
 
-Future<(FakeNextxAdapter, AppConfig)> _pump(WidgetTester tester, Widget screen, {Map<String, Object?> extra = const {}, Map<String, int> status = const {}, Map<String, Map<String, Object?>>? errors}) async {
+Future<(FakeNextxAdapter, AppConfig)> _pump(WidgetTester tester, Widget screen, {Map<String, Object?> extra = const {}, Map<String, int> status = const {}, Map<String, Map<String, Object?>>? errors, SessionState session = _agent}) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = const Size(420, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final config = AppConfig()..debugOverrideSession(_agent);
+  final config = AppConfig()..debugOverrideSession(session);
   final adapter = FakeNextxAdapter({..._base(), ...extra}, statusFor: status, errorsFor: errors);
   config.apiClient.debugSetHttpAdapter(adapter);
   await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: screen)));
@@ -408,6 +409,182 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('omni-more-assign')));
       await _settle(tester, 10);
       expect(find.byKey(const ValueKey('omni-assign-me')), findsOneWidget);
+      await _settle(tester, 50);
+    });
+  });
+
+  group('web parity (members, alerts, gallery, store)', () {
+    test('assignment / note-mention alerts keep their own slot and show in the open chat', () {
+      final msg = {'event': 'social_message', 'url': '/social-platform?ch=5&cv=14'};
+      final assigned = {'event': 'social_assigned', 'link_extra': 'social_assigned', 'url': '/social-platform?ch=5&cv=14'};
+      expect(omniPushIsAlert(assigned), isTrue);
+      expect(omniPushIsAlert(msg), isFalse);
+      expect(foregroundNotificationSlot(assigned, fallbackId: 1).tag, 'omni-alert-14');
+      expect(foregroundNotificationSlot(msg, fallbackId: 1).tag, 'omni-14');
+      expect(foregroundNotificationSlot(assigned, fallbackId: 1).id, isNot(foregroundNotificationSlot(msg, fallbackId: 1).id));
+      OmniOpenConversation.id = '14';
+      expect(isPushForOpenChat(msg), isTrue);
+      expect(isPushForOpenChat(assigned), isFalse);
+    });
+
+    test('members: tag counts, search by name / tag / CRM label, roster notices', () {
+      final list = extractMapList((_base()['GET /api/social/conversations/14/members'] as Map)['list']);
+      expect(omniMemberTagCounts(list), [('ผู้ตัดสินใจ', 1), ('ฝ่ายบัญชี', 1)]);
+      expect([for (final m in omniFilterMembers(list, query: 'แพร ใจดี')) m['line_user_id']], [_u1]);
+      expect([for (final m in omniFilterMembers(list, tag: 'ฝ่ายบัญชี')) m['line_user_id']], [_u2]);
+      expect(omniFilterMembers(list, query: 'ไม่มีใคร'), isEmpty);
+      final roster = OmniMembersStatus({'list': list, 'sync': {'ok': true, 'mode': 'roster'}, 'sync_meta': {'roster_count': 4, 'sender_count': 2}});
+      expect(roster.rosterComplete, isTrue);
+      expect(roster.notice?.$1, 'ok');
+      expect(OmniMembersStatus({'list': list, 'openchat_limited': true}).notice?.$1, 'warn');
+      expect(OmniMembersStatus({'list': list, 'sync': {'ok': false, 'error': 'line_api'}}).notice?.$1, 'error');
+      expect(OmniMembersStatus({'list': list, 'roster_capability': {'capability': 'unavailable'}}).activityMode, isTrue);
+    });
+
+    test('images of the chat, store link, channel picture / nickname / status', () {
+      final ms = [
+        OmniMessage({'id': 1, 'direction': 'in', 'attachments': [{'kind': 'image', 'url': '/uploads/a.png'}]}),
+        OmniMessage({'id': 2, 'direction': 'note', 'attachments': [{'kind': 'image', 'url': '/uploads/n.png'}]}),
+        OmniMessage({'id': 3, 'direction': 'out', 'attachments': [{'file_name': 'b.jpg', 'url': '/uploads/b.jpg'}, {'file_name': 'c.pdf', 'url': '/uploads/c.pdf'}]}),
+      ];
+      expect([for (final x in omniChatImages(ms)) x.image.path], ['/uploads/b.jpg', '/uploads/a.png']);
+      expect(omniStoreLink('https://x.co', {'store_enabled': true, 'store_public_slug': 'Shop', 'store_public_token': 'tk'}, '14'), 'https://x.co/shop?token=tk&conversation=14');
+      expect(omniStoreLink('https://x.co', {'store_enabled': false, 'store_public_slug': 'shop'}, '14'), isNull);
+      final ch = OmniChannel({'id': 5, 'platform': 'facebook', 'name': 'Page', 'external_id': '123456789', 'status': 'error', 'settings': '{"nickname":"ร้านหลัก"}'});
+      expect(ch.name, 'ร้านหลัก');
+      expect(ch.pictureUrl(null), 'https://graph.facebook.com/123456789/picture?type=large');
+      expect(ch.connection, 'error');
+      final line = OmniChannel({'id': 6, 'platform': 'line', 'name': 'OA'});
+      expect(line.displayName({'display_name': 'ร้าน OA จริง'}), 'ร้าน OA จริง');
+      expect(line.connection, 'online');
+      expect(omniAvatarLabel('คุณแพร (จัดซื้อ)'), 'แพร');
+      expect(omniAvatarLabel('(x)'), '(x)');
+    });
+
+    testWidgets('info sheet members: stats, search, tag filter, left badge', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group), extra: {
+        'GET /api/social/conversations/14/members': {
+          'list': [
+            {'line_user_id': _u1, 'line_display_name': 'คุณแพร', 'display_name_resolved': 'คุณแพร', 'tags': ['ผู้ตัดสินใจ'], 'has_sent_message': true, 'message_count': 12, 'presence': 'active', 'crm_links': [{'module': 'lead', 'id': 9, 'label': 'แพร ใจดี'}]},
+            {'line_user_id': _u2, 'line_display_name': 'ต้น', 'display_name_resolved': 'ต้น', 'tags': ['ฝ่ายบัญชี'], 'has_sent_message': true, 'message_count': 3},
+            {'line_user_id': 'U22222222222222222222222222222222', 'line_display_name': 'นุ่น', 'roster_only': true},
+            {'line_user_id': 'U33333333333333333333333333333333', 'line_display_name': 'เก่า', 'left_at': _iso(const Duration(days: 2))},
+            {'line_user_id': 'U44444444444444444444444444444444', 'line_display_name': 'บอล'},
+          ],
+          'sync': {'ok': true, 'mode': 'roster'},
+          'sync_meta': {'roster_count': 5, 'sender_count': 2},
+        },
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await _settle(tester, 14);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('omni-members-stats')), 200, scrollable: find.byType(Scrollable).last);
+      await _settle(tester, 3);
+      expect(find.textContaining('ทั้งกลุ่ม 5 · เคยส่งข้อความ 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-members-notice-ok')), findsOneWidget);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('omni-member-left-U33333333333333333333333333333333')), 200, scrollable: find.byType(Scrollable).last);
+      expect(find.byKey(const ValueKey('omni-member-activity-$_u1')), findsOneWidget);
+      expect(find.text('12 ข้อความ'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('omni-members-search')), -200, scrollable: find.byType(Scrollable).last);
+      await tester.enterText(find.byKey(const ValueKey('omni-members-search')), 'แพร ใจดี');
+      await _settle(tester, 3);
+      expect(find.byKey(const ValueKey('omni-member-row-$_u1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-member-row-$_u2')), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('omni-members-search')), '');
+      await _settle(tester, 3);
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-members-tag-ฝ่ายบัญชี')));
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('omni-members-tag-ฝ่ายบัญชี')));
+      await _settle(tester, 3);
+      expect(find.byKey(const ValueKey('omni-member-row-$_u2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-member-row-$_u1')), findsNothing);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('1:1 chat: the customer avatar opens the member sheet; AI out of credit is explained', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _single), extra: {
+        'GET /api/social/conversations/11/messages': {
+          'list': [
+            {'id': 400, 'direction': 'in', 'content': 'สวัสดีครับ', 'message_type': 'text', 'sent_at': _iso(const Duration(minutes: 3))},
+          ],
+          'has_more': false,
+        },
+        'GET /api/social/conversations/11/members/$_u1/profile': {'line_user_id': _u1, 'line_display_name': 'สมชาย'},
+      }, status: {'POST /api/ai/social-member-contact': 402}, errors: {
+        'POST /api/ai/social-member-contact': {'error_code': 'AI_CREDIT', 'message': 'no credit'},
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-avatar-400')));
+      await _settle(tester, 12);
+      expect(find.byKey(const ValueKey('omni-member-name')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-member-found-error')), findsOneWidget);
+      expect(find.textContaining('เครดิต AI หมดแล้ว'), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('customer & cases: open-case badge, change Account (search starts from the name)', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _single), extra: {
+        'GET /api/entity/account': {
+          'list': [
+            {'id': 71, 'account_name': 'บริษัท สมชาย ใหม่', 'account_no': 'AC-0071'},
+          ],
+          'meta': {'total': 1},
+        },
+      });
+      await _settle(tester, 10);
+      expect(find.byKey(const ValueKey('omni-strip-cases-badge')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('omni-strip-cases-badge')), matching: find.text('2')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-strip-cases')));
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('omni-strip-cases')));
+      await _settle(tester, 12);
+      await tester.tap(find.byKey(const ValueKey('omni-cases-change')));
+      await _settle(tester, 14);
+      expect(a.calls.lastWhere((c) => c.method == 'GET' && c.path == '/api/entity/account').queryParameters['q'], 'สมชาย');
+      await tester.tap(find.text('บริษัท สมชาย ใหม่').last);
+      await _settle(tester, 12);
+      final patch = _json(a.calls.lastWhere((c) => c.method == 'PATCH'));
+      expect(patch['crm_related_module'], 'account');
+      expect(patch['crm_related_id'], 71);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('customer & cases without the Case menu: the Account still shows', (tester) async {
+      await _pump(
+        tester,
+        OmniConversationScreen(conversationId: '11', initial: _single),
+        session: const SessionState(accessToken: 't', userId: '2', businessId: '1', displayName: 'คุณบี', menusLoaded: true, menuKeys: ['social-platform', 'account']),
+      );
+      expect(find.byKey(const ValueKey('omni-strip-cases-badge')), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-strip-cases')));
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('omni-strip-cases')));
+      await _settle(tester, 12);
+      expect(find.text('AC-0070'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-cases-noaccess')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-cases-new')), findsNothing);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('⋯ menu: images in the chat, store link and orders when the business has a store', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group), extra: {
+        'GET /api/social/conversations/14/messages': {
+          'list': [
+            ...(_groupMessages['list'] as List),
+            {'id': 210, 'direction': 'in', 'message_type': 'image', 'sender_external_id': _u2, 'sender_display_name': 'ต้น', 'attachments': [{'kind': 'image', 'url': '/uploads/slip.png', 'file_name': 'slip.png'}], 'sent_at': _iso(const Duration(minutes: 1))},
+          ],
+          'has_more': false,
+        },
+        'GET /api/businesses/1': {'id': 1, 'store_enabled': true, 'store_public_slug': 'shop', 'store_public_token': 'tk'},
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-conv-more')));
+      await _settle(tester, 8);
+      expect(find.byKey(const ValueKey('omni-more-store')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-more-orders')), findsOneWidget);
+      expect(find.text('รูปภาพในแชท (1)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-more-images')));
+      await _settle(tester, 10);
+      expect(find.byKey(const ValueKey('omni-gallery')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-gallery-0')), findsOneWidget);
       await _settle(tester, 50);
     });
   });

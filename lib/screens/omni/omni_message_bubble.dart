@@ -36,6 +36,7 @@ class OmniMessageBubble extends StatelessWidget {
     this.onLoadMedia,
     this.onSwipeReply,
     this.onSenderTap,
+    this.customer,
   });
 
   final OmniMessage message;
@@ -52,6 +53,10 @@ class OmniMessageBubble extends StatelessWidget {
 
   /// Tap the sender's picture / name (group): the member sheet.
   final VoidCallback? onSenderTap;
+
+  /// 1:1 chats: the customer shown beside their messages (like the web's
+  /// fallback sender) — tap opens the same member sheet.
+  final ({String name, String? picture})? customer;
 
   @override
   Widget build(BuildContext context) {
@@ -314,7 +319,8 @@ class OmniMessageBubble extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final m = message;
     final out = m.outgoing;
-    final showAvatar = group && !out && showSender;
+    final avatarCol = !out && !m.isNote && (group || customer != null);
+    final showAvatar = avatarCol && showSender;
     final body = Column(
       crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -372,14 +378,16 @@ class OmniMessageBubble extends StatelessWidget {
         mainAxisAlignment: out ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          if (group && !out)
+          if (avatarCol)
             SizedBox(
               width: 34,
               child: showAvatar
                   ? GestureDetector(
                       key: ValueKey('omni-avatar-${m.id}'),
                       onTap: onSenderTap,
-                      child: NxAvatar(label: m.senderName ?? '?', size: 28, imageUrl: m.senderPicture),
+                      child: group
+                          ? NxAvatar(label: omniAvatarLabel(m.senderName ?? '?'), size: 28, imageUrl: m.senderPicture)
+                          : NxAvatar(label: omniAvatarLabel(customer!.name), size: 28, imageUrl: customer!.picture ?? m.senderPicture),
                     )
                   : null,
             ),

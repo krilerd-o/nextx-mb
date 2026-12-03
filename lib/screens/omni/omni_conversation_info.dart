@@ -18,6 +18,7 @@ import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/nx_icons.dart';
 import '../crm/entity_create_screen.dart';
 import 'omni_case_sheets.dart';
+import 'omni_group_members.dart';
 import 'omni_member_sheet.dart';
 import 'omni_pickers.dart';
 import 'omni_widgets.dart';
@@ -235,7 +236,9 @@ class _InfoSheetState extends State<_InfoSheet> {
     try {
       final m = await _api.getOmniMembers(_c.id, sync: sync);
       if (mounted) setState(() => _members = m);
-    } catch (_) {
+    } catch (e) {
+      // Background loads stay quiet; a sync the user asked for says why it failed.
+      if (sync && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('ดึงรายชื่อสมาชิกไม่สำเร็จ')} — ${formatApiError(e)}')));
     } finally {
       if (mounted) setState(() => _membersLoading = false);
     }
@@ -265,7 +268,6 @@ class _InfoSheetState extends State<_InfoSheet> {
     final cs = theme.colorScheme;
     final c = _c;
     final me = context.read<AppConfig>().session.userId;
-    final members = _members == null ? const <Map<String, dynamic>>[] : extractMapList(_members!['list']);
     Widget section(String t) => Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 6), child: Text(tr(t), style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant)));
     return DraggableScrollableSheet(
       expand: false,
@@ -407,7 +409,7 @@ class _InfoSheetState extends State<_InfoSheet> {
               onTap: _busy ? null : _createLead,
             ),
         ],
-        ListTile(
+        if (omniCanAccountCases(context)) ListTile(
           key: const ValueKey('omni-info-cases'),
           leading: Icon(NxI.buildings, color: cs.accentInk),
           title: Text(tr('ลูกค้า & เคส')),
@@ -445,44 +447,13 @@ class _InfoSheetState extends State<_InfoSheet> {
           subtitle: Text(c.raw['crm_display_name']?.toString() ?? tr('ใช้ชื่อจากแพลตฟอร์ม')),
           onTap: _busy ? null : _rename,
         ),
-        if (c.isGroup && c.platformId == 'line') ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 8, 6),
-            child: Row(children: [
-              Expanded(child: Text('${tr('สมาชิกกลุ่ม')}${members.isEmpty ? '' : ' (${members.length})'}', style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant))),
-              TextButton.icon(
-                key: const ValueKey('omni-members-sync'),
-                onPressed: _membersLoading ? null : () => _loadMembers(sync: true),
-                icon: _membersLoading ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(NxI.arrowsClockwise, size: 16),
-                label: Text(tr('ดึงล่าสุด')),
-              ),
-            ]),
+        if (c.isGroup && c.platformId == 'line')
+          OmniGroupMembers(
+            data: _members,
+            loading: _membersLoading,
+            onSync: () => _loadMembers(sync: true),
+            onTap: _memberActions,
           ),
-          for (final m in members)
-            ListTile(
-              dense: true,
-              leading: CircleAvatar(
-                radius: 16,
-                backgroundImage: (m['picture_url']?.toString() ?? '').startsWith('http') ? NetworkImage(m['picture_url'].toString()) : null,
-                child: (m['picture_url']?.toString() ?? '').startsWith('http') ? null : const Icon(NxI.user, size: 16),
-              ),
-              title: Text('${m['display_name_resolved'] ?? m['nickname'] ?? m['display_name'] ?? m['line_user_id']}'),
-              subtitle: () {
-                final pr = OmniMemberProfile(m);
-                final chips = [
-                  for (final l in pr.crmLinks) Text(omniCrmShort(l.module), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: cs.accentInk)),
-                  for (final t in pr.tags.take(3)) OmniTagChip(label: t, dense: true),
-                ];
-                final line = m['nickname'] != null && m['display_name'] != null ? Text('${m['display_name']}') : null;
-                if (chips.isEmpty) return line;
-                return Wrap(spacing: 4, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [?line, ...chips]);
-              }(),
-              trailing: m['presence'] == 'active' ? const Icon(Icons.circle, size: 10, color: Color(0xFF16A34A)) : null,
-              onTap: () => _memberActions(m),
-            ),
-          if (!_membersLoading && members.isEmpty)
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text(tr('ยังไม่มีรายชื่อสมาชิก — กด "ดึงล่าสุด"'), style: theme.textTheme.bodySmall)),
-        ],
       ]),
     );
   }

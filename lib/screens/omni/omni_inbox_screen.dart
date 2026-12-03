@@ -48,6 +48,7 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
   static const _pageSize = 100;
 
   List<OmniChannel> _channels = const [];
+  final Map<String, Map<String, dynamic>> _botProfiles = {};
   List<OmniConversation> _list = const [];
   Map<OmniFilter, int>? _serverCounts;
   int? _nextOffset;
@@ -122,6 +123,7 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
       final page = results[1] as Map<String, dynamic>;
       setState(() {
         _channels = [for (final c in results[0] as List<Map<String, dynamic>>) OmniChannel(c)];
+        _loadBotProfiles();
         if (results[2] is Map) _desk = OmniDeskSettings(Map<String, dynamic>.from(results[2] as Map));
         _list = [for (final c in page['list'] as List<Map<String, dynamic>>) OmniConversation(c)]..sort(omniCompare);
         _serverCounts = _countsOf(page['counts']);
@@ -560,10 +562,48 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
     ];
   }
 
+  /// LINE / Telegram bot pictures + names for the channel bar (once per channel).
+  void _loadBotProfiles() {
+    for (final ch in _channels) {
+      if (!ch.hasBotProfile || _botProfiles.containsKey(ch.id)) continue;
+      _botProfiles[ch.id] = const {};
+      _api.getOmniBotProfile(ch.id).then((p) {
+        if (mounted && p.isNotEmpty) setState(() => _botProfiles[ch.id] = p);
+      }).catchError((Object _) {});
+    }
+  }
+
+  Widget _channelLead(OmniChannel ch) {
+    final cs = Theme.of(context).colorScheme;
+    final pic = ch.pictureUrl(_botProfiles[ch.id]);
+    final dot = switch (ch.connection) { 'error' => cs.error, 'online' => const Color(0xFF22C55E), _ => const Color(0xFFF59E0B) };
+    return SizedBox(
+      width: 24,
+      height: 24,
+      child: Stack(clipBehavior: Clip.none, children: [
+        if (pic != null && pic.startsWith('http'))
+          CircleAvatar(radius: 12, backgroundColor: ch.platform.color.withValues(alpha: 0.15), backgroundImage: NetworkImage(pic), onBackgroundImageError: (_, _) {})
+        else
+          Center(child: OmniPlatformBadge(platform: ch.platform, size: 18)),
+        if (pic != null && pic.startsWith('http')) Positioned(right: -4, bottom: -3, child: OmniPlatformBadge(platform: ch.platform, size: 11)),
+        Positioned(
+          left: -2,
+          top: -2,
+          child: Container(
+            key: ValueKey('omni-channel-status-${ch.id}-${ch.connection}'),
+            width: 9,
+            height: 9,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 1.5)),
+          ),
+        ),
+      ]),
+    );
+  }
+
   Widget _channelBar() {
     final cs = Theme.of(context).colorScheme;
     final totalUnread = _channels.fold<int>(0, (s, c) => s + c.unreadConversations);
-    Widget chip(String id, String label, {OmniPlatform? platform, int unread = 0}) {
+    Widget chip(String id, String label, {OmniPlatform? platform, OmniChannel? channel, int unread = 0}) {
       final selected = _channel == id;
       return Padding(
         padding: const EdgeInsets.only(right: 8),
@@ -581,7 +621,7 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (platform != null) ...[OmniPlatformBadge(platform: platform, size: 16), const SizedBox(width: 6)] else ...[
+                if (channel != null) ...[_channelLead(channel), const SizedBox(width: 8)] else if (platform != null) ...[OmniPlatformBadge(platform: platform, size: 16), const SizedBox(width: 6)] else ...[
                   Icon(NxI.chatsCircle, size: 16, color: selected ? cs.primary : cs.onSurfaceVariant),
                   const SizedBox(width: 6),
                 ],
@@ -598,14 +638,14 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
     }
 
     return SizedBox(
-      height: 40,
+      height: 44,
       child: ListView(
         key: const ValueKey('omni-channel-bar'),
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
           chip('all', tr('ทุกช่องทาง'), unread: totalUnread),
-          for (final ch in _channels) chip(ch.id, ch.name, platform: ch.platform, unread: ch.unreadConversations),
+          for (final ch in _channels) chip(ch.id, ch.displayName(_botProfiles[ch.id]), platform: ch.platform, channel: ch, unread: ch.unreadConversations),
         ],
       ),
     );

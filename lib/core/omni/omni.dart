@@ -1,3 +1,4 @@
+import 'dart:convert' show jsonDecode;
 import 'dart:ui' show Color;
 
 import '../thai_time.dart';
@@ -47,7 +48,35 @@ class OmniChannel {
   String get id => '${raw['id']}';
   String get platformId => (_str(raw['platform']) ?? 'other').toLowerCase();
   OmniPlatform get platform => OmniPlatform.of(platformId);
-  String get name => _str(raw['name']) ?? platform.label;
+  Map<String, dynamic> get settings {
+    final v = raw['settings'];
+    if (v is Map) return Map<String, dynamic>.from(v);
+    if (v is String && v.trim().startsWith('{')) {
+      try {
+        final d = jsonDecode(v);
+        if (d is Map) return Map<String, dynamic>.from(d);
+      } catch (_) {}
+    }
+    return const {};
+  }
+
+  /// Team nickname for the channel, then the platform name (web getChannelDisplayName;
+  /// the bot profile name comes in through [displayName]).
+  String get name => _str(settings['nickname']) ?? _str(raw['name']) ?? platform.label;
+  String displayName(Map<String, dynamic>? botProfile) => _str(settings['nickname']) ?? _str(botProfile?['display_name']) ?? _str(raw['name']) ?? platform.label;
+
+  /// Page / bot picture: LINE & Telegram bot profile, cached settings, or the public FB page picture.
+  String? pictureUrl(Map<String, dynamic>? botProfile) {
+    final p = _str(botProfile?['picture_url']) ?? _str(settings['bot_picture_url']);
+    if (p != null) return p;
+    final ext = _str(raw['external_id']);
+    if (platformId == 'facebook' && ext != null && RegExp(r'^\d{5,}$').hasMatch(ext)) return 'https://graph.facebook.com/$ext/picture?type=large';
+    return null;
+  }
+
+  /// Connection: error (red) / online (green) / other (amber).
+  String get connection => status == 'error' ? 'error' : (status == 'active' || status == 'connected' ? 'online' : 'other');
+  bool get hasBotProfile => platformId == 'line' || platformId == 'telegram';
   String get status => (_str(raw['status']) ?? 'active').toLowerCase();
   bool get active => status == 'active' || status == 'connected';
   int get unreadConversations => _int(raw['unread_conversations']);
@@ -414,6 +443,18 @@ String? omniPushConversation(Map<String, dynamic> data) {
   if (event != 'social_message' && !url.contains('social-platform')) return null;
   final u = Uri.tryParse(url.startsWith('/') ? 'http://x$url' : url);
   return _str(u?.queryParameters['cv']) ?? _str(data['link_id']) ?? _str(data['id']);
+}
+
+/// Omni pushes that are about the team, not a new customer message
+/// (assigned to you, @mention in a note, SLA): their own notification slot,
+/// and shown even while that chat is open.
+const kOmniAlertEvents = {'social_assigned', 'social_note_mention', 'social_sla'};
+
+bool omniPushIsAlert(Map<String, dynamic> data) {
+  for (final k in const ['event', 'notify_event', 'link_extra', 'kind']) {
+    if (kOmniAlertEvents.contains('${data[k] ?? ''}'.trim())) return true;
+  }
+  return false;
 }
 
 /// The conversation open on screen right now (the push banner for it is not shown).

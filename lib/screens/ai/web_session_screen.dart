@@ -86,7 +86,7 @@ class _WebSessionScreenState extends State<WebSessionScreen> {
         if (didPop) return;
         if (await _web.canGoBack()) {
           final cur = await _web.currentUrl();
-          if (cur != null && Uri.tryParse(cur)?.path != widget.path) {
+          if (cur != null && Uri.tryParse(cur)?.path != Uri.parse(widget.path).path) {
             await _web.goBack();
             return;
           }

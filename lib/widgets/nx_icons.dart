@@ -79,6 +79,7 @@ class NxI {
   static const headset = LucideIcons300.headset;
   static const headsetFill = LucideIcons500.headset;
   static const receipt = LucideIcons300.receiptText;
+  static const shoppingBag = LucideIcons300.shoppingBag;
   static const arrowRight = LucideIcons300.arrowRight;
   static const arrowDown = LucideIcons300.arrowDown;
   static const userCircle = LucideIcons300.circleUser;

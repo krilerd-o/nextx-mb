@@ -11,6 +11,7 @@ import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_motion.dart';
 import '../../core/nx_network.dart';
+import '../../core/nx_page_route.dart';
 import '../../core/omni/omni.dart';
 import '../../core/omni/omni_case.dart';
 import '../../core/thai_time.dart';
@@ -25,7 +26,10 @@ import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_media.dart' show nxSaveMedia;
 import '../../widgets/nx_overlay_panel.dart';
 import '../../widgets/nx_skeleton.dart';
+import '../chat/room/chat_attachments.dart' show ChatNetworkImage;
 import '../chat/room/chat_composer.dart';
+import '../ai/web_session_screen.dart';
+import '../../widgets/nx_attachments.dart' show openNxImageViewer;
 import 'omni_composer_extras.dart';
 import 'omni_case_sheets.dart';
 import 'omni_conversation_info.dart';
@@ -154,10 +158,13 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     NxNetwork.instance.online.addListener(_onOnline);
     watchBusiness();
     _load(focus: widget.focusMessageId);
-    _loadConversation();
+    _loadConversation().then((_) {
+      if (mounted) _loadOpenCases();
+    });
     _loadAiFlags();
     _loadDesk();
     _loadGroupMembers();
+    _loadBusiness();
   }
 
   /// Group members: @mention list (LINE groups) and tags already used in the group.
@@ -175,7 +182,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   Future<void> _openMember({String? memberId, String? name, String? picture}) async {
     final c = _conv;
     final id = memberId ?? '${c.raw['customer_external_id'] ?? ''}';
-    if (id.isEmpty || !RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(id)) {
+    if (id.isEmpty || !kOmniMemberIdRe.hasMatch(id)) {
       _snack('ไม่พบรหัสของคนนี้ในแชท');
       return;
     }
@@ -198,11 +205,33 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     );
   }
 
-  Future<void> _openCaseSuggestions() => showOmniCaseSuggestions(context, conversation: _conv);
+  /// Customer messages that arrived while this chat is open (suggestions sheet: "new messages").
+  final _incoming = ValueNotifier<int>(0);
 
-  Future<void> _openAccountCases() => showOmniAccountCases(context, conversation: _conv, onChanged: (patch) {
-        if (mounted) _changed(patch);
-      });
+  Future<void> _openCaseSuggestions() => showOmniCaseSuggestions(context, conversation: _conv, incoming: _incoming);
+
+  Future<void> _openAccountCases() async {
+    await showOmniAccountCases(context, conversation: _conv, onChanged: (patch) {
+      if (mounted) _changed(patch);
+    });
+    _loadOpenCases();
+  }
+
+  int? _openCases;
+  String? _openCasesFor;
+
+  /// Badge on "ลูกค้า & เคส": open cases of the linked Account.
+  Future<void> _loadOpenCases() async {
+    final c = _conv;
+    final key = c.crmModule == 'account' ? c.crmId : null;
+    _openCasesFor = key;
+    if (key == null) {
+      if (_openCases != null && mounted) setState(() => _openCases = null);
+      return;
+    }
+    final n = await omniOpenCaseCount(context, c);
+    if (mounted && _openCasesFor == key) setState(() => _openCases = n);
+  }
 
   /// Assignee picker: me first, then the team (A→Z); take it myself or unassign.
   Future<void> _pickAssignee() async {
@@ -250,6 +279,54 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     }
   }
 
+  /// Every image in the loaded chat as a grid; tap opens the full viewer.
+  Future<void> _openGallery() async {
+    final items = omniChatImages(_messages);
+    if (items.isEmpty) return;
+    final api = _api;
+    final urls = [for (final x in items) api.chatFileUrl(x.image.path!)];
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        maxChildSize: 0.95,
+        builder: (ctx, scroll) => Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Row(children: [
+              Expanded(child: Text('${tr('รูปภาพในแชท')} (${items.length})', style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+              Text(tr('จากข้อความที่โหลดแล้ว'), style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
+            ]),
+          ),
+          Expanded(
+            child: GridView.builder(
+              key: const ValueKey('omni-gallery'),
+              controller: scroll,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 4, crossAxisSpacing: 4),
+              itemCount: items.length,
+              itemBuilder: (ctx, i) => GestureDetector(
+                key: ValueKey('omni-gallery-$i'),
+                onTap: () => openNxImageViewer(ctx, urls, i, names: [for (final x in items) x.image.name]),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: ColoredBox(
+                    color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                    child: ChatNetworkImage(urls: api.chatFileUrls(items[i].image.path!)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Future<void> _moreMenu() async {
     final c = _conv;
     final me = _myId;
@@ -271,7 +348,8 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               if (_aiOn('ai_next_action')) item('suggest', NxI.sparkle, 'AI แนะนำเคส', hint: tr('ไอแซคอ่านแชทแล้วแยกเรื่องที่ควรเปิดเคส'), color: cs.accentInk),
-              item('cases', NxI.buildings, 'ลูกค้า & เคส', hint: c.crmModule == 'account' ? c.crmLabel : tr('ผูก Account แล้วดูเคสที่ผ่านมา')),
+              if (omniCanAccountCases(context)) item('cases', NxI.buildings, 'ลูกค้า & เคส', hint: c.crmModule == 'account' ? c.crmLabel : tr('ผูก Account แล้วดูเคสที่ผ่านมา')),
+              if (omniChatImages(_messages).isNotEmpty) item('images', NxI.image, '${tr('รูปภาพในแชท')} (${omniChatImages(_messages).length})'),
               item('person', NxI.userCircle, c.isGroup ? 'ข้อมูลลูกค้า & สมาชิก' : 'ข้อมูลคนนี้ (ชื่อ รูป โน้ต CRM)'),
               item('assign', NxI.userCheck, 'ผู้รับผิดชอบ', hint: c.assignedUserId == null ? tr('ยังไม่มอบหมาย') : (c.isMine(me) ? tr('คุณ') : c.assignedUserName)),
               const Divider(height: 8),
@@ -279,6 +357,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
               item('mute', muted ? NxI.bell : NxI.bellSlash, muted ? 'เปิดแจ้งเตือนแชทนี้' : 'ปิดแจ้งเตือนแชทนี้ (เฉพาะฉัน)'),
               item('crm', NxI.link, 'ผูกข้อมูล CRM (Lead / Contact / Account)', hint: c.crmLabel),
               if (_aiOn('ai_summarize') && _messages.isNotEmpty) item('summary', NxI.sparkle, 'สรุปแชทด้วย AI'),
+              if (_storeLink != null) ...[
+                item('store', NxI.shoppingBag, 'คัดลอกลิงก์ร้าน (ผูกแชทนี้)', hint: tr('ลูกค้าสั่งซื้อแล้วออเดอร์จะผูกกับแชทนี้')),
+                item('orders', NxI.receipt, 'ออเดอร์ของแชทนี้'),
+              ],
               item('refresh', NxI.arrowsClockwise, 'รีเฟรช'),
             ]),
           ),
@@ -291,6 +373,16 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
         await _openCaseSuggestions();
       case 'cases':
         await _openAccountCases();
+      case 'images':
+        await _openGallery();
+      case 'store':
+        final link = _storeLink;
+        if (link != null) {
+          await Clipboard.setData(ClipboardData(text: link));
+          _snack('คัดลอกลิงก์ร้านแล้ว — ออเดอร์จะผูกกับแชทนี้');
+        }
+      case 'orders':
+        await nxPush<void>(context, WebSessionScreen(path: '/commercial-store/orders?social_conv=${Uri.encodeQueryComponent(widget.conversationId)}', title: tr('ออเดอร์ของแชทนี้')), root: true);
       case 'person':
         c.isGroup ? await _openInfo() : await _openMember();
       case 'assign':
@@ -319,6 +411,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       s.cancel();
     }
     _queueSub?.cancel();
+    _incoming.dispose();
     _presenceTimer?.cancel();
     _sendPresence('left');
     NxNetwork.instance.online.removeListener(_onOnline);
@@ -338,6 +431,20 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   }
 
   // ---- loading
+
+  Map<String, dynamic>? _business;
+
+  /// The business record, for the store link / orders items (quiet on failure).
+  Future<void> _loadBusiness() async {
+    final bid = context.read<AppConfig>().session.businessId;
+    if (bid == null) return;
+    try {
+      final b = await _api.getBusinessDetail(bid);
+      if (mounted) setState(() => _business = b);
+    } catch (_) {}
+  }
+
+  String? get _storeLink => omniStoreLink(WebSessionScreen.webOrigin(context.read<AppConfig>().apiBaseUrl), _business, widget.conversationId);
 
   Future<void> _loadDesk() async {
     try {
@@ -535,6 +642,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   void _changed(Map<String, dynamic> patch) {
     setState(() => _conv = OmniConversation({..._conv.raw, ...patch}));
     widget.onChanged?.call(patch);
+    if (patch.containsKey('crm_related_id') || patch.containsKey('crm_related_module')) _loadOpenCases();
   }
 
   // ---- realtime
@@ -550,6 +658,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       if (incoming && !_atBottom) _newBelow++;
     });
     if (incoming) {
+      _incoming.value++;
       HapticFeedback.lightImpact();
       // Still on screen: keep it read on the server too (debounced).
       _readTimer?.cancel();
@@ -1210,13 +1319,25 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           onPressed: () => _setStatus('closed'),
         ),
       _assigneeChip(c, me),
-      ActionChip(
-        key: const ValueKey('omni-strip-cases'),
-        avatar: Icon(NxI.buildings, size: 16, color: cs.accentInk),
-        label: Text(tr('ลูกค้า & เคส')),
-        visualDensity: VisualDensity.compact,
-        onPressed: _openAccountCases,
-      ),
+      if (omniCanAccountCases(context))
+        ActionChip(
+          key: const ValueKey('omni-strip-cases'),
+          avatar: Icon(NxI.buildings, size: 16, color: cs.accentInk),
+          label: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(tr('ลูกค้า & เคส')),
+            if ((_openCases ?? 0) > 0) ...[
+              const SizedBox(width: 6),
+              Container(
+                key: const ValueKey('omni-strip-cases-badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(color: const Color(0xFFF59E0B), borderRadius: BorderRadius.circular(99)),
+                child: Text('$_openCases', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF3B2300))),
+              ),
+            ],
+          ]),
+          visualDensity: VisualDensity.compact,
+          onPressed: _openAccountCases,
+        ),
       if (c.isClosed && c.closeReason != null)
         Chip(label: Text(tr(c.closeReason!)), avatar: Icon(NxI.archive, size: 14, color: cs.onSurfaceVariant), visualDensity: VisualDensity.compact),
       if (c.csatScore != null)
@@ -1510,7 +1631,12 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
             onRetry: () => _retry(m),
             onLoadMedia: () => _loadMedia(m),
             onSwipeReply: c.canSend && !c.chatbotOn && !m.isNote ? () => setState(() => _replyTo = m.raw) : null,
-            onSenderTap: !m.outgoing && !m.isNote && m.senderId != null ? () => _openMember(memberId: m.senderId, name: m.senderName, picture: m.senderPicture) : null,
+            onSenderTap: m.outgoing || m.isNote
+                ? null
+                : c.isGroup
+                    ? (m.senderId != null ? () => _openMember(memberId: m.senderId, name: m.senderName, picture: m.senderPicture) : null)
+                    : () => _openMember(),
+            customer: c.isGroup ? null : (name: c.name, picture: c.pictureUrl),
             onReplyTap: () {
               final rid = m.replyTo?['id']?.toString();
               if (rid != null) _jumpTo(rid);

@@ -302,6 +302,9 @@ Map<String, dynamic> omniMemberCrmPreset(String module, String? name, [OmniMembe
 
 final kLineUserIdRe = RegExp(r'^U[0-9a-f]{32}$');
 
+/// Any platform's member id the member-profile API accepts (server MEMBER_ID_RE).
+final kOmniMemberIdRe = RegExp(r'^[A-Za-z0-9_.:-]{1,128}$');
+
 /// A LINE group / room (mentions work only there; `C…` group, `R…` room).
 bool omniIsLineGroup(OmniConversation c) {
   if (c.platformId != 'line') return false;
@@ -335,4 +338,113 @@ List<String> omniMessageMentions(Map<String, dynamic> raw) {
   final meta = raw['metadata'];
   if (meta is! Map || meta['mentions'] is! List) return const [];
   return [for (final m in meta['mentions'] as List) if (m is Map && _s(m['name']) != null) _s(m['name'])!];
+}
+
+// ---------------------------------------------------------------- group members panel
+
+/// Every tag used in a group with how many members carry it (most used first).
+List<(String, int)> omniMemberTagCounts(List<Map<String, dynamic>> members) {
+  final counts = <String, int>{};
+  for (final m in members) {
+    for (final t in OmniMemberProfile(m).tags) {
+      counts[t] = (counts[t] ?? 0) + 1;
+    }
+  }
+  final out = [for (final e in counts.entries) (e.key, e.value)];
+  out.sort((a, b) => b.$2 != a.$2 ? b.$2.compareTo(a.$2) : a.$1.compareTo(b.$1));
+  return out;
+}
+
+/// Members matching a search (name, LINE name, nickname, id, tags, CRM labels)
+/// and an optional tag.
+List<Map<String, dynamic>> omniFilterMembers(List<Map<String, dynamic>> members, {String query = '', String? tag}) {
+  final q = query.trim().toLowerCase();
+  return [
+    for (final m in members)
+      if (tag == null || OmniMemberProfile(m).tags.contains(tag))
+        if (q.isEmpty ||
+            [
+              m['line_display_name'],
+              m['nickname'],
+              m['line_user_id'],
+              m['display_name_resolved'],
+              m['display_name'],
+              ...OmniMemberProfile(m).tags,
+              for (final l in OmniMemberProfile(m).crmLinks) l.label,
+            ].where((x) => x != null).join(' ').toLowerCase().contains(q))
+          m,
+  ];
+}
+
+/// What the members API says about how complete the list is (port of the web
+/// panel's roster / activity / error logic).
+class OmniMembersStatus {
+  OmniMembersStatus(Map<String, dynamic>? d) : _d = d ?? const {};
+  final Map<String, dynamic> _d;
+
+  List<Map<String, dynamic>> get list => [for (final m in (_d['list'] as List? ?? const [])) if (m is Map) Map<String, dynamic>.from(m)];
+  Map<String, dynamic> get _meta => _d['sync_meta'] is Map ? Map<String, dynamic>.from(_d['sync_meta'] as Map) : const {};
+  Map<String, dynamic> get _sync => _d['sync'] is Map ? Map<String, dynamic>.from(_d['sync'] as Map) : const {};
+  bool get openchatLimited => _d['openchat_limited'] == true;
+  String get capability {
+    final c = _d['roster_capability'];
+    if (c is Map) return '${c['capability'] ?? 'unknown'}';
+    return 'unknown';
+  }
+
+  String? get syncMode => _sync['mode']?.toString();
+  String? get syncError {
+    if (_sync.isEmpty) return null;
+    if (_sync['ok'] == false) return '${_sync['error'] ?? 'sync_failed'}';
+    if (_sync['mode'] == 'activity' || _sync['roster_unavailable'] == true) return 'activity_mode';
+    return null;
+  }
+
+  int get rosterCount => (_meta['roster_count'] as num?)?.toInt() ?? list.length;
+  int get senderCount => (_meta['sender_count'] as num?)?.toInt() ?? list.where((m) => m['has_sent_message'] == true).length;
+  int get activeCount => list.where((m) => m['presence'] == 'active').length;
+  /// Server timestamp of the last member sync (as sent).
+  String? get syncedAt => _meta['group_members_synced_at']?.toString();
+  bool get rosterComplete => syncMode == 'roster' || (capability == 'available' && ((_meta['roster_count'] as num?) ?? 0) > 0);
+  bool get activityMode => syncError == 'activity_mode' || syncMode == 'activity' || (capability == 'unavailable' && !rosterComplete);
+  bool get hardError => syncError != null && syncError != 'activity_mode';
+
+  /// One notice under the header: (tone, text) — tone is warn / info / ok / error.
+  (String, String)? get notice {
+    if (openchatLimited) return ('warn', 'โอเพ่นแชทแสดงได้เฉพาะสมาชิกที่เคยส่งข้อความ');
+    if (hardError) return ('error', 'ซิงก์สมาชิกจาก LINE ไม่สำเร็จ');
+    if (capability == 'unavailable') return ('warn', 'ต้องใช้บัญชี LINE OA แบบ Verified หรือ Premium — แผนปัจจุบันยังดึงสมาชิกทั้งกลุ่มไม่ได้');
+    if (activityMode) return ('info', 'รายชื่อจากการสังเกตข้อความ — อาจไม่ครบผู้ที่เงียบในกลุ่ม');
+    if (rosterComplete) return ('ok', 'ดึงสมาชิกครบจาก LINE (รวมคนที่ไม่เคยทัก)');
+    if (capability == 'available') return ('ok', 'บัญชีนี้ดึงสมาชิกทั้งกลุ่มได้ — กดดึงล่าสุดเพื่อซิงก์ให้ครบ');
+    return null;
+  }
+}
+
+/// Images sent in the loaded part of a chat, newest first (not stickers,
+/// notes or files still on the phone).
+List<({OmniMessage message, OmniAttachment image})> omniChatImages(List<OmniMessage> messages) => [
+      for (final m in messages.reversed)
+        if (!m.isNote)
+          for (final a in m.attachments)
+            if (a.kind == 'image' && a.path != null) (message: m, image: a),
+    ];
+
+/// Store link that ties orders to this chat (web: "คัดลอกลิงก์ร้าน (ผูกแชทนี้)"),
+/// or null when the business has no public store.
+String? omniStoreLink(String webOrigin, Map<String, dynamic>? business, String conversationId) {
+  if (business == null || business['store_enabled'] != true && business['store_enabled'] != 1) return null;
+  final slug = '${business['store_public_slug'] ?? ''}'.trim().toLowerCase();
+  if (slug.isEmpty || slug == 'null') return null;
+  final tok = '${business['store_public_token'] ?? ''}'.trim();
+  return Uri.parse('$webOrigin/${Uri.encodeComponent(slug)}').replace(queryParameters: {
+    if (tok.isNotEmpty && tok != 'null') 'token': tok,
+    'conversation': conversationId,
+  }).toString();
+}
+
+/// Name for avatar initials: no "(…)" / "[…]" parts and no leading "คุณ".
+String omniAvatarLabel(String name) {
+  final s = name.replaceAll(RegExp(r'[(（\[][^)）\]]*[)）\]]'), '').replaceFirst(RegExp(r'^\s*คุณ\s*'), '').trim();
+  return s.isEmpty ? name : s;
 }

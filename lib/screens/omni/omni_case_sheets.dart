@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -84,6 +85,15 @@ Future<OmniCreatedCase?> openOmniCaseCreate(
   return (id: id, caseNo: caseNo);
 }
 
+/// Why an Omni AI call failed, in words a user can act on.
+String omniAiErrorText(Object e) => switch (_status(e)) {
+      403 => 'แอดมินปิดฟีเจอร์ AI “ขั้นตอนถัดไป” ไว้ หรือคุณไม่มีสิทธิ์ Omni Chat',
+      402 => 'เครดิต AI หมดแล้ว — ติดต่อแอดมินเพื่อเติมเครดิต',
+      429 => 'ใช้ AI ถี่เกินไป ลองใหม่ในอีกสักครู่',
+      503 => 'บริการ AI หรือระบบแชทยังไม่พร้อม ลองใหม่ภายหลัง',
+      _ => formatApiError(e),
+    };
+
 int? _status(Object e) => e is ApiException ? e.statusCode : (e is ApiEnvelopeException ? e.statusCode : null);
 
 String _when(String? iso) {
@@ -121,19 +131,23 @@ Widget _sheetHead(BuildContext context, {required IconData icon, required String
 
 /// "AI แนะนำเคส": the AI reads the chat (range / extra context / notes) and lists issues that
 /// should become cases. "เปิดเคส" opens the prefilled form; opened ones turn green (kept on this phone).
-Future<void> showOmniCaseSuggestions(BuildContext context, {required OmniConversation conversation, ValueChanged<OmniCreatedCase>? onCaseCreated}) =>
+Future<void> showOmniCaseSuggestions(BuildContext context, {required OmniConversation conversation, ValueChanged<OmniCreatedCase>? onCaseCreated, ValueListenable<int>? incoming}) =>
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (ctx) => _SuggestSheet(conversation: conversation, onCaseCreated: onCaseCreated),
+      builder: (ctx) => _SuggestSheet(conversation: conversation, onCaseCreated: onCaseCreated, incoming: incoming),
     );
 
 class _SuggestSheet extends StatefulWidget {
-  const _SuggestSheet({required this.conversation, this.onCaseCreated});
+  const _SuggestSheet({required this.conversation, this.onCaseCreated, this.incoming});
   final OmniConversation conversation;
   final ValueChanged<OmniCreatedCase>? onCaseCreated;
+
+  /// Customer messages received since the chat opened: when it grows after an
+  /// analysis, the sheet offers to analyse again (web: "มีข้อความใหม่").
+  final ValueListenable<int>? incoming;
 
   @override
   State<_SuggestSheet> createState() => _SuggestSheetState();
@@ -157,14 +171,23 @@ class _SuggestSheetState extends State<_SuggestSheet> {
   @override
   void initState() {
     super.initState();
+    widget.incoming?.addListener(_onIncoming);
     _restore();
   }
 
   @override
   void dispose() {
+    widget.incoming?.removeListener(_onIncoming);
     _extra.dispose();
     super.dispose();
   }
+
+  int _seenIncoming = 0;
+  void _onIncoming() {
+    if (mounted) setState(() {});
+  }
+
+  bool get _stale => _result != null && !_loading && (widget.incoming?.value ?? 0) > _seenIncoming;
 
   Future<void> _restore() async {
     try {
@@ -194,9 +217,11 @@ class _SuggestSheetState extends State<_SuggestSheet> {
     });
     try {
       final body = _scope.copyWith(extra: _extra.text).body(widget.conversation.id, excludeTitles: [for (final o in _opened.values) '${o['title'] ?? ''}']);
+      final seen = widget.incoming?.value ?? 0;
       final d = await _api.getOmniCaseSuggestions(body);
       if (!mounted) return;
       setState(() {
+        _seenIncoming = seen;
         _result = OmniCaseSuggestResult(d);
         _dismissed.clear();
       });
@@ -236,13 +261,7 @@ class _SuggestSheetState extends State<_SuggestSheet> {
     _run();
   }
 
-  String _errorText(Object e) => switch (_status(e)) {
-        403 => 'แอดมินปิดฟีเจอร์ AI “ขั้นตอนถัดไป” ไว้ หรือคุณไม่มีสิทธิ์ Omni Chat',
-        402 => 'เครดิต AI หมดแล้ว — ติดต่อแอดมินเพื่อเติมเครดิต',
-        429 => 'ใช้ AI ถี่เกินไป ลองใหม่ในอีกสักครู่',
-        503 => 'บริการ AI หรือระบบแชทยังไม่พร้อม ลองใหม่ภายหลัง',
-        _ => formatApiError(e),
-      };
+  String _errorText(Object e) => omniAiErrorText(e);
 
   @override
   Widget build(BuildContext context) {
@@ -330,6 +349,23 @@ class _SuggestSheetState extends State<_SuggestSheet> {
             ],
           ),
         ),
+        if (_stale)
+          Container(
+            key: const ValueKey('omni-suggest-stale'),
+            margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withValues(alpha: theme.brightness == Brightness.dark ? 0.18 : 0.1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+            ),
+            child: Row(children: [
+              Icon(NxI.chatCircle, size: 16, color: theme.brightness == Brightness.dark ? const Color(0xFFFCD34D) : const Color(0xFF92400E)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(tr('มีข้อความใหม่หลังวิเคราะห์'), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: theme.brightness == Brightness.dark ? const Color(0xFFFCD34D) : const Color(0xFF92400E)))),
+              TextButton(key: const ValueKey('omni-suggest-rerun'), onPressed: _run, child: Text(tr('วิเคราะห์อีกครั้ง'))),
+            ]),
+          ),
         if (r != null && !_loading)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
@@ -468,6 +504,25 @@ class _SuggestSheetState extends State<_SuggestSheet> {
 // ---------------------------------------------------------------- customer & cases
 
 /// "ลูกค้า & เคส": link the chat to an Account, then see its cases by status and open a new one.
+/// Whether "ลูกค้า & เคส" makes sense for this user (account or case menu).
+bool omniCanAccountCases(BuildContext context) {
+  final s = context.read<AppConfig>().session;
+  return MenuAccess.allow(s, 'account') || MenuAccess.allow(s, MenuAccess.caseKey);
+}
+
+/// Open (not done / cancelled) cases of the chat's Account, or null when not
+/// linked, no case right, or the lookup failed.
+Future<int?> omniOpenCaseCount(BuildContext context, OmniConversation c) async {
+  if (c.crmModule != 'account' || c.crmId == null) return null;
+  if (!MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.caseKey)) return null;
+  try {
+    final r = await context.read<AppConfig>().apiClient.getOmniAccountCases(c.crmId!);
+    return r.list.where((x) => const {'open', 'active'}.contains(omniCaseTab('${x['case_status'] ?? ''}'))).length;
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<void> showOmniAccountCases(BuildContext context, {required OmniConversation conversation, required ValueChanged<Map<String, dynamic>> onChanged}) =>
     showModalBottomSheet<void>(
       context: context,
@@ -504,23 +559,33 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
     _load();
   }
 
+  bool get _canCases => MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.caseKey);
+
+  /// Account and cases load on their own: a missing right (or a failure) on
+  /// one leaves the other usable instead of blanking the sheet.
   Future<void> _load() async {
     final id = _accountId;
     if (id == null) return;
     setState(() => _error = null);
+    final acc = _api.getEntity('account', id).then((a) {
+      if (mounted) setState(() => _account = a['entity'] is Map ? Map<String, dynamic>.from(a['entity'] as Map) : a);
+    }).catchError((Object _) {});
+    if (!_canCases) {
+      await acc;
+      return;
+    }
     try {
-      final res = await Future.wait([_api.getEntity('account', id), _api.getOmniAccountCases(id)]);
-      if (!mounted) return;
-      final acc = res[0] as Map<String, dynamic>;
-      final cases = res[1] as ({List<Map<String, dynamic>> list, int total});
-      setState(() {
-        _account = acc['entity'] is Map ? Map<String, dynamic>.from(acc['entity'] as Map) : acc;
-        _cases = cases.list;
-        _total = cases.total;
-      });
+      final cases = await _api.getOmniAccountCases(id);
+      if (mounted) {
+        setState(() {
+          _cases = cases.list;
+          _total = cases.total;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
+    await acc;
   }
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(t))));
@@ -558,7 +623,9 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
   Future<void> _link() async {
     final pick = await showNxEntityPickerSheet(
       context: context,
-      title: tr('ผูกแชทกับ Account'),
+      title: tr(_accountId == null ? 'ผูกแชทกับ Account' : 'เปลี่ยน Account ของแชทนี้'),
+      // 1:1 chats: start from the customer's name (like the web).
+      initialQuery: _c.isGroup ? '' : _c.name.length > 40 ? _c.name.substring(0, 40) : _c.name,
       search: (q) async {
         final page = await _api.getEntityList('account', limit: 8, q: q.trim().isEmpty ? null : q.trim());
         return [
@@ -593,7 +660,9 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
       expand: false,
       initialChildSize: 0.8,
       maxChildSize: 0.95,
-      builder: (ctx, scroll) => ListView(controller: scroll, padding: const EdgeInsets.only(bottom: 24), children: [
+      builder: (ctx, scroll) => RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(controller: scroll, physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 24), children: [
         _sheetHead(context, icon: NxI.buildings, title: 'ลูกค้า & เคส', subtitle: id == null ? null : '${tr('เคสค้างอยู่')} $openCount · ${tr('ทั้งหมด')} $_total'),
         if (_busy) const LinearProgressIndicator(minHeight: 2),
         if (id == null) _unlinked(context) else ...[
@@ -602,7 +671,7 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             child: Row(children: [
               Expanded(child: Text(tr('เคสของลูกค้ารายนี้'), style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant))),
-              FilledButton.tonalIcon(key: const ValueKey('omni-cases-new'), onPressed: _newCase, icon: const Icon(NxI.plus, size: 18), label: Text(tr('เคสใหม่'))),
+              if (_canCases) FilledButton.tonalIcon(key: const ValueKey('omni-cases-new'), onPressed: _newCase, icon: const Icon(NxI.plus, size: 18), label: Text(tr('เคสใหม่'))),
             ]),
           ),
           SizedBox(
@@ -620,15 +689,39 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
                 ),
             ])),
           ),
-          if (_error != null)
-            Padding(padding: const EdgeInsets.all(20), child: Text(formatApiError(_error!), textAlign: TextAlign.center))
+          if (!_canCases)
+            _emptyState(context, NxI.lock, 'คุณไม่มีสิทธิ์ดูเคส', 'ขอสิทธิ์เมนูเคสจากแอดมินเพื่อดูและเปิดเคสของลูกค้า', key: 'omni-cases-noaccess')
+          else if (_error != null)
+            _emptyState(context, NxI.warningCircle, 'โหลดเคสไม่สำเร็จ', formatApiError(_error!), key: 'omni-cases-error')
           else if (_cases == null)
             const Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator()))
           else if (shown.isEmpty)
-            Padding(padding: const EdgeInsets.all(28), child: Center(child: Text(tr('ยังไม่มีเคสในกลุ่มนี้'), key: const ValueKey('omni-cases-empty'))))
+            _emptyState(context, NxI.lifeBuoy, 'ยังไม่มีเคสในกลุ่มนี้', 'กด “เคสใหม่” เพื่อเปิดเคสจากแชทนี้', key: 'omni-cases-empty')
           else
             for (final r in shown) _caseRow(context, r),
         ],
+      ]),
+      ),
+    );
+  }
+
+  Widget _emptyState(BuildContext context, IconData icon, String title, String hint, {required String key}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Padding(
+      key: ValueKey(key),
+      padding: const EdgeInsets.fromLTRB(32, 28, 32, 12),
+      child: Column(children: [
+        Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(color: cs.surfaceContainerHighest, shape: BoxShape.circle),
+          child: Icon(icon, color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 10),
+        Text(tr(title), textAlign: TextAlign.center, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text(tr(hint), textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
       ]),
     );
   }
@@ -670,7 +763,7 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
     final cs = theme.colorScheme;
     final a = _account;
     final name = a == null ? (_c.crmLabel ?? '#${_c.crmId}') : entityTitle(a, module: 'account');
-    final meta = a == null ? '' : [a['account_no'], a['account_grade'] ?? a['grade'], a['email_1st'] ?? a['mobile_1st']].where((x) => x != null && '$x'.trim().isNotEmpty).join(' · ');
+    final meta = a == null ? '' : [a['account_no'], a['contact_name_1st'], a['email_1st'] ?? a['mobile_1st']].where((x) => x != null && '$x'.trim().isNotEmpty).join(' · ');
     return Card(
       key: const ValueKey('omni-cases-account'),
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -697,6 +790,12 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
               onPressed: () => context.push(AppRoutes.crmRecord('account', _c.crmId!)),
               icon: const Icon(NxI.arrowSquareOut, size: 16),
               label: Text(tr('เปิด Account')),
+            ),
+            TextButton.icon(
+              key: const ValueKey('omni-cases-change'),
+              onPressed: _busy ? null : _link,
+              icon: const Icon(NxI.arrowsLeftRight, size: 16),
+              label: Text(tr('เปลี่ยน')),
             ),
             TextButton.icon(
               key: const ValueKey('omni-cases-unlink'),

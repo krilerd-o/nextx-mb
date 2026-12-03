@@ -91,6 +91,7 @@ class _MemberSheetState extends State<_MemberSheet> {
   OmniMemberProfile? _p;
   OmniMemberContact? _contact;
   bool _contactLoading = true;
+  Object? _contactError;
   bool _busy = false;
   Object? _error;
 
@@ -106,7 +107,9 @@ class _MemberSheetState extends State<_MemberSheet> {
     _load();
     _api.getOmniMemberContact(_c.id, memberId: _group ? widget.memberId : null).then((d) {
       if (mounted) setState(() => _contact = OmniMemberContact(d));
-    }).catchError((Object _) {}).whenComplete(() {
+    }).catchError((Object e) {
+      if (mounted) setState(() => _contactError = e);
+    }).whenComplete(() {
       if (mounted) setState(() => _contactLoading = false);
     });
   }
@@ -381,7 +384,7 @@ class _MemberSheetState extends State<_MemberSheet> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
           child: Row(children: [
-            NxAvatar(label: _name.replaceAll(RegExp(r'[(（\[][^)）\]]*[)）\]]'), '').replaceFirst(RegExp(r'^\s*คุณ\s*'), '').trim(), size: 56, imageUrl: _picture),
+            NxAvatar(label: omniAvatarLabel(_name), size: 56, imageUrl: _picture),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -418,6 +421,16 @@ class _MemberSheetState extends State<_MemberSheet> {
                   const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                   const SizedBox(width: 8),
                   Text(tr('กำลังหาเบอร์ / อีเมลในแชท…'), style: theme.textTheme.bodySmall),
+                ]),
+              )
+            else if (_contactError != null)
+              Padding(
+                key: const ValueKey('omni-member-found-error'),
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  Icon(NxI.warningCircle, size: 16, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(tr(omniAiErrorText(_contactError!)), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
                 ]),
               )
             else if (contact == null || contact.isEmpty)

@@ -15,6 +15,7 @@ Future<NxPickOption?> showNxEntityPickerSheet({
   required Future<List<NxPickOption>> Function(String query) search,
   NxPickOption? current,
   bool users = false,
+  String initialQuery = '',
 }) {
   return showNxLiftSheet<NxPickOption>(
     context: context,
@@ -24,6 +25,7 @@ Future<NxPickOption?> showNxEntityPickerSheet({
       current: current,
       users: users,
       scroll: scroll,
+      initialQuery: initialQuery,
     ),
   );
 }
@@ -35,6 +37,7 @@ class _NxEntityPickerBody extends StatefulWidget {
     required this.scroll,
     this.current,
     this.users = false,
+    this.initialQuery = '',
   });
 
   final String title;
@@ -42,13 +45,14 @@ class _NxEntityPickerBody extends StatefulWidget {
   final ScrollController scroll;
   final NxPickOption? current;
   final bool users;
+  final String initialQuery;
 
   @override
   State<_NxEntityPickerBody> createState() => _NxEntityPickerBodyState();
 }
 
 class _NxEntityPickerBodyState extends State<_NxEntityPickerBody> {
-  final _q = TextEditingController();
+  late final _q = TextEditingController(text: widget.initialQuery);
   List<NxPickOption> _options = [];
   bool _loading = true;
   Timer? _debounce;
@@ -56,7 +60,7 @@ class _NxEntityPickerBodyState extends State<_NxEntityPickerBody> {
   @override
   void initState() {
     super.initState();
-    _load('');
+    _load(widget.initialQuery);
   }
 
   @override
