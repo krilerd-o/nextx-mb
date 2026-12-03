@@ -2279,6 +2279,82 @@ class ApiClient {
     }));
   }
 
+  /// One page of the call work list (`/api/call-log/work`).
+  Future<({List<Map<String, dynamic>> items, int? total})> getCallLogWorkPage({
+    String preset = 'thisweek',
+    String status = 'all',
+    String scope = 'mine',
+    String? q,
+    int page = 1,
+    int limit = 25,
+  }) async {
+    final env = await _send('GET', '/api/call-log/work', query: {
+      'preset': preset,
+      'status': status,
+      'scope': scope,
+      'page': '$page',
+      'limit': '$limit',
+      'sort_by': status == 'done' ? 'called_at' : 'planned_at',
+      'sort_order': status == 'done' ? 'desc' : 'asc',
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+    });
+    final data = env['data'];
+    final meta = data is Map && data['meta'] is Map ? data['meta'] as Map : const {};
+    return (items: extractMapList(data), total: meta['total'] is num ? (meta['total'] as num).toInt() : null);
+  }
+
+  /// `/api/call-log/stats` — totals vs target for a period (`period_type` + `period_date`, or a preset).
+  Future<Map<String, dynamic>> getCallLogStats(Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/call-log/stats', query: query));
+
+  /// `/api/call-log/targets` → `{target, period_type, period_date}`.
+  Future<Map<String, dynamic>> getCallLogTargets({required String periodType, required String periodDate, String scope = 'mine'}) async =>
+      _dataMap(await _send('GET', '/api/call-log/targets', query: {'period_type': periodType, 'period_date': periodDate, 'scope': scope}));
+
+  /// Sets my call target for a day / week / month.
+  Future<Map<String, dynamic>> saveCallLogTarget({required String periodType, required String periodDate, required int targetCount, required int targetConnected, String? userId}) async =>
+      _dataMap(await _send('POST', '/api/call-log/targets', data: {
+        'period_type': periodType,
+        'period_date': periodDate,
+        'target_count': targetCount,
+        'target_connected': targetConnected,
+        'user_id': ?userId,
+      }));
+
+  /// `/api/call-log/reports?view=…` (overview, outcome, team, timing …).
+  Future<Map<String, dynamic>> getCallLogReport(Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/call-log/reports', query: query));
+
+  /// `/api/call-log/team-matrix` — each visible person's calls vs target.
+  Future<Map<String, dynamic>> getCallLogTeamMatrix({required String periodType, required String periodDate}) async =>
+      _dataMap(await _send('GET', '/api/call-log/team-matrix', query: {'period_type': periodType, 'period_date': periodDate}));
+
+  /// A sales / service dashboard (`/api/sales-dashboard/*`, `/api/service-dashboard/*`).
+  Future<Map<String, dynamic>> getDashboard(String path, Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/$path', query: query));
+
+  /// Saved reports (`/api/analytics-reports`), sorted by name.
+  Future<List<Map<String, dynamic>>> getAnalyticsReports() async =>
+      extractMapList((await _send('GET', '/api/analytics-reports'))['data']);
+
+  /// Ids of my favourite saved reports.
+  Future<Set<String>> getAnalyticsReportFavorites() async {
+    final d = _dataMap(await _send('GET', '/api/analytics-reports/favorites'));
+    return {for (final id in (d['ids'] as List? ?? const [])) '$id'};
+  }
+
+  Future<void> setAnalyticsReportFavorite(String id, bool on) async {
+    await _send(on ? 'POST' : 'DELETE', '/api/analytics-reports/$id/favorite');
+  }
+
+  /// Runs a saved report → `{list, meta, columns, report}`.
+  Future<Map<String, dynamic>> runAnalyticsReport(String id, {int page = 1, int limit = 100, bool fresh = false}) async =>
+      _dataMap(await _send('GET', '/api/analytics-reports/$id/run', query: {'page': '$page', 'limit': '$limit', if (fresh) 'skip_cache': '1'}));
+
+  /// The report as a file (`xlsx`, `csv`, `pdf`).
+  Future<List<int>> exportAnalyticsReport(String id, {String format = 'xlsx', String locale = 'th'}) =>
+      _downloadBytes('/api/analytics-reports/$id/export?format=$format&locale=$locale', receiveTimeout: const Duration(minutes: 3));
+
   Future<Map<String, dynamic>> getCallLogWorkItem(String id) async {
     return _dataMap(await _send('GET', '/api/call-log/work/$id'));
   }

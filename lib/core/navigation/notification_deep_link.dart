@@ -226,8 +226,16 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
       case 'call-log':
         return uri == null ? AppRoutes.callLog : '${AppRoutes.callLog}${uri.hasQuery ? '?${uri.query}' : ''}';
       case 'analytics-reports':
+      case 'analytics-report':
+        // `/analytics-reports/<id>` → run that report; else the saved-report list.
+        if (segs.length >= 2 && int.tryParse(segs[1]) != null) return AppRoutes.savedReport(segs[1]);
+        if (segs.length >= 3 && segs[1] == 'report' && int.tryParse(segs[2]) != null) return AppRoutes.savedReport(segs[2]);
+        return AppRoutes.reportsSaved;
       case 'customize-reports':
-        return AppRoutes.notifications;
+        return AppRoutes.reportsSaved;
+      case 'sales-dashboard':
+      case 'service-dashboard':
+        return AppRoutes.reports;
       case 'settings':
         if (segs.length >= 2 && segs[1] == 'comm-ai') return AppRoutes.commAiSettings;
         if (segs.length >= 2 && segs[1] == 'lead-scoring') return AppRoutes.crmModule('lead');

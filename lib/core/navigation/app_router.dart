@@ -4,6 +4,9 @@ import '../../widgets/nx_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../screens/crm/deal_pipeline_screen.dart';
+import '../../screens/reports/reports_hub_screen.dart';
+import '../../screens/reports/saved_report_screen.dart';
 import '../../screens/ai/assistant/ai_assistant_screen.dart';
 import '../../screens/ai/assistant/ai_shared_chat_screen.dart';
 import '../../screens/ai/isaac_coming_soon_screen.dart';
@@ -275,7 +278,25 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: AppRoutes.callLog,
-        builder: (_, _) => const CallLogScreen(),
+        // `?id=` (a call from a link) opens that call; `?tab=target|report|team`.
+        builder: (_, state) {
+          final id = state.uri.queryParameters['id'];
+          if (id != null && id.isNotEmpty) return CallLogByIdLoader(id: id);
+          final tab = const {'target': 1, 'targets': 1, 'report': 2, 'reports': 2, 'team': 3}[state.uri.queryParameters['tab'] ?? ''] ?? 0;
+          return CallLogScreen(initialTab: tab);
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.reports,
+        builder: (_, state) => ReportsHubScreen(initialTab: state.uri.queryParameters['tab'] == 'saved' ? 1 : 0),
+      ),
+      GoRoute(
+        path: '/reports/saved/:id',
+        builder: (_, state) => SavedReportScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: AppRoutes.dealPipeline,
+        builder: (_, _) => const DealPipelineScreen(),
       ),
       GoRoute(
         path: AppRoutes.leadRegister,
