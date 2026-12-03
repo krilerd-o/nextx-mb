@@ -224,6 +224,65 @@ void main() {
     expect(((put.single.data as Map)['remove'] as List).toSet(), {'p0', 'p1', 'p2'});
   });
 
+  testWidgets('photos: name 2 selected photos in one call; the name shows on the tile', (tester) async {
+    final api = await _pumpJob(tester, photos: 6);
+    await tester.tap(find.byKey(const ValueKey('dock-photos')));
+    await _frames(tester);
+    await tester.longPress(find.byKey(const ValueKey('record-photo-0')));
+    await _frames(tester, 4);
+    await tester.tap(find.byKey(const ValueKey('record-photo-1')));
+    await _frames(tester, 4);
+    await tester.tap(find.byKey(const ValueKey('dock-select-rename')));
+    await _frames(tester);
+    await tester.enterText(find.byKey(const ValueKey('photo-name-field')), '  หน้าคอยล์ร้อน  ');
+    await tester.tap(find.byKey(const ValueKey('photo-name-save')));
+    await _frames(tester, 20);
+    final put = api.calls.where((c) => c.method.toUpperCase() == 'PUT' && c.path == '/api/field-service/jobs/9/photos').toList();
+    expect(put, hasLength(1));
+    expect((put.single.data as Map)['captions'], {'p0': 'หน้าคอยล์ร้อน', 'p1': 'หน้าคอยล์ร้อน'});
+    expect((put.single.data as Map).containsKey('caption_mode'), isFalse);
+  });
+
+  testWidgets('photos: named photos show the name on the tile', (tester) async {
+    await _pumpJob(tester, photos: 2, extra: {
+      'evidence_photos': [
+        {'id': 'p0', 'path': 'jobs/9/p0.jpg', 'caption': 'ก่อนล้าง'},
+        {'id': 'p1', 'path': 'jobs/9/p1.jpg'},
+      ],
+    });
+    await tester.tap(find.byKey(const ValueKey('dock-photos')));
+    await _frames(tester);
+    expect(find.descendant(of: find.byKey(const ValueKey('record-photo-0')), matching: find.text('ก่อนล้าง')), findsOneWidget);
+  });
+
+  for (final c in [
+    (template: 'template2', mode: null, shown: 'full', pick: 'name'),
+    (template: 'template1', mode: null, shown: 'name', pick: 'none'),
+    (template: 'template2', mode: 'none', shown: 'none', pick: 'full'),
+  ]) {
+    testWidgets('caption choice (${c.template}, saved ${c.mode}): shows ${c.shown}, picking ${c.pick} saves it', (tester) async {
+      final api = await _pumpJob(tester, photos: 2, extra: {'template_key': c.template, 'photo_caption_mode': c.mode});
+      await tester.tap(find.byKey(const ValueKey('dock-photos')));
+      await _frames(tester);
+      await tester.tap(find.byKey(const ValueKey('record-photos-caption-mode')));
+      await _frames(tester);
+      final tick = find.descendant(of: find.byKey(ValueKey('photo-caption-mode-${c.shown}')), matching: find.byIcon(NxI.check));
+      expect(tick, findsOneWidget, reason: 'current choice ticked');
+      await tester.tap(find.byKey(ValueKey('photo-caption-mode-${c.pick}')));
+      await _frames(tester, 20);
+      final put = api.calls.where((c) => c.method.toUpperCase() == 'PUT' && c.path == '/api/field-service/jobs/9/photos').toList();
+      expect(put, hasLength(1));
+      expect(put.single.data, {'caption_mode': c.pick});
+    });
+  }
+
+  testWidgets('read-only job: no naming and no caption choice', (tester) async {
+    await _pumpJob(tester, photos: 3, perm: 'read_only');
+    await tester.tap(find.byKey(const ValueKey('dock-photos')));
+    await _frames(tester);
+    expect(find.byKey(const ValueKey('record-photos-caption-mode')), findsNothing);
+  });
+
   testWidgets('ลายเซ็น with both signatures missing: pick who signs', (tester) async {
     await _pumpJob(tester, photos: 2, extra: {'technician_signature': '', 'customer_signature': ''});
     await tester.tap(find.byKey(const ValueKey('dock-signatures')));

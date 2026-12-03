@@ -10,6 +10,7 @@ import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
 import '../../services/photo_pipeline.dart';
 import '../../services/photo_upload_center.dart';
+import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_attachments.dart';
 import '../../widgets/nx_confirm_sheet.dart';
@@ -42,6 +43,10 @@ class RecordPhotosScreen extends StatefulWidget {
     this.onAdd,
     this.onDelete,
     this.onDeleteMany,
+    this.onRename,
+    this.captionMode,
+    this.captionDefault = 'full',
+    this.onCaptionMode,
   });
 
   final String title;
@@ -61,6 +66,18 @@ class RecordPhotosScreen extends StatefulWidget {
   /// Delete many at once (else [onDelete] one by one).
   final Future<bool> Function(List<Map<String, dynamic>> photos)? onDeleteMany;
 
+  /// Name the photos (one or many at once; empty clears). The name shows
+  /// under the photo in the document. Null: names cannot be changed here.
+  final Future<bool> Function(List<Map<String, dynamic>> photos, String name)? onRename;
+
+  /// What the document shows under each photo: `full` (name + time +
+  /// location), `name`, `none`; null = not chosen ([captionDefault]).
+  final String? captionMode;
+  final String captionDefault;
+
+  /// Save [captionMode] (null: the choice is not offered).
+  final Future<bool> Function(String mode)? onCaptionMode;
+
   @override
   State<RecordPhotosScreen> createState() => _RecordPhotosScreenState();
 }
@@ -77,6 +94,8 @@ Future<void> openRecordPhotos(
   bool canEdit = false,
   String title = 'รูปภาพ',
   Future<bool> Function(List<Map<String, dynamic>> photos)? onDeleteMany,
+  String? captionMode,
+  String captionDefault = 'full',
 }) {
   final api = context.read<AppConfig>().apiClient;
   final job = module == 'job' && canEdit;
@@ -90,6 +109,15 @@ Future<void> openRecordPhotos(
       id: id,
       canEdit: canEdit,
       onDeleteMany: job ? (list) => deleteJobPhotos(api, id, list) : onDeleteMany,
+      onRename: job ? (list, name) => renameJobPhotos(api, id, list, name) : null,
+      captionMode: captionMode,
+      captionDefault: captionDefault,
+      onCaptionMode: job
+          ? (mode) async {
+              await api.editJobPhotos(id, captionMode: mode);
+              return true;
+            }
+          : null,
     ),
   );
 }
@@ -102,6 +130,21 @@ Future<bool> deleteJobPhotos(ApiClient api, String jobId, List<Map<String, dynam
   HapticFeedback.mediumImpact();
   return true;
 }
+
+/// Names job photos in one call (`PUT /jobs/:id/photos {captions: {...}}`).
+Future<bool> renameJobPhotos(ApiClient api, String jobId, List<Map<String, dynamic>> photos, String name) async {
+  final ids = [for (final p in photos) if ('${p['id'] ?? ''}'.isNotEmpty) '${p['id']}'];
+  if (ids.isEmpty) return false;
+  await api.editJobPhotos(jobId, captions: {for (final i in ids) i: name.trim()});
+  return true;
+}
+
+/// Choices for the text under each photo in the document.
+const recordPhotoCaptionModes = <(String, String, String)>[
+  ('full', 'ชื่อรูป + วันเวลา + พิกัด', 'แสดงครบ'),
+  ('name', 'ชื่อรูปเท่านั้น', 'ไม่แสดงวันเวลาและพิกัด'),
+  ('none', 'ไม่แสดงข้อความใต้รูป', 'มีแต่รูป'),
+];
 
 enum _Filter { all, located, mine }
 
@@ -118,6 +161,7 @@ class _RecordPhotosScreenState extends State<RecordPhotosScreen> {
   PhotoBatch? _batch;
   bool _busy = false;
   _Filter _filter = _Filter.all;
+  late String? _mode = widget.captionMode;
 
   /// Selected photos (by full-size url).
   final Set<String> _picked = {};
@@ -215,6 +259,62 @@ class _RecordPhotosScreenState extends State<RecordPhotosScreen> {
     return done;
   }
 
+  /// Name the selected photos (empty = remove the name).
+  Future<void> _rename(List<Map<String, dynamic>> picked) async {
+    final first = '${picked.first['caption'] ?? ''}';
+    final same = picked.every((p) => '${p['caption'] ?? ''}' == first);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _PhotoNameDialog(initial: same ? first : '', count: picked.length),
+    );
+    if (name == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      if (await widget.onRename!(picked, name)) {
+        _messenger?.showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(name.trim().isEmpty ? tr('เอาชื่อรูปออกแล้ว') : tr('บันทึกชื่อรูปแล้ว'))));
+        _picked.clear();
+        await _refresh();
+      }
+    } catch (e) {
+      _messenger?.showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(tr('บันทึกชื่อไม่สำเร็จ'))));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// What the document shows under each photo.
+  Future<void> _pickCaptionMode() async {
+    final current = _mode ?? widget.captionDefault;
+    final picked = await showAppBottomSheet<String>(
+      context: context,
+      title: tr('ข้อความใต้รูปในเอกสาร'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final (id, label, hint) in recordPhotoCaptionModes)
+            ListTile(
+              key: ValueKey('photo-caption-mode-$id'),
+              leading: Icon(id == 'none' ? NxI.image : NxI.textT),
+              title: Text(tr(label)),
+              subtitle: Text(tr(hint)),
+              trailing: current == id ? Icon(NxI.check, color: Theme.of(context).colorScheme.primary) : null,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              onTap: () => Navigator.of(context).pop(id),
+            ),
+        ]),
+      ),
+    );
+    if (picked == null || picked == current || !mounted) return;
+    final before = _mode;
+    setState(() => _mode = picked);
+    try {
+      await widget.onCaptionMode!(picked);
+      widget.reload().ignore();
+    } catch (_) {
+      if (mounted) setState(() => _mode = before);
+      _messenger?.showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(tr('บันทึกไม่สำเร็จ'))));
+    }
+  }
+
   Future<void> _deletePicked(List<Map<String, dynamic>> picked) async {
     final ok = await showDeleteConfirm(
       context,
@@ -295,6 +395,7 @@ class _RecordPhotosScreenState extends State<RecordPhotosScreen> {
     Widget tile(int i) => _Thumb(
           key: ValueKey('record-photo-$i'),
           url: thumbs[i],
+          caption: '${images[i]['caption'] ?? ''}'.trim(),
           selected: _picked.contains(urls[i]),
           selecting: _selecting,
           onTap: () => _selecting
@@ -322,6 +423,7 @@ class _RecordPhotosScreenState extends State<RecordPhotosScreen> {
             items: [
               NxDockItem('select-share', NxI.shareNetwork, 'แชร์', () => nxShareMediaMany(context, pickedUrls)),
               NxDockItem('select-save', NxI.downloadSimple, 'บันทึกลงเครื่อง', () => nxSaveMediaMany(context, pickedUrls)),
+              if (widget.onRename != null && widget.canEdit) NxDockItem('select-rename', NxI.textT, 'ตั้งชื่อ', () => _rename(picked)),
               NxDockItem('select-all', NxI.checks, 'เลือกทั้งหมด', () => setState(() => _picked.addAll(urls))),
               if (_canDelete) NxDockItem('select-delete', NxI.trash, 'ลบ ${picked.length} รูป', () => _deletePicked(picked), primary: true, danger: true),
             ],
@@ -373,7 +475,19 @@ class _RecordPhotosScreenState extends State<RecordPhotosScreen> {
                       onPressed: () => setState(_picked.clear),
                     ),
                   )
-                : NxAppHeader(title: widget.title, subtitle: tr('${all.length} รูป')),
+                : NxAppHeader(
+                    title: widget.title,
+                    subtitle: tr('${all.length} รูป'),
+                    actions: [
+                      if (widget.onCaptionMode != null && widget.canEdit)
+                        IconButton(
+                          key: const ValueKey('record-photos-caption-mode'),
+                          tooltip: tr('ข้อความใต้รูปในเอกสาร'),
+                          icon: const Icon(NxI.textT),
+                          onPressed: _pickCaptionMode,
+                        ),
+                    ],
+                  ),
           ),
         ),
         body: NxRecordDockHost(
@@ -556,8 +670,11 @@ class _DayHeader extends SliverPersistentHeaderDelegate {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({super.key, required this.url, required this.onTap, required this.onLongPress, this.selected = false, this.selecting = false});
+  const _Thumb({super.key, required this.url, required this.onTap, required this.onLongPress, this.selected = false, this.selecting = false, this.caption = ''});
   final String url;
+
+  /// The photo's name (shows under it in the document).
+  final String caption;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final bool selected;
@@ -594,6 +711,20 @@ class _Thumb extends StatelessWidget {
                 ),
               ),
             ),
+            if (caption.isNotEmpty)
+              Positioned(
+                left: selected ? 6 : 0,
+                right: selected ? 6 : 0,
+                bottom: selected ? 6 : 0,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
+                    decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])),
+                    child: Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ),
             if (selecting)
               Positioned(
                 top: 6,
@@ -649,4 +780,49 @@ class _AddButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Name one or many photos (owns its controller: lives until the dialog's
+/// closing animation is done).
+class _PhotoNameDialog extends StatefulWidget {
+  const _PhotoNameDialog({required this.initial, required this.count});
+  final String initial;
+  final int count;
+
+  @override
+  State<_PhotoNameDialog> createState() => _PhotoNameDialogState();
+}
+
+class _PhotoNameDialogState extends State<_PhotoNameDialog> {
+  late final _ctl = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        key: const ValueKey('photo-name-dialog'),
+        title: Text(widget.count == 1 ? tr('ชื่อรูป') : tr('ตั้งชื่อ ${widget.count} รูป')),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              key: const ValueKey('photo-name-field'),
+              controller: _ctl,
+              autofocus: true,
+              maxLength: 120,
+              textInputAction: TextInputAction.done,
+              decoration: InputDecoration(hintText: tr('เช่น หน้าคอยล์ร้อน ก่อนล้าง')),
+              onSubmitted: (v) => Navigator.pop(context, v),
+            ),
+            Text(tr('ไม่บังคับ — แสดงใต้รูปในเอกสาร ลบข้อความเพื่อเอาชื่อออก'), style: Theme.of(context).textTheme.bodySmall),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('ยกเลิก'))),
+          FilledButton(key: const ValueKey('photo-name-save'), onPressed: () => Navigator.pop(context, _ctl.text), child: Text(tr('บันทึก'))),
+        ],
+      );
 }

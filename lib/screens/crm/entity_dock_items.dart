@@ -93,6 +93,10 @@ extension _EntityDock on _EntityDetailScreenState {
       canEdit: canEdit,
       title: job ? 'รูปภาพงาน' : 'รูปภาพ',
       onDeleteMany: !canEdit || job ? null : _deleteCommentPhotos,
+      // Text under each photo in the document (job): not chosen yet = the
+      // template's old look (template 2 shows everything, template 1 the name).
+      captionMode: job && '${_row['photo_caption_mode'] ?? ''}'.isNotEmpty ? '${_row['photo_caption_mode']}' : null,
+      captionDefault: '${_row['template_key'] ?? ''}'.toLowerCase() == 'template2' ? 'full' : 'name',
       // May run after the photos page (or this page) was closed: an upload
       // that ends in the background.
       reload: () async {
