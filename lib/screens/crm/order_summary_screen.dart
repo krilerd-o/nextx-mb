@@ -14,6 +14,7 @@ import '../../widgets/nx_skeleton.dart';
 import '../commerce/commerce_home_screen.dart' show formatBaht, paymentStatusLabel;
 import '../../core/i18n.dart';
 import '../../widgets/nx_refresh.dart';
+import '../../widgets/nx_record_dock.dart';
 
 /// `GET /api/commercial/orders/:id` returns `{order, lines, address}`; older
 /// callers passed the order row directly — accept both.
@@ -132,11 +133,20 @@ class _OrderSummaryScreenState extends State<OrderSummaryScreen> {
                 NxSkeletonRow(leading: NxSkelLeading.icon, leadingSize: 24, trailing: NxSkelTrailing.text),
               ],
             ))
-          : NxRefresh(
+          : NxRecordDockHost(
+          dock: NxRecordDock(
+            items: [
+              NxDockItem('receipt', NxI.filePdf, 'ใบเสร็จ', () => _busy ? null : _pdf(label: false)),
+              NxDockItem('share', NxI.shareNetwork, 'แชร์ใบเสร็จ', () => _busy ? null : _pdf(label: false, share: true)),
+              NxDockItem('label', NxI.package, 'ใบปะหน้าพัสดุ', () => _busy ? null : _pdf(label: true)),
+              if (!paid && isAdmin) NxDockItem('paid', NxI.checkCircle, 'รับชำระแล้ว', () => _busy ? null : _markPaid(), primary: true),
+            ],
+          ),
+          child: NxRefresh(
           onRefresh: _load,
           child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, NxRecordDock.reserve + MediaQuery.paddingOf(context).bottom),
               children: [
                 if (_busy) const LinearProgressIndicator(minHeight: 2),
                 if (_error != null) Text(tr(formatApiError(_error!)), style: TextStyle(color: theme.colorScheme.error)),
@@ -190,30 +200,9 @@ class _OrderSummaryScreenState extends State<OrderSummaryScreen> {
                       trailing: Text(tr(formatBaht(l['line_total'])), style: theme.textTheme.titleSmall),
                     ),
                   ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _pdf(label: false),
-                        icon: const Icon(NxI.filePdf),
-                        label: Text(tr('ใบเสร็จ')),
-                      ),
-                    ),
-                    if (!paid && isAdmin) ...[
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _busy ? null : _markPaid,
-                          icon: const Icon(NxI.checkCircle),
-                          label: Text(tr('รับชำระแล้ว')),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
               ],
             ),
+        ),
         ),
     );
   }

@@ -134,7 +134,11 @@ class EntityDetailHead extends StatelessWidget {
     this.onShare,
     this.onAsk,
     this.cta,
+    this.quickActions = true,
   });
+
+  /// Call / mail / map / share tiles under the head (off when a dock has them).
+  final bool quickActions;
 
   final String module;
   final Map<String, dynamic> row;
@@ -216,7 +220,7 @@ class EntityDetailHead extends StatelessWidget {
             ],
           ),
         ],
-        if (quick.hasAny) ...[const SizedBox(height: 16), quick],
+        if (quickActions && quick.hasAny) ...[const SizedBox(height: 16), quick],
         if (about != null && about!.trim().isNotEmpty) ...[const SizedBox(height: 10), _AboutCard(text: about!)],
         if (cta != null) ...[const SizedBox(height: 10), cta!],
       ],

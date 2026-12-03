@@ -115,10 +115,12 @@ void main() {
     await _open(tester);
     expect(find.byKey(const ValueKey('detail-head')), findsOneWidget);
     expect(find.text('ผู้มุ่งหวัง · LD-0041'), findsOneWidget);
-    expect(find.byKey(const ValueKey('quick-call')), findsOneWidget);
-    expect(find.byKey(const ValueKey('quick-mail')), findsOneWidget);
-    expect(find.byKey(const ValueKey('quick-map')), findsNothing, reason: 'no street / map pin on the record');
-    expect(find.byKey(const ValueKey('quick-share')), findsOneWidget);
+    // Phone: call / mail sit on the floating record dock, not under the head.
+    expect(find.byKey(const ValueKey('detail-quick')), findsNothing);
+    expect(find.byKey(const ValueKey('dock-call')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-mail')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-map')), findsNothing, reason: 'no street / map pin on the record');
+    expect(find.byKey(const ValueKey('dock-more')), findsOneWidget);
     expect(find.text('ทำซ้ำ'), findsNothing, reason: 'duplicate lives in the menu only');
     expect(find.byKey(const ValueKey('lead-convert-cta')), findsOneWidget);
     expect(find.text('แปลงลีด'), findsNothing, reason: 'no second convert button in the info tab');
@@ -129,12 +131,14 @@ void main() {
     expect(find.text('ไฟล์'), findsNothing);
   });
 
-  testWidgets('no contact data: no greyed shortcuts — share / ask Isaac tiles instead', (tester) async {
+  testWidgets('no contact data: no greyed shortcuts — share / ask Isaac under เพิ่มเติม', (tester) async {
     await _open(tester, row: {..._lead(contact: false), 'city': ''});
-    expect(find.byKey(const ValueKey('quick-call')), findsNothing);
-    expect(find.byKey(const ValueKey('quick-mail')), findsNothing);
-    expect(find.byKey(const ValueKey('quick-share')), findsOneWidget);
-    expect(find.byKey(const ValueKey('quick-ask')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-call')), findsNothing);
+    expect(find.byKey(const ValueKey('dock-mail')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('dock-more')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('dock-more-share')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-more-ask')), findsOneWidget);
   });
 
   testWidgets('description sits in the head card, not again in the fields', (tester) async {
@@ -193,7 +197,7 @@ void main() {
     await tester.tap(find.byTooltip('เพิ่มเติม'));
     await _settle(tester);
     expect(find.text('แชร์ลิงก์'), findsOneWidget);
-    expect(find.text('ถามไอแซค'), findsNWidgets(2), reason: 'head tile + menu');
+    expect(find.text('ถามไอแซค'), findsOneWidget, reason: 'menu (the dock has it under เพิ่มเติม)');
     expect(find.text('ลบ'), findsNothing);
     expect(find.text('ทำซ้ำ'), findsNothing);
   });

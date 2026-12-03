@@ -62,6 +62,15 @@ import '../../widgets/nx_refresh.dart';
 import '../../widgets/nx_refresh_bar.dart';
 import '../../core/nx_swr_cache.dart';
 import '../lead_register/lead_responses_of_lead_section.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../widgets/nx_attachments.dart' show nxIsImageAttachment;
+import '../../widgets/nx_record_dock.dart';
+import '../docs/doc_email_sheet.dart';
+import '../journey/journey_photos.dart' show jobEvidencePhotos;
+import '../journey/record_photos_screen.dart';
+import 'deal_pipeline_screen.dart';
+
+part 'entity_dock_items.dart';
 
 /// [NxSwrCache] key of a record (`GET /api/entity/:module/:id`); deep links and
 /// the detail page share it.
@@ -210,7 +219,16 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   }
 
   /// Job summary sections that used to be tabs (ปฏิบัติงาน / กิจกรรม / ลายเซ็น).
-  final Map<String, GlobalKey> _jobSections = {'ops': GlobalKey(), 'activities': GlobalKey(), 'signatures': GlobalKey()};
+  final Map<String, GlobalKey> _jobSections = {
+    'ops': GlobalKey(),
+    'activities': GlobalKey(),
+    'signatures': GlobalKey(),
+    'photos': GlobalKey(),
+    'report': GlobalKey(),
+  };
+
+  /// Info-tab sections the record dock scrolls to.
+  final Map<String, GlobalKey> _dockAnchors = {'lines': GlobalKey(), 'deal-contacts': GlobalKey(), 'manday': GlobalKey(), 'related': GlobalKey()};
 
   void _scrollToSection(String id) {
     // No "งานสนาม" card (no Workspace / Inspection menu): นัดหมาย / ช่าง go to
@@ -822,6 +840,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     final statusOptions = _statusOptions(statusKey);
     final reserveBar = _loading && statusOptions.isEmpty && (statusKey != null || ServiceJourney.handles(widget.module));
     final reserveCta = _loading && widget.module == 'lead' && perms.canEdit && !EntityRowPerms.leadLocked(_row);
+    final dockItems = _dockItems(canEdit: canEdit, canConvert: canConvert, session: session, perms: perms);
     // Record parts: 'all' (phone), or the left / right pane on wide screens.
     List<Widget> detailParts({String pane = 'all'}) {
       final head = pane != 'right';
@@ -848,6 +867,8 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
               child: Hero(tag: 'entity-${widget.module}-$_id', child: NxAvatar(label: title, size: 72, imageUrl: _photoUrl)),
             ),
             about: _aboutKey == null ? null : '${_row[_aboutKey]}',
+            // Phone: the record dock carries call / mail / map / share.
+            quickActions: _wide || !loggedIn,
             onShare: loggedIn ? _shareLink : null,
             onAsk: loggedIn ? () => context.push(AppRoutes.aiAsk(module: widget.module, id: _id, title: title)) : null,
             status: status != null && statusOptions.isEmpty && !_journey && !reserveBar && widget.module != 'case' ? statusValueLabel(status, module: widget.module) : null,
@@ -1011,6 +1032,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                       row: _row,
                       canEdit: canEdit,
                       journey: _journey,
+                      anchors: _dockAnchors,
                       onOpen: (module, id, {row}) {
                         nxPush<void>(context, row != null ? EntityDetailScreen(module: module, row: {...row, 'id': id}) : EntityByIdLoader(module: module, id: id));
                       },
@@ -1024,6 +1046,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
           ),
       ];
     }
+
+    // The dock: on the record's main tab only (comments have their composer).
+    final showDock = dockItems.isNotEmpty && (_wide || _tabsResolved() == _primaryTab);
+    final dock = showDock ? NxRecordDock(items: dockItems) : null;
 
     return NxScrollScaffold(
       insetBody: false,
@@ -1079,8 +1105,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
           final wide = box.maxWidth >= 820;
           if (wide != _wide) _wide = wide;
           final bar = Positioned(left: 0, right: 0, top: NxScrollScaffold.topInset(context), child: IgnorePointer(child: NxRefreshBar(visible: _refreshing)));
-          if (wide) return Stack(children: [Positioned.fill(child: _wideBody(context, box.maxWidth, detailParts)), bar]);
-          return Stack(
+          if (wide) return Stack(children: [Positioned.fill(child: _wideBody(context, box.maxWidth, detailParts, dock: dock)), bar]);
+          return NxRecordDockHost(
+            dock: dock,
+            child: Stack(
             children: [
               NxRefresh(
                 edgeOffset: NxScrollScaffold.topInset(context),
@@ -1093,7 +1121,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                   child: ListView(
                     controller: _heroScroll,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(16, 8 + NxScrollScaffold.topInset(context), 16, 28),
+                    padding: EdgeInsets.fromLTRB(16, 8 + NxScrollScaffold.topInset(context), 16, dock == null ? 28 : NxRecordDock.reserve + MediaQuery.paddingOf(context).bottom),
                     children: detailParts(),
                   ),
                 ),
@@ -1102,6 +1130,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
               NxStickyTabs(controller: _heroScroll, anchorKey: _tabsAnchor, top: NxScrollScaffold.topInset(context), child: _tabBar()),
               bar,
             ],
+          ),
           );
         },
       ),
@@ -1109,7 +1138,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   }
 
   /// Two panes: record + primary tab on the left, the other tabs on the right.
-  Widget _wideBody(BuildContext context, double width, List<Widget> Function({String pane}) parts) {
+  Widget _wideBody(BuildContext context, double width, List<Widget> Function({String pane}) parts, {Widget? dock}) {
     final top = NxScrollScaffold.topInset(context);
     final theme = Theme.of(context);
     final left = (width * 0.42).clamp(360.0, 520.0);
@@ -1119,16 +1148,19 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       children: [
         SizedBox(
           width: left,
-          child: NxRefresh(
-            edgeOffset: top,
-            color: theme.colorScheme.primary,
-            onRefresh: _reload,
-            child: ListView(
-              key: const ValueKey('detail-pane-left'),
-              controller: _leftScroll,
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(16, 8 + top, 8, 28),
-              children: parts(pane: 'left'),
+          child: NxRecordDockHost(
+            dock: dock,
+            child: NxRefresh(
+              edgeOffset: top,
+              color: theme.colorScheme.primary,
+              onRefresh: _reload,
+              child: ListView(
+                key: const ValueKey('detail-pane-left'),
+                controller: _leftScroll,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(16, 8 + top, 8, dock == null ? 28 : NxRecordDock.reserve + MediaQuery.paddingOf(context).bottom),
+                children: parts(pane: 'left'),
+              ),
             ),
           ),
         ),
