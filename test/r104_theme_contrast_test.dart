@@ -41,9 +41,15 @@ void main() {
     });
   }
 
-  test('pastel accents get dark text on filled buttons, deep accents white', () {
-    expect(AppTheme.onColor(const Color(0xFFFACC15)), AppTheme.ink, reason: 'pastel lemon');
-    expect(AppTheme.onColor(const Color(0xFF34D399)), AppTheme.ink, reason: 'pastel mint');
+  test('pastel accents get a deep shade of themselves on filled buttons, deep accents white', () {
+    for (final pastel in const [Color(0xFFFACC15), Color(0xFF34D399), Color(0xFFFB923C)]) {
+      final on = AppTheme.onColor(pastel);
+      expect(on, isNot(AppTheme.ink), reason: 'not flat black');
+      expect(on, isNot(Colors.white));
+      expect(AppTheme.contrast(on, pastel), greaterThanOrEqualTo(4.5));
+      // Same hue family: the red/green/blue proportions follow the fill.
+      expect(HSLColor.fromColor(on).hue, closeTo(HSLColor.fromColor(pastel).hue, 8));
+    }
     expect(AppTheme.onColor(const Color(0xFF4F46E5)), Colors.white, reason: 'indigo');
     expect(AppTheme.onColor(const Color(0xFF0253CD)), Colors.white, reason: 'blue');
   });

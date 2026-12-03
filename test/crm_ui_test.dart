@@ -212,7 +212,9 @@ void main() {
     expect(AppTheme.light.textTheme.titleLarge?.fontWeight, FontWeight.w600);
     // FilledButton takes primary from the scheme (the theme sets no colour, so tonal stays pale).
     expect(AppTheme.light.colorScheme.primary, AppTheme.primary);
-    expect(AppTheme.light.filledButtonTheme.style?.backgroundColor, isNull);
+    // Only the disabled state is coloured (a faded accent); enabled falls through to the scheme.
+    expect(AppTheme.light.filledButtonTheme.style?.backgroundColor?.resolve(<WidgetState>{}), isNull);
+    expect(AppTheme.light.filledButtonTheme.style?.backgroundColor?.resolve({WidgetState.disabled}), isNotNull);
     expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF111114));
     expect(AppTheme.dark.colorScheme.onSurface, const Color(0xFFE7E7EA));
     for (final t in [AppTheme.light, AppTheme.dark]) {

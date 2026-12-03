@@ -44,12 +44,23 @@ class AppTheme {
     return _cache[key] ??= _build(brightness: brightness, accent: accent, family: family);
   }
 
-  /// Text / icon colour on a filled [bg]: white on deep colours, dark ink on light ones
-  /// (pastel accents, yellow) — never white-on-yellow or black-on-indigo.
+  /// Text / icon colour on a filled [bg]: white on deep colours; on light ones
+  /// (pastel accents, yellow) a deep shade of [bg] itself, so the label matches
+  /// the fill (brown on peach, green on mint) instead of flat black.
   static Color onColor(Color bg) {
     final white = contrast(bg, Colors.white);
-    // White reads well down to ~3:1 on buttons (bold labels); below that use ink.
-    return white >= 3.0 ? Colors.white : ink;
+    // White reads well down to ~3:1 on buttons (bold labels); below that a deep shade.
+    if (white >= 3.0) return Colors.white;
+    return deepShade(bg, 4.5);
+  }
+
+  /// [c] darkened just until it reaches [ratio] contrast against [c] itself.
+  static Color deepShade(Color c, double ratio) {
+    for (var t = 0.5; t < 0.95; t += 0.05) {
+      final d = Color.lerp(c, Colors.black, t)!;
+      if (contrast(d, c) >= ratio) return d;
+    }
+    return ink;
   }
 
   /// WCAG contrast ratio of two colours (1–21).
@@ -302,6 +313,15 @@ class AppTheme {
       );
 
   static ButtonStyle _filledStyle(ColorScheme cs, bool isDark, String family) => ButtonStyle(
+        // Disabled = a faded tint of the accent, not a flat grey slab.
+        backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
+            ? (isDark ? Color.lerp(cs.primary, _darkVariant, 0.84)! : Color.lerp(cs.primary, Colors.white, 0.8)!)
+            : null),
+        foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
+            ? (isDark ? Color.lerp(cs.primary, Colors.white, 0.5)!.withValues(alpha: 0.6) : cs.onPrimaryContainer.withValues(alpha: 0.55))
+            : null),
+        // Lit from above: a light sheen over whatever fill the button has.
+        backgroundBuilder: _sheen,
         minimumSize: const WidgetStatePropertyAll(Size(64, buttonHeight)),
         padding: const WidgetStatePropertyAll(_buttonPadding),
         shape: const WidgetStatePropertyAll(_buttonShape),
@@ -313,11 +333,14 @@ class AppTheme {
         animationDuration: const Duration(milliseconds: 120),
       );
 
-  /// Secondary button: a raised card-coloured surface with a visible border and
-  /// ink text (accent icon), so it reads clearly next to a filled one.
+  /// Secondary button: a raised surface faintly tinted with the accent, an
+  /// accent-tinted border and a deep accent label, so it matches the theme.
   static ButtonStyle _outlinedStyle(ColorScheme cs, Color card, bool isDark, String family) {
-    final border = isDark ? const Color(0xFF3F404C) : const Color(0xFFD9D9E0);
-    final fill = isDark ? const Color(0xFF262732) : card;
+    final border = isDark ? Color.lerp(cs.primary, _darkVariant, 0.55)! : Color.lerp(cs.primary, Colors.white, 0.6)!;
+    final fill = isDark
+        ? Color.alphaBlend(cs.primary.withValues(alpha: 0.10), const Color(0xFF262732))
+        : Color.alphaBlend(cs.primary.withValues(alpha: 0.05), card);
+    final label = _accentText(cs, isDark);
     final off = cs.onSurface.withValues(alpha: 0.38);
     return ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(64, buttonHeight)),
@@ -325,13 +348,13 @@ class AppTheme {
       shape: const WidgetStatePropertyAll(_buttonShape),
       textStyle: WidgetStatePropertyAll(_label(family)),
       backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? fill.withValues(alpha: 0.6) : fill),
-      foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? off : cs.onSurface),
-      iconColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? off : _accentText(cs, isDark)),
+      foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? off : label),
+      iconColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? off : label),
       side: WidgetStateProperty.resolveWith(
-        (s) => BorderSide(color: s.contains(WidgetState.disabled) ? border.withValues(alpha: 0.5) : border),
+        (s) => BorderSide(color: s.contains(WidgetState.disabled) ? cs.outlineVariant : border),
       ),
       elevation: _lift(1),
-      shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: isDark ? 0.6 : 0.10)),
+      shadowColor: WidgetStatePropertyAll(isDark ? Colors.black.withValues(alpha: 0.6) : cs.primary.withValues(alpha: 0.25)),
       surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
       animationDuration: const Duration(milliseconds: 120),
     );
@@ -349,20 +372,51 @@ class AppTheme {
         ),
       );
 
-  static ButtonStyle _segmentedStyle(ColorScheme cs, Color card, bool isDark, String family) => ButtonStyle(
-        minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
-        shape: const WidgetStatePropertyAll(_buttonShape),
-        textStyle: WidgetStatePropertyAll(_label(family).copyWith(fontSize: 14)),
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? cs.primary : (isDark ? const Color(0xFF262732) : card),
+  /// Selected segment = the pale accent container with a deep accent label
+  /// (not a solid block); the others are plain with an accent-tinted border.
+  static ButtonStyle _segmentedStyle(ColorScheme cs, Color card, bool isDark, String family) {
+    final border = isDark ? Color.lerp(cs.primary, _darkVariant, 0.55)! : Color.lerp(cs.primary, Colors.white, 0.6)!;
+    return ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
+      shape: const WidgetStatePropertyAll(_buttonShape),
+      textStyle: WidgetStatePropertyAll(_label(family).copyWith(fontSize: 14)),
+      backgroundColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? cs.primaryContainer : (isDark ? const Color(0xFF262732) : card),
+      ),
+      foregroundColor: WidgetStateProperty.resolveWith((s) {
+        if (s.contains(WidgetState.disabled)) return cs.onSurface.withValues(alpha: 0.38);
+        return s.contains(WidgetState.selected) ? cs.onPrimaryContainer : cs.onSurfaceVariant;
+      }),
+      iconColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? cs.onPrimaryContainer : cs.onSurfaceVariant),
+      side: WidgetStatePropertyAll(BorderSide(color: border)),
+    );
+  }
+
+  /// Top-lit sheen for filled buttons; works on any fill colour (accent, tonal, red).
+  static Widget _sheen(BuildContext context, Set<WidgetState> states, Widget? child) {
+    if (states.contains(WidgetState.disabled)) return child ?? const SizedBox.shrink();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // The button does not clip its background: cut the sheen to the button's own shape.
+    final shape = context.findAncestorWidgetOfExactType<Material>()?.shape ?? _buttonShape;
+    return ClipPath(
+      clipper: ShapeBorderClipper(shape: shape, textDirection: Directionality.maybeOf(context)),
+      child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: dark ? 0.12 : 0.22),
+            Colors.white.withValues(alpha: 0),
+            Colors.black.withValues(alpha: dark ? 0.10 : 0.06),
+          ],
+          stops: const [0, 0.55, 1],
         ),
-        foregroundColor: WidgetStateProperty.resolveWith((s) {
-          if (s.contains(WidgetState.disabled)) return cs.onSurface.withValues(alpha: 0.38);
-          return s.contains(WidgetState.selected) ? cs.onPrimary : cs.onSurface;
-        }),
-        iconColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? cs.onPrimary : cs.onSurfaceVariant),
-        side: WidgetStatePropertyAll(BorderSide(color: isDark ? const Color(0xFF3F404C) : const Color(0xFFD9D9E0))),
-      );
+      ),
+      child: child,
+      ),
+    );
+  }
 
   /// Accent used as text on the page background: darkened in light mode when
   /// the accent itself is too pale to read on white.
