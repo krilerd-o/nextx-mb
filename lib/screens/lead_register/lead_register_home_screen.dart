@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
+import '../../services/api_exceptions.dart';
 import '../../core/nx_page_route.dart';
 import '../../services/lead_register_queue.dart';
 import '../../widgets/nx_app_header.dart';
@@ -35,7 +36,13 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
 
   Future<void> _create() async {
     final api = context.read<AppConfig>().apiClient;
-    final templates = await api.getLeadFormTemplates();
+    final List<Map<String, dynamic>> templates;
+    try {
+      templates = await api.getLeadFormTemplates();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+      return;
+    }
     if (!mounted) return;
     final key = await showModalBottomSheet<String>(
       context: context,
@@ -73,7 +80,13 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
       ),
     );
     if (key == null || !mounted) return;
-    final form = await api.createLeadForm(templateKey: key);
+    final Map<String, dynamic> form;
+    try {
+      form = await api.createLeadForm(templateKey: key);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+      return;
+    }
     if (!mounted) return;
     final id = (form['id'] as num).toInt();
     await nxPush<void>(context, LeadFormBuilderScreen(formId: id));

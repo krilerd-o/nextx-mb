@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
+import '../../widgets/nx_cached_future.dart' show NxErrorRetry;
 import '../../core/lead_register/lead_form.dart';
 import '../../core/nx_page_route.dart';
 import '../../widgets/nx_app_header.dart';
@@ -46,10 +47,23 @@ class _LeadFormBuilderScreenState extends State<LeadFormBuilderScreen> {
     super.dispose();
   }
 
+  Object? _loadError;
+
   Future<void> _load() async {
     final api = context.read<AppConfig>().apiClient;
-    final f = await api.getLeadForm(widget.formId);
-    if (mounted) setState(() => _f = f);
+    try {
+      final f = await api.getLeadForm(widget.formId);
+      if (mounted) {
+        setState(() {
+          _f = f;
+          _loadError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _loadError = e);
+      return;
+    }
+    // The assignee picker works without the user list (it just shows fewer names).
     try {
       final u = await api.getUsers(q: '');
       if (mounted) setState(() => _users = u);
@@ -123,7 +137,14 @@ class _LeadFormBuilderScreenState extends State<LeadFormBuilderScreen> {
         ),
         headerBottomHeight: 46,
         headerBottom: TabBar(dividerColor: Colors.transparent, tabs: [Tab(text: tr('คำถาม')), Tab(text: tr('ตั้งค่า')), const Tab(text: 'Flow')]),
-        body: f == null ? const Center(child: CircularProgressIndicator()) : TabBarView(children: [_questionsTab(), _settingsTab(), _flowTab()]),
+        body: f == null
+            ? (_loadError != null
+                ? NxErrorRetry(key: const ValueKey('lead-builder-error'), error: _loadError!, onRetry: () {
+                    setState(() => _loadError = null);
+                    _load();
+                  })
+                : const Center(child: CircularProgressIndicator()))
+            : TabBarView(children: [_questionsTab(), _settingsTab(), _flowTab()]),
       ),
     );
   }
@@ -220,7 +241,7 @@ class _LeadFormBuilderScreenState extends State<LeadFormBuilderScreen> {
           ),
         ),
         if (sections.length > 1)
-          IconButton(
+          IconButton(tooltip: tr('ลบ'), 
             icon: const Icon(NxI.trash, size: 18),
             onPressed: () {
               sections.removeAt(si);
@@ -605,7 +626,7 @@ class _QuestionEditorState extends State<_QuestionEditor> {
                       q['options'] = list;
                     },
                   ),
-                  trailing: IconButton(icon: const Icon(NxI.x, size: 18), onPressed: () => setState(() => q['options'] = _options..removeAt(i))),
+                  trailing: IconButton(tooltip: tr('ลบตัวเลือก'), icon: const Icon(NxI.x, size: 18), onPressed: () => setState(() => q['options'] = _options..removeAt(i))),
                 ),
             ],
           ),

@@ -541,6 +541,13 @@ class _RouteNotFoundScreen extends StatelessWidget {
                 onPressed: () => context.go(AppRoutes.mainShell),
                 child: Text(tr('กลับหน้าหลัก')),
               ),
+              const SizedBox(height: 8),
+              // Most stray links come from a notification: its text is still readable there.
+              TextButton(
+                key: const ValueKey('route-not-found-notifications'),
+                onPressed: () => context.go(AppRoutes.notifications),
+                child: Text(tr('ดูการแจ้งเตือน')),
+              ),
             ],
           ),
         ),

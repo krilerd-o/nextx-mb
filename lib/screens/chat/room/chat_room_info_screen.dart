@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../widgets/nx_cached_future.dart' show NxErrorRetry;
 import 'package:provider/provider.dart';
 
 import '../../../core/app_config.dart';
@@ -28,7 +29,7 @@ class ChatRoomInfoScreen extends StatefulWidget {
 class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
   late Map<String, dynamic> _room = {...widget.room};
   late Future<List<Map<String, dynamic>>> _members = _api.getChatRoomMembers(_id);
-  late final Future<List<Map<String, dynamic>>> _files = _api.getChatRoomFiles(_id).catchError((Object _) => <Map<String, dynamic>>[]);
+  late Future<List<Map<String, dynamic>>> _files = _api.getChatRoomFiles(_id);
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
   String get _id => '${widget.room['id']}';
@@ -142,6 +143,9 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
             FutureBuilder<List<Map<String, dynamic>>>(
               future: _members,
               builder: (context, snap) {
+                if (snap.hasError) {
+                  return NxErrorRetry(key: const ValueKey('room-members-error'), error: snap.error!, onRetry: () => setState(() => _members = _api.getChatRoomMembers(_id)));
+                }
                 if (!snap.hasData) {
                   return const NxSkeletonRows(key: ValueKey('room-members-skeleton'), count: 6, style: NxSkelRowStyle.flat, leadingSize: 40, trailing: NxSkelTrailing.none);
                 }
@@ -165,6 +169,9 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
             FutureBuilder<List<Map<String, dynamic>>>(
               future: _files,
               builder: (context, snap) {
+                if (snap.hasError) {
+                  return NxErrorRetry(error: snap.error!, onRetry: () => setState(() => _files = _api.getChatRoomFiles(_id)));
+                }
                 if (!snap.hasData) {
                   return const SingleChildScrollView(
                     physics: NeverScrollableScrollPhysics(),
@@ -200,6 +207,9 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
             FutureBuilder<List<Map<String, dynamic>>>(
               future: _files,
               builder: (context, snap) {
+                if (snap.hasError) {
+                  return NxErrorRetry(error: snap.error!, onRetry: () => setState(() => _files = _api.getChatRoomFiles(_id)));
+                }
                 if (!snap.hasData) {
                   return const NxSkeletonRows(key: ValueKey('room-files-skeleton'), count: 6, style: NxSkelRowStyle.flat, leading: NxSkelLeading.icon, leadingSize: 40, trailing: NxSkelTrailing.none);
                 }

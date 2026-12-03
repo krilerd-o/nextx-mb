@@ -406,7 +406,7 @@ class _Rating extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(children: [
         for (var i = 1; i <= max; i++)
-          IconButton(
+          IconButton(tooltip: '$i', 
             iconSize: big ? 44 : 34,
             onPressed: () {
               HapticFeedback.selectionClick();

@@ -792,11 +792,21 @@ class AiAssistantController extends ChangeNotifier {
   Future<void> cancelProposal(Map<String, dynamic> p) async {
     final id = '${p['proposalId'] ?? ''}';
     if (id.isEmpty) return;
+    final before = proposalState[id];
     proposalState[id] = 'cancelled';
     _notify();
     try {
       await api.cancelAiTool(id, conversationId: activeId, messageId: _messageIdOf(id));
-    } catch (_) {}
+    } catch (e) {
+      // The server didn't cancel: don't show "cancelled" for something that may still run.
+      if (before == null) {
+        proposalState.remove(id);
+      } else {
+        proposalState[id] = before;
+      }
+      error = 'ยกเลิกไม่สำเร็จ — ${formatApiError(e)}';
+      _notify();
+    }
   }
 
   String? _messageIdOf(String proposalId) => messages.where((m) => m.proposals.any((p) => '${p['proposalId']}' == proposalId)).firstOrNull?.id;

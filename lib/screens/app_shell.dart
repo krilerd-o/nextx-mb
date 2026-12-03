@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../widgets/ai_consent_gate.dart';
 
+import '../core/nx_network.dart';
 import '../core/app_config.dart';
 import '../core/nx_breakpoint.dart';
 import '../core/nav_dock.dart';
@@ -379,8 +380,19 @@ class _PendingSyncBanner extends StatelessWidget {
             ),
           );
         }
-        if (n <= 0) return const SizedBox.shrink();
-        return Material(
+        return ValueListenableBuilder<bool>(
+          valueListenable: NxNetwork.instance.online,
+          builder: (context, online, _) {
+            if (!online) return _OfflineStrip(pending: n);
+            if (n <= 0) return const SizedBox.shrink();
+            return _pendingBanner(context, cs, n);
+          },
+        );
+      },
+    );
+  }
+
+  Widget _pendingBanner(BuildContext context, ColorScheme cs, int n) => Material(
           color: cs.tertiaryContainer,
           child: SafeArea(
             bottom: false,
@@ -392,7 +404,39 @@ class _PendingSyncBanner extends StatelessWidget {
             ),
           ),
         );
-      },
+}
+
+/// App-wide "no network" strip: one slim line under the status bar, so a list
+/// that doesn't refresh is explained. Saved work is sent when the network is back.
+class _OfflineStrip extends StatelessWidget {
+  const _OfflineStrip({required this.pending});
+  final int pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = cs.onInverseSurface;
+    return Material(
+      key: const ValueKey('shell-offline'),
+      color: cs.inverseSurface,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(children: [
+            Icon(NxI.wifiOff, size: 16, color: fg),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                pending > 0 ? tr('ออฟไลน์ — มี $pending รายการรอส่งเมื่อกลับมาออนไลน์') : tr('ออฟไลน์ — ข้อมูลที่เห็นอาจไม่ใช่ล่าสุด'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: fg, fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

@@ -148,13 +148,21 @@ class _WorkspaceBulkChangeScreenState extends State<WorkspaceBulkChangeScreen> {
     try {
       final j = await _api.getWorkspaceBulkJob(id);
       if (!mounted) return;
+      _pollFails = 0;
       setState(() => _job = j);
       if (const {'done', 'error', 'cancelled'}.contains('${j['status']}')) {
         _poll?.cancel();
         HapticFeedback.mediumImpact();
       }
-    } catch (_) {}
+    } catch (e) {
+      // A blip is fine (next tick retries); keep failing → stop and say so.
+      if (++_pollFails < 5 || !mounted) return;
+      _poll?.cancel();
+      setState(() => _error = '${tr('ติดตามสถานะงานไม่ได้')} — ${tr(formatApiError(e))}');
+    }
   }
+
+  int _pollFails = 0;
 
   Future<void> _undo() async {
     setState(() => _busy = true);
@@ -190,7 +198,7 @@ class _WorkspaceBulkChangeScreenState extends State<WorkspaceBulkChangeScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text('Bulk Change · ${widget.items.length} ${tr('รายการ')}'),
-          leading: IconButton(icon: const Icon(NxI.x), onPressed: () => Navigator.pop(context, _changed)),
+          leading: IconButton(tooltip: tr('ปิด'), icon: const Icon(NxI.x), onPressed: () => Navigator.pop(context, _changed)),
         ),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           if (job != null) _jobView(theme, job) else ...[

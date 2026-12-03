@@ -424,7 +424,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       case 'summary':
         await _summarize();
       case 'refresh':
-        await _refreshLatest();
+        await _refreshLatest(user: true);
         await _loadConversation();
     }
   }
@@ -607,12 +607,16 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     }
   }
 
-  Future<void> _refreshLatest() async {
+  /// [user]: the agent asked for it (⋯ → รีเฟรช) — say so when it fails;
+  /// background refreshes stay quiet and try again on the next event.
+  Future<void> _refreshLatest({bool user = false}) async {
     try {
       final page = await _api.getOmniMessages(widget.conversationId, limit: 30);
       if (!mounted) return;
       setState(() => _messages = omniMergeMessages(_messages, page['list'] as List<Map<String, dynamic>>));
-    } catch (_) {}
+    } catch (e) {
+      if (user) _snack('${tr('โหลดข้อความล่าสุดไม่สำเร็จ')} — ${tr(formatApiError(e))}');
+    }
   }
 
   Future<void> _loadOlder() async {

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
+import '../../services/api_exceptions.dart';
+import '../../widgets/nx_cached_future.dart' show NxErrorRetry;
 import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_icons.dart';
@@ -36,6 +38,8 @@ class LeadResponseDetailScreen extends StatefulWidget {
 class _LeadResponseDetailScreenState extends State<LeadResponseDetailScreen> {
   Map<String, dynamic>? _r;
   String? _busy;
+  Object? _error;
+  int _polls = 0;
 
   @override
   void initState() {
@@ -43,14 +47,26 @@ class _LeadResponseDetailScreenState extends State<LeadResponseDetailScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    final r = await context.read<AppConfig>().apiClient.getLeadFormResponse(widget.responseId);
+  Future<void> _load({bool poll = false}) async {
+    if (!poll) _polls = 0;
+    final Map<String, dynamic> r;
+    try {
+      r = await context.read<AppConfig>().apiClient.getLeadFormResponse(widget.responseId);
+    } catch (e) {
+      // Stop polling; show the reason with a retry instead of an endless spinner.
+      if (mounted) setState(() => _error = e);
+      return;
+    }
     if (!mounted) return;
-    setState(() => _r = r);
+    setState(() {
+      _r = r;
+      _error = null;
+    });
     final st = r['flow_status']?.toString();
-    if (st == 'pending' || st == 'running') {
+    // Poll while the flow runs, but not forever (~2 minutes).
+    if ((st == 'pending' || st == 'running') && _polls++ < 100) {
       Future.delayed(const Duration(milliseconds: 1200), () {
-        if (mounted) _load();
+        if (mounted) _load(poll: true);
       });
     }
   }
@@ -60,6 +76,8 @@ class _LeadResponseDetailScreenState extends State<LeadResponseDetailScreen> {
     try {
       await context.read<AppConfig>().apiClient.rerunLeadFormFlow(widget.responseId, steps: steps, force: steps != null);
       await _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -80,7 +98,12 @@ class _LeadResponseDetailScreenState extends State<LeadResponseDetailScreen> {
       motionBlur: false,
       header: NxAppHeader(title: r == null ? '#${widget.responseId}' : (r['respondent_name'] ?? r['respondent_email'] ?? '#${widget.responseId}').toString()),
       body: r == null
-          ? const Center(child: CircularProgressIndicator())
+          ? (_error != null
+              ? NxErrorRetry(key: const ValueKey('lead-response-error'), error: _error!, onRetry: () {
+                  setState(() => _error = null);
+                  _load();
+                })
+              : const Center(child: CircularProgressIndicator()))
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [

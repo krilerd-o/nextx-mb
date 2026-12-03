@@ -256,7 +256,12 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
       // Opening the newest page is what marks a conversation read on the server.
       await _api.getOmniMessages(c.id, limit: 1);
       OmniUnread.instance.refreshSoon();
-    } catch (_) {}
+    } catch (e) {
+      // Put the badge back so it matches the server, and say why.
+      if (!mounted) return;
+      _replace(c, {'unread_count': c.unread});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('ทำเครื่องหมายว่าอ่านแล้วไม่สำเร็จ')} — ${tr(formatApiError(e))}')));
+    }
   }
 
   Future<void> _open(OmniConversation c) async {

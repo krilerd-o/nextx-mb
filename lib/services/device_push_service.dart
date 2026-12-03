@@ -12,7 +12,6 @@ import '../core/app_config.dart';
 import 'api_client.dart';
 import '../core/navigation/notification_deep_link.dart';
 import '../core/navigation/push_tap.dart';
-import '../core/push_navigation.dart';
 import 'calls/call_system_ui.dart';
 import 'hms_push.dart';
 import 'realtime_service.dart';
@@ -38,8 +37,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await handleCallPush(data);
     return;
   }
-  final loc = notificationDeepLinkFromData(data);
-  PushNavigation.instance.remember(loc);
+  // Nothing to open here: the app must not jump to a page the user didn't tap.
+  // A tap arrives through getInitialMessage / onMessageOpenedApp.
 }
 
 /// The app was started by tapping one of its own local notifications (a

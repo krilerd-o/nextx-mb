@@ -171,7 +171,10 @@ class _MinuteRecordScreenState extends State<MinuteRecordScreen> {
     if (_cam != null) {
       try {
         videoPath = await _cam!.stop();
-      } catch (_) {}
+      } catch (_) {
+        // Keep going with the audio; just don't pretend the video was saved.
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('บันทึกวิดีโอไม่สำเร็จ — ส่งเฉพาะเสียง'))));
+      }
     }
     final effective = videoPath == null ? finish : finish.withVideo();
     final done = await r.stop(effective);
@@ -377,7 +380,7 @@ class _MinuteRecordScreenState extends State<MinuteRecordScreen> {
     width: 84,
     child: Column(
       children: [
-        IconButton.filledTonal(key: key, onPressed: onTap, icon: Icon(icon), style: nxFilledIconStyle(context, tonal: true, style: IconButton.styleFrom(backgroundColor: Colors.white12, foregroundColor: Colors.white, minimumSize: const Size(52, 52)))),
+        IconButton.filledTonal(tooltip: tr(label), key: key, onPressed: onTap, icon: Icon(icon), style: nxFilledIconStyle(context, tonal: true, style: IconButton.styleFrom(backgroundColor: Colors.white12, foregroundColor: Colors.white, minimumSize: const Size(52, 52)))),
         const SizedBox(height: 4),
         Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 11.5)),
       ],

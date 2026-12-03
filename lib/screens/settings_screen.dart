@@ -223,7 +223,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               prefixIcon: const Icon(NxI.magnifyingGlass, size: 20),
               suffixIcon: _q.isEmpty
                   ? null
-                  : IconButton(
+                  : IconButton(tooltip: tr('ล้าง'), 
                       icon: const Icon(NxI.x, size: 18),
                       onPressed: () => setState(() {
                         _search.clear();

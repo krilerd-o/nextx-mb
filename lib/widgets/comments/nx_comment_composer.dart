@@ -270,7 +270,7 @@ class NxCommentComposer extends StatelessWidget {
                   Icon(NxI.warningCircle, size: 16, color: cs.error),
                   const SizedBox(width: 6),
                   Expanded(child: Text(tr(c.error!), style: theme.textTheme.bodySmall?.copyWith(color: cs.error))),
-                  IconButton(visualDensity: VisualDensity.compact, icon: const Icon(NxI.x, size: 14), onPressed: c.clearError),
+                  IconButton(tooltip: tr('ปิด'), visualDensity: VisualDensity.compact, icon: const Icon(NxI.x, size: 14), onPressed: c.clearError),
                 ]),
               ),
             if (reply != null)

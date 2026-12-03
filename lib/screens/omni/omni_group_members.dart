@@ -98,7 +98,7 @@ class _OmniGroupMembersState extends State<OmniGroupMembers> {
               prefixIcon: const Icon(NxI.magnifyingGlass, size: 18),
               suffixIcon: _q.text.isEmpty
                   ? null
-                  : IconButton(icon: const Icon(NxI.x, size: 16), onPressed: () => setState(_q.clear)),
+                  : IconButton(tooltip: tr('ล้าง'), icon: const Icon(NxI.x, size: 16), onPressed: () => setState(_q.clear)),
               filled: true,
               fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.6),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),

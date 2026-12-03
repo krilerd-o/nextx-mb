@@ -598,11 +598,6 @@ class ApiClient {
   Future<Map<String, dynamic>> changePasswordVerified(String newPassword, String verifyToken) async =>
       _dataMap(await _send('PUT', '/api/me/password', data: {'new_password': newPassword, 'verify_token': verifyToken}));
 
-  /// `POST /api/me/delete-account {confirm:'DELETE', verify_tokens}` → `{deactivated:true, status:'Inactive'}`.
-  /// 401 `STEP_UP_REQUIRED` (details `{required, missing}`) when a proof is missing.
-  Future<Map<String, dynamic>> deactivateMyAccount(List<String> verifyTokens) async =>
-      _dataMap(await _send('POST', '/api/me/delete-account', data: {'confirm': 'DELETE', 'verify_tokens': verifyTokens}));
-
   /// `GET /api/me/delete-account/preview` → `{businesses:[{business_id,name,role}], sole_owner:[…], devices,
   /// linked_sign_ins:[provider], can_delete}`. 404 = this server cannot delete permanently.
   Future<Map<String, dynamic>> getDeleteAccountPreview() async => _dataMap(await _send('GET', '/api/me/delete-account/preview'));
@@ -1757,11 +1752,6 @@ class ApiClient {
     await _send('DELETE', '/api/workspace/trash/$id');
   }
 
-  /// Soft-deletes a task (moved to the workspace trash on the server).
-  Future<void> deleteBoardTask(String boardId, String taskId) async {
-    await _send('DELETE', '/api/boards/$boardId/tasks/$taskId');
-  }
-
   /// Smart checklist rows of a task (`{checklist, items, progress}` → items).
   Future<List<Map<String, dynamic>>> getSmartChecklist(String boardId, String taskId) async {
     final env = await _send('GET', '/api/boards/$boardId/items/task/$taskId/smart-checklist');
@@ -2034,19 +2024,6 @@ class ApiClient {
       if (includeDone) 'include_done': '1',
     });
     return extractMapList(env['data']);
-  }
-
-  /// Multi-turn chat: send the conversation so far in [messages].
-  Future<Map<String, dynamic>> postAiChat({
-    required List<Map<String, dynamic>> messages,
-    bool auto = true,
-    String? conversationId,
-  }) async {
-    return _dataMap(await _send('POST', '/api/ai/chat', data: {
-      'messages': messages,
-      'auto': auto,
-      if (conversationId != null && conversationId.isNotEmpty) 'conversation_id': conversationId,
-    }));
   }
 
   // ── AI Assistant (same endpoints as the web `/ai` page)
@@ -2702,15 +2679,6 @@ class ApiClient {
 
   Future<void> forgotPassword(String email) async {
     await _send('POST', '/api/auth/forgot', data: {'email': email, 'locale': 'th'});
-  }
-
-  /// `current_password` is sent so the server can verify it (NEXTX should reject
-  /// a wrong current password once its `/api/me/password` check is in place).
-  Future<void> changePassword(String newPassword, {String? currentPassword}) async {
-    await _send('PUT', '/api/me/password', data: {
-      'new_password': newPassword,
-      if (currentPassword != null && currentPassword.isNotEmpty) 'current_password': currentPassword,
-    });
   }
 
   /// Password change proven by an OTP (no current password): [otpToken] is the

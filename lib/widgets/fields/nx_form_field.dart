@@ -1867,7 +1867,7 @@ class _PostBox extends StatelessWidget {
         Row(
           children: [
             for (var i = 1; i <= 5; i++)
-              IconButton(
+              IconButton(tooltip: '$i', 
                 onPressed: enabled
                     ? () => onChanged?.call(formatPost({...post, 'rating': i}))
                     : null,

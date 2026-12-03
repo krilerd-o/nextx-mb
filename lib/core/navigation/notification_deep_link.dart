@@ -170,7 +170,9 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
       return AppRoutes.board(segs[2]);
     }
     if (segs.length >= 3 && segs[1] == 'item') {
-      return AppRoutes.workspaceHome;
+      // `/workspace/item/<CODE-12>`: the board route resolves the slug to the item.
+      final slug = parseWorkspaceItemSlug(segs[2]);
+      return slug != null ? AppRoutes.board(slug.value) : AppRoutes.workspaceHome;
     }
     if (segs.length >= 2 && segs[1] == 'all-space') {
       if (segs.length >= 3) {

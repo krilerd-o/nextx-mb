@@ -526,7 +526,7 @@ class _WsTreeViewState extends State<WsTreeView> {
           width: 28,
           child: kids.isEmpty
               ? null
-              : IconButton(
+              : IconButton(tooltip: tr(_closed.contains(key) ? 'ขยาย' : 'ยุบ'), 
                   key: ValueKey('ws-tree-fold-$key'),
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,
@@ -830,7 +830,7 @@ class _WsCalendarViewState extends State<WsCalendarView> {
 
     final grid = Column(children: [
       Row(children: [
-        IconButton(
+        IconButton(tooltip: tr('ก่อนหน้า'), 
           key: const ValueKey('ws-cal-prev'),
           icon: const Icon(NxI.caretLeft),
           onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
@@ -850,7 +850,7 @@ class _WsCalendarViewState extends State<WsCalendarView> {
           }),
           child: Text(tr('วันนี้')),
         ),
-        IconButton(
+        IconButton(tooltip: tr('ถัดไป'), 
           key: const ValueKey('ws-cal-next'),
           icon: const Icon(NxI.caretRight),
           onPressed: () => setState(() => _month = DateTime(_month.year, _month.month + 1)),
@@ -1324,7 +1324,7 @@ class _WsWeeklyViewState extends State<WsWeeklyView> {
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 96),
       children: [
         Row(children: [
-          IconButton(
+          IconButton(tooltip: tr('ก่อนหน้า'), 
             key: const ValueKey('ws-week-prev'),
             icon: const Icon(NxI.caretLeft),
             onPressed: () => setState(() => _monday = DateTime(_monday.year, _monday.month, _monday.day - 7)),
@@ -1339,7 +1339,7 @@ class _WsWeeklyViewState extends State<WsWeeklyView> {
               Text(tr('เสร็จ $doneWeek/$week งาน'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
             ]),
           ),
-          IconButton(
+          IconButton(tooltip: tr('ถัดไป'), 
             key: const ValueKey('ws-week-next'),
             icon: const Icon(NxI.caretRight),
             onPressed: () => setState(() => _monday = DateTime(_monday.year, _monday.month, _monday.day + 7)),

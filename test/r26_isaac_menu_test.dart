@@ -28,6 +28,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('ISAAC AI menu = web visibleMenuItems.js', () {
+    setUp(() => IsaacMenu.showComingSoon = true);
+    tearDown(() => IsaacMenu.showComingSoon = false);
+
+    test('store app: coming-soon items are hidden', () {
+      IsaacMenu.showComingSoon = false;
+      final a = IsaacAccess.fromResponses(aiSettings: {'settings': {'ai_chat': true}}, pluginEffective: _plugin());
+      expect(_keys(a), ['ai-assistant', 'isaac-notebook', 'ai-minute-auto']);
+    });
+
     test('plugin on: all 5 in web order', () {
       final a = IsaacAccess.fromResponses(aiSettings: {'settings': {'ai_chat': true}}, pluginEffective: _plugin());
       expect(_keys(a), ['ai-assistant', 'isaac-notebook', 'ai-minute-auto', 'isaac-ai-agent', 'isaac-social-watch']);
