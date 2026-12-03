@@ -94,7 +94,8 @@ extension OmniApi on ApiClient {
   }
 
   /// Sends to the customer. → `{message, delivered, platform_error?}`. 4xx while the chatbot answers.
-  Future<Map<String, dynamic>> sendOmniMessage(String conversationId, {String? content, int? fileId, String? imageUrl, String? replyToId, String? stickerPackageId, String? stickerId}) async =>
+  /// [mentions] `[{user_id: 'U…', name}]` — LINE groups only; each `@name` must be in [content].
+  Future<Map<String, dynamic>> sendOmniMessage(String conversationId, {String? content, int? fileId, String? imageUrl, String? replyToId, String? stickerPackageId, String? stickerId, List<Map<String, String>>? mentions}) async =>
       _dataMap(await _send('POST', '/api/social/conversations/$conversationId/messages', data: {
         if (content != null && content.isNotEmpty) 'content': content,
         'file_id': ?fileId,
@@ -102,6 +103,7 @@ extension OmniApi on ApiClient {
         if (replyToId != null) 'reply_to_message_id': int.tryParse(replyToId) ?? replyToId,
         'sticker_package_id': ?stickerPackageId,
         'sticker_id': ?stickerId,
+        if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
       }));
 
   /// Upload one file to File Manager → its `file_id` (then [sendOmniMessage] with it).
@@ -181,7 +183,8 @@ extension OmniApi on ApiClient {
     // Older servers ignore crm_*: keep only rows that really point at this record.
     return [
       for (final c in d['list'] as List<Map<String, dynamic>>)
-        if ('${c['crm_related_module'] ?? ''}' == module && '${c['crm_related_id'] ?? ''}' == id) c,
+        // `crm_via_member`: a group chat where a member linked to this record wrote.
+        if (c['crm_via_member'] == true || ('${c['crm_related_module'] ?? ''}' == module && '${c['crm_related_id'] ?? ''}' == id)) c,
     ];
   }
 
@@ -241,5 +244,39 @@ extension OmniApi on ApiClient {
   Future<String> summarizeOmni(String text) async {
     final d = _dataMap(await _send('POST', '/api/ai/summarize', data: {'text': text, 'auto': true}));
     return (d['summary'] ?? '').toString().trim();
+  }
+
+  // ---- chat ↔ CRM (cases, member profiles)
+
+  /// AI reads the chat and suggests cases to open. Needs AI "ขั้นตอนถัดไป" (`ai_next_action`);
+  /// 403 when it is off, 402 out of credits. → `{suggestions, analyzed_messages, window}`.
+  Future<Map<String, dynamic>> getOmniCaseSuggestions(Map<String, dynamic> body) async =>
+      _dataMap(await _send('POST', '/api/ai/social-case-suggestions', data: body, options: Options(receiveTimeout: const Duration(seconds: 90))));
+
+  /// Phone / e-mail / company / position this person typed in the chat (pattern match + AI).
+  Future<Map<String, dynamic>> getOmniMemberContact(String conversationId, {String? memberId}) async => _dataMap(await _send('POST', '/api/ai/social-member-contact',
+      data: {'conversation_id': int.tryParse(conversationId) ?? conversationId, 'member_id': ?memberId}, options: Options(receiveTimeout: const Duration(seconds: 60))));
+
+  /// CRM-side profile of one member (per channel): nickname, picture, note, tags, crm_links.
+  Future<Map<String, dynamic>> getOmniMemberProfile(String conversationId, String memberId) async =>
+      _dataMap(await _send('GET', '/api/social/conversations/$conversationId/members/${Uri.encodeComponent(memberId)}/profile'));
+
+  /// Only the keys sent change: `nickname`, `custom_picture_url`, `note`, `tags`, `crm_link {module,id}`, `crm_unlink`.
+  Future<Map<String, dynamic>> patchOmniMemberProfile(String conversationId, String memberId, Map<String, dynamic> patch) async =>
+      _dataMap(await _send('PATCH', '/api/social/conversations/$conversationId/members/${Uri.encodeComponent(memberId)}/profile', data: patch));
+
+  /// Newest cases of one Account → `(list, total)`.
+  Future<({List<Map<String, dynamic>> list, int total})> getOmniAccountCases(String accountId, {int limit = 100}) async {
+    final env = await _send('GET', '/api/entity/case', query: {
+      'filter[related_account_id]': accountId,
+      'sort': 'createdtime',
+      'order': 'desc',
+      'limit': '$limit',
+      'omit_long_text': '1',
+    });
+    final data = env['data'];
+    final list = extractMapList(data);
+    final meta = data is Map && data['meta'] is Map ? data['meta'] as Map : const {};
+    return (list: list, total: (meta['total'] as num?)?.toInt() ?? list.length);
   }
 }

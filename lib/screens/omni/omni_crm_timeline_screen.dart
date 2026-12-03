@@ -119,11 +119,19 @@ class _OmniCrmTimelineScreenState extends State<OmniCrmTimelineScreen> {
                                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                                   OmniPlatformBadge(platform: platform, size: 16),
                                   const SizedBox(width: 6),
-                                  Text('${platform.label} · ${raw['channel_name'] ?? ''}', style: theme.textTheme.labelSmall?.copyWith(color: platform.color, fontWeight: FontWeight.w700)),
+                                  Flexible(
+                                    child: Text(
+                                      raw['via_member'] == true
+                                          ? '${tr('ในกลุ่ม')} · ${raw['customer_name'] ?? raw['channel_name'] ?? ''}'
+                                          : '${platform.label} · ${raw['channel_name'] ?? ''}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelSmall?.copyWith(color: raw['via_member'] == true ? const Color(0xFF7C3AED) : platform.color, fontWeight: FontWeight.w700),
+                                    ),
+                                  ),
                                 ]),
                               ),
                             ),
-                          OmniMessageBubble(key: ValueKey('omni-tl-${m.id}'), message: m, platform: platform, group: false),
+                          OmniMessageBubble(key: ValueKey('omni-tl-${m.id}'), message: m, platform: platform, group: raw['via_member'] == true),
                         ]);
                       },
                     ),

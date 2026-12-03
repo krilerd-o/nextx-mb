@@ -1,0 +1,433 @@
+// Omni Chat ↔ CRM (NEXTX #108 on mobile): AI case suggestions, customer & cases (Account link),
+// assignee picker, member sheet (profile / tags / CRM / found in chat / only their messages),
+// LINE @mentions, via-member chats, the header ⋯ menu.
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:nextx_mobile/core/app_config.dart';
+import 'package:nextx_mobile/core/navigation/notification_deep_link.dart';
+import 'package:nextx_mobile/core/omni/omni.dart';
+import 'package:nextx_mobile/core/omni/omni_case.dart';
+import 'package:nextx_mobile/core/session_state.dart';
+import 'package:nextx_mobile/services/api_client.dart' show extractMapList;
+import 'package:nextx_mobile/screens/omni/omni_conversation_screen.dart';
+import 'package:nextx_mobile/screens/omni/omni_record_chats_section.dart';
+
+import 'support/fake_api.dart';
+
+const _agent = SessionState(accessToken: 't', userId: '2', businessId: '1', displayName: 'คุณบี', menusLoaded: true, menuKeys: ['social-platform', 'lead', 'contact', 'account', 'case']);
+
+const _u1 = 'U0123456789abcdef0123456789abcdef';
+const _u2 = 'Uffffffffffffffffffffffffffffffff';
+
+Map<String, dynamic> _json(RequestOptions o) => o.data is Map ? Map<String, dynamic>.from(o.data as Map) : (o.data is String ? jsonDecode(o.data as String) as Map<String, dynamic> : <String, dynamic>{});
+
+String _iso(Duration ago) => DateTime.now().toUtc().subtract(ago).toIso8601String();
+
+final _group = {
+  'id': 14,
+  'channel_id': 5,
+  'platform': 'line',
+  'channel_name': 'ร้าน OA',
+  'customer_name': 'กลุ่มลูกค้า VIP',
+  'customer_external_id': 'C9',
+  'thread_type': 'group',
+  'last_message_at': _iso(const Duration(minutes: 1)),
+  'assigned_user_id': null,
+};
+
+final _single = {
+  'id': 11,
+  'channel_id': 5,
+  'platform': 'line',
+  'customer_name': 'สมชาย',
+  'customer_external_id': _u1,
+  'thread_type': 'user',
+  'crm_related_module': 'account',
+  'crm_related_id': 70,
+  'crm_related_label': 'บริษัท สมชาย จำกัด',
+  'assigned_user_id': 3,
+  'assigned_user_name': 'คุณซี',
+  'last_message_at': _iso(const Duration(minutes: 1)),
+};
+
+final _groupMessages = {
+  'list': [
+    {'id': 200, 'direction': 'in', 'content': 'สั่งของ 10 ชิ้นค่ะ', 'message_type': 'text', 'sender_external_id': _u1, 'sender_display_name': 'คุณแพร', 'sender_crm_links': [{'module': 'lead', 'id': 9, 'label': 'แพร ใจดี'}], 'sender_tags': ['ผู้ตัดสินใจ', 'VIP'], 'sent_at': _iso(const Duration(minutes: 5))},
+    {'id': 201, 'direction': 'in', 'content': 'ผมฝ่ายบัญชีครับ', 'message_type': 'text', 'sender_external_id': _u2, 'sender_display_name': 'ต้น', 'sent_at': _iso(const Duration(minutes: 4))},
+    {'id': 202, 'direction': 'in', 'content': 'เบอร์ 081-234-5678 นะคะ', 'message_type': 'text', 'sender_external_id': _u1, 'sender_display_name': 'คุณแพร', 'sent_at': _iso(const Duration(minutes: 3))},
+    {'id': 203, 'direction': 'out', 'content': '@คุณแพร รับทราบค่ะ', 'message_type': 'text', 'metadata': {'mentions': [{'user_id': _u1, 'name': 'คุณแพร'}]}, 'sent_at': _iso(const Duration(minutes: 2))},
+  ],
+  'has_more': false,
+};
+
+Map<String, Object?> _base() => {
+      'GET /api/social/conversations/14': _group,
+      'GET /api/social/conversations/14/messages': _groupMessages,
+      'GET /api/social/conversations/14/members': {
+        'list': [
+          {'line_user_id': _u1, 'line_display_name': 'คุณแพร', 'display_name_resolved': 'คุณแพร', 'tags': ['ผู้ตัดสินใจ'], 'crm_links': [{'module': 'lead', 'id': 9, 'label': 'แพร ใจดี'}]},
+          {'line_user_id': _u2, 'line_display_name': 'ต้น', 'display_name_resolved': 'ต้น', 'tags': ['ฝ่ายบัญชี']},
+          {'line_user_id': 'Ubad', 'line_display_name': 'ไม่ใช่ id จริง'},
+          {'line_user_id': 'U11111111111111111111111111111111', 'line_display_name': 'ออกแล้ว', 'left_at': _iso(const Duration(days: 1))},
+        ],
+      },
+      'GET /api/social/conversations/14/members/$_u1/profile': {
+        'line_user_id': _u1,
+        'line_display_name': 'แพร',
+        'nickname': 'คุณแพร (จัดซื้อ)',
+        'display_name_resolved': 'คุณแพร (จัดซื้อ)',
+        'tags': ['ผู้ตัดสินใจ'],
+        'crm_links': [{'module': 'lead', 'id': 9, 'label': 'แพร ใจดี'}],
+        'note': 'ดูแลการสั่งซื้อ',
+      },
+      'PATCH /api/social/conversations/14/members/$_u1/profile': {
+        'line_user_id': _u1,
+        'line_display_name': 'แพร',
+        'nickname': 'แพร',
+        'display_name_resolved': 'แพร',
+        'tags': ['ผู้ตัดสินใจ'],
+        'crm_links': [{'module': 'lead', 'id': 9, 'label': 'แพร ใจดี'}],
+      },
+      'POST /api/ai/social-member-contact': {'phone': '0812345678', 'phone_display': '081-234-5678', 'email': 'prae@shop.co', 'company': 'ร้านแพร', 'source': 'pattern'},
+      'POST /api/social/conversations/14/messages': {
+        'message': {'id': 300, 'direction': 'out', 'content': '@ต้น ส่งใบกำกับให้แล้วค่ะ', 'message_type': 'text', 'sent_at': _iso(Duration.zero)},
+        'delivered': true,
+      },
+      'PATCH /api/social/conversations/14': {},
+      'PATCH /api/social/conversations/11': {},
+      'GET /api/users': {
+        'list': [
+          {'id': 2, 'first_name': 'คุณบี'},
+          {'id': 3, 'first_name': 'คุณซี'},
+          {'id': 4, 'first_name': 'กานต์'},
+        ],
+      },
+      'POST /api/ai/social-case-suggestions': {
+        'suggestions': [
+          {
+            'key': 'a1b2c3',
+            'title': 'สั่งสินค้า 10 ชิ้น',
+            'reason': 'ลูกค้าแจ้งจำนวนและขอใบเสนอราคา',
+            'urgency': 'high',
+            'evidence': [200],
+            'fields': {
+              'case_name': {'value': 'สั่งสินค้า 10 ชิ้น', 'confidence': 'high', 'source': 'ai'},
+              'case_type': {'value': 'สั่งซื้อ', 'label': 'สั่งซื้อ', 'confidence': 'high', 'source': 'ai'},
+              'customer_phone': {'value': '0812345678', 'confidence': 'medium', 'source': 'ai'},
+            },
+            'missing_required': [],
+          },
+          {'key': 'd4e5f6', 'title': 'ขอเอกสารบัญชี', 'urgency': 'low', 'fields': {}},
+        ],
+        'analyzed_messages': 4,
+        'source': 'llm',
+        'window': {'range': '3d', 'first_at': _iso(const Duration(minutes: 5)), 'last_at': _iso(const Duration(minutes: 2)), 'truncated': false, 'excluded': 0},
+      },
+      'GET /api/social/conversations/11': _single,
+      'GET /api/social/conversations/11/messages': {'list': [], 'has_more': false},
+      'GET /api/entity/account/70': {'id': 70, 'account_name': 'บริษัท สมชาย จำกัด', 'account_no': 'AC-0070'},
+      'GET /api/entity/case': {
+        'list': [
+          {'id': 501, 'case_no': 'CS-001', 'case_name': 'เครื่องเสีย', 'case_status': 'เปิดเคส', 'case_priority': 'สูง'},
+          {'id': 502, 'case_no': 'CS-002', 'case_name': 'ขอคืนเงิน', 'case_status': 'กำลังดำเนินการ'},
+          {'id': 503, 'case_no': 'CS-003', 'case_name': 'ติดตั้ง', 'case_status': 'ปิดเคส'},
+        ],
+        'meta': {'total': 3},
+      },
+    };
+
+Future<(FakeNextxAdapter, AppConfig)> _pump(WidgetTester tester, Widget screen, {Map<String, Object?> extra = const {}, Map<String, int> status = const {}, Map<String, Map<String, Object?>>? errors}) async {
+  SharedPreferences.setMockInitialValues({});
+  tester.view.physicalSize = const Size(420, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final config = AppConfig()..debugOverrideSession(_agent);
+  final adapter = FakeNextxAdapter({..._base(), ...extra}, statusFor: status, errorsFor: errors);
+  config.apiClient.debugSetHttpAdapter(adapter);
+  await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: screen)));
+  await _settle(tester);
+  return (adapter, config);
+}
+
+Future<void> _settle(WidgetTester tester, [int n = 8]) async {
+  for (var i = 0; i < n; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+Future<void> _tapIn(WidgetTester tester, String key) async {
+  final f = find.byKey(ValueKey(key));
+  await tester.scrollUntilVisible(f, 150, scrollable: find.byType(Scrollable).last);
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.tap(f);
+}
+
+void main() {
+  tearDown(() => OmniOpenConversation.id = null);
+
+  group('rules', () {
+    test('case status: "เปิดเคส" is open (not closed), tabs', () {
+      expect(omniCaseStatusClass('เปิดเคส'), 'open');
+      expect(omniCaseStatusClass('ปิดเคส'), 'closed');
+      expect(omniCaseStatusClass('ยกเลิกแล้ว'), 'cancelled');
+      expect(omniCaseStatusClass(''), 'open');
+      expect(omniCaseTab('กำลังดำเนินการ'), 'active');
+      expect(omniCaseTab('รอการตอบรับ'), 'active');
+      expect(omniCaseTab('ปิดเคส'), 'done');
+    });
+
+    test('suggest scope: request body, custom dates, skip opened', () {
+      const s = OmniSuggestScope(range: '7d', includeNotes: false, extra: '  ลูกค้า\nองค์กร  ');
+      expect(s.body('14', excludeTitles: ['เรื่องเดิม']), {
+        'conversation_id': 14,
+        'range': '7d',
+        'include_notes': false,
+        'extra_context': 'ลูกค้า องค์กร',
+        'exclude_titles': ['เรื่องเดิม'],
+      });
+      final c = OmniSuggestScope(range: 'custom', since: DateTime(2026, 11, 2)).body('14');
+      expect(c['range'], 'custom');
+      expect(c['since'], '2026-11-02');
+      expect(c['until'], '2026-11-02');
+      expect(const OmniSuggestScope(skipOpened: false).body('14', excludeTitles: ['x']).containsKey('exclude_titles'), isFalse);
+      expect(OmniSuggestScope.fromJson({'range': 'custom', 'includeNotes': false}).range, '3d');
+    });
+
+    test('case prefill: AI fields, owner, received-on, linked Account', () {
+      final s = OmniCaseSuggestion({
+        'title': 'เครื่องเสีย',
+        'fields': {
+          'case_type': {'value': 'ซ่อม', 'source': 'ai'},
+          'customer_name': {'value': 'สมชาย', 'source': 'context'},
+        },
+      });
+      final r = omniCasePrefill(OmniConversation(_single), suggestion: s, receivedOnOptions: const [
+        {'value': 'โทรศัพท์'},
+        {'value': 'LINE OA', 'label': 'LINE OA'},
+      ]);
+      expect(r.values['case_name'], 'เครื่องเสีย');
+      expect(r.values['case_type'], 'ซ่อม');
+      expect(r.values['smownerid'], {'id': '3', 'label': 'คุณซี'});
+      expect(r.values['case_received_on'], 'LINE OA');
+      expect(r.values['related_account_id'], {'id': '70', 'label': 'บริษัท สมชาย จำกัด'});
+      expect(r.values['account_name'], 'บริษัท สมชาย จำกัด');
+      expect(r.aiFilled, ['case_type']);
+      expect(OmniCaseSuggestion({'fields': {'case_description_open': {'value': '<p>บรรทัด 1</p><p>บรรทัด 2</p>'}}}).description, 'บรรทัด 1\nบรรทัด 2');
+    });
+
+    test('CRM preset from a chat name and what the chat says', () {
+      final contact = OmniMemberContact({'phone': '0812345678', 'email': 'a@b.co', 'company': 'ร้านแพร', 'position': 'จัดซื้อ'});
+      expect(omniMemberCrmPreset('lead', 'คุณแพร (ผู้ประสานงาน) ใจดี', contact), {
+        'lead_firstname': 'แพร',
+        'lead_lastname': 'ใจดี',
+        'mobile_1st': '0812345678',
+        'email_1st': 'a@b.co',
+        'company_name': 'ร้านแพร',
+        'position': 'จัดซื้อ',
+      });
+      expect(omniMemberCrmPreset('account', 'คุณแพร', contact)['account_name'], 'ร้านแพร');
+      expect(omniMemberCrmPreset('contact', 'Khun Tom')['contact_firstname'], 'Tom');
+    });
+
+    test('mentions: real LINE members only, names still in the text', () {
+      final cands = omniMentionCandidates(extractMapList((_base()['GET /api/social/conversations/14/members'] as Map)['list']));
+      expect([for (final c in cands) c['user_id']], [_u1, _u2]);
+      expect(omniMentionsFor('@ต้น ช่วยดูหน่อย', {'ต้น': _u2, 'คุณแพร': _u1, 'x': 'bad'}), [
+        {'user_id': _u2, 'name': 'ต้น'},
+      ]);
+      expect(omniIsLineGroup(OmniConversation(_group)), isTrue);
+      expect(omniIsLineGroup(OmniConversation(_single)), isFalse);
+      expect(omniMessageMentions(const {'metadata': {'mentions': [{'user_id': _u1, 'name': 'คุณแพร'}]}}), ['คุณแพร']);
+    });
+
+    test('"chat assigned to you" alert opens that chat', () {
+      expect(notificationDeepLink('/social-platform?ch=5&cv=14', linkId: '14', extra: 'social_assigned'), omniConversationRoute('14'));
+    });
+
+    test('member tags: ≤10 unique, ≤24 characters', () {
+      expect(omniNormalizeTags(['VIP', 'vip', ' ฝ่าย  บัญชี ', '', 'x' * 30]), ['VIP', 'ฝ่าย บัญชี', 'x' * 24]);
+      expect(omniNormalizeTags([for (var i = 0; i < 15; i++) 't$i']).length, 10);
+      final p = OmniMemberProfile({'crm_links': {'account': {'id': 1, 'label': 'A'}, 'lead': {'id': 2, 'label': 'L'}}});
+      expect([for (final l in p.crmLinks) l.module], ['lead', 'account']);
+    });
+  });
+
+  group('conversation', () {
+    testWidgets('bubbles: sender CRM / tag chips and highlighted @mentions', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group));
+      expect(find.text('Lead'), findsWidgets);
+      expect(find.text('ผู้ตัดสินใจ +1'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-mentions-203')), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('member sheet: found in chat, rename, tags, only their messages', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group));
+      await tester.tap(find.byKey(const ValueKey('omni-avatar-200')));
+      await _settle(tester, 12);
+      expect(find.byKey(const ValueKey('omni-member-name')), findsOneWidget);
+      expect(find.text('คุณแพร (จัดซื้อ)'), findsWidgets);
+      expect(find.byKey(const ValueKey('omni-member-found-phone')), findsOneWidget);
+      expect(find.text('081-234-5678'), findsOneWidget);
+      final contact = _json(a.calls.lastWhere((c) => c.path == '/api/ai/social-member-contact'));
+      expect(contact, {'conversation_id': 14, 'member_id': _u1});
+      expect(find.byKey(const ValueKey('omni-member-crm-lead')), findsOneWidget);
+
+      await _tapIn(tester, 'omni-member-rename');
+      await _settle(tester, 6);
+      await tester.enterText(find.byType(TextField).last, 'แพร');
+      await tester.tap(find.text('บันทึก').last);
+      await _settle(tester, 10);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH' && c.path.endsWith('/profile'))), {'nickname': 'แพร'});
+
+      await _tapIn(tester, 'omni-member-tags');
+      await _settle(tester, 8);
+      expect(find.byKey(const ValueKey('omni-tags-count')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-tag-VIP')));
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('omni-tags-save')));
+      await _settle(tester, 10);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH' && c.path.endsWith('/profile')))['tags'], ['ผู้ตัดสินใจ', 'VIP']);
+
+      await _tapIn(tester, 'omni-member-filter');
+      await _settle(tester, 10);
+      expect(find.byKey(const ValueKey('omni-member-filter-bar')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-msg-201')), findsNothing);
+      expect(find.byKey(const ValueKey('omni-msg-202')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-member-filter-clear')));
+      await _settle(tester, 6);
+      expect(find.byKey(const ValueKey('omni-msg-201')), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('LINE group: @ lists members and sends a real mention', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group));
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), '@ต');
+      await _settle(tester, 4);
+      expect(find.byKey(const ValueKey('chat-mention-list')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-mention-Ubad')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('chat-mention-$_u2')));
+      await _settle(tester, 3);
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), '@ต้น ส่งใบกำกับให้แล้วค่ะ');
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await _settle(tester, 12);
+      final body = _json(a.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/social/conversations/14/messages'));
+      expect(body['content'], '@ต้น ส่งใบกำกับให้แล้วค่ะ');
+      expect(body['mentions'], [
+        {'user_id': _u2, 'name': 'ต้น'},
+      ]);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('AI case suggestions: scope sent, cards, dismiss', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-cases-ai')));
+      await _settle(tester, 14);
+      final body = _json(a.calls.lastWhere((c) => c.path == '/api/ai/social-case-suggestions'));
+      expect(body['conversation_id'], 14);
+      expect(body['range'], '3d');
+      expect(body['include_notes'], true);
+      expect(find.text('สั่งสินค้า 10 ชิ้น'), findsOneWidget);
+      expect(find.text('ด่วน'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-suggest-open-a1b2c3')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-suggest-dismiss-d4e5f6')));
+      await _settle(tester, 4);
+      expect(find.text('ขอเอกสารบัญชี'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('omni-suggest-range-7d')));
+      await _settle(tester, 14);
+      expect(_json(a.calls.lastWhere((c) => c.path == '/api/ai/social-case-suggestions'))['range'], '7d');
+      await _settle(tester, 50);
+    });
+
+    testWidgets('AI case suggestions: turned off by the admin', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group), status: {'POST /api/ai/social-case-suggestions': 403}, errors: {
+        'POST /api/ai/social-case-suggestions': {'error_code': 'AI_FEATURE_DISABLED', 'message': 'ฟีเจอร์ AI นี้ถูกปิดโดยแอดมิน'},
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-conv-cases-ai')));
+      await _settle(tester, 14);
+      expect(find.byKey(const ValueKey('omni-suggest-error')), findsOneWidget);
+      expect(find.textContaining('แอดมินปิดฟีเจอร์ AI'), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('assignee: chip opens the picker; pick a teammate', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _single));
+      expect(find.textContaining('ผู้รับผิดชอบ · คุณซี'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-strip-assignee')));
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('omni-strip-assignee')));
+      await _settle(tester, 10);
+      expect(find.byKey(const ValueKey('omni-assign-me')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-assign-none')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-assign-4')));
+      await _settle(tester, 10);
+      final patch = _json(a.calls.lastWhere((c) => c.method == 'PATCH'));
+      expect(patch['assigned_user_id'], 4);
+      expect(find.textContaining('ผู้รับผิดชอบ · กานต์'), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('customer & cases: Account card, cases by status, unlink', (tester) async {
+      final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _single), extra: {'PATCH /api/social/conversations/11': {}});
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-strip-cases')));
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('omni-strip-cases')));
+      await _settle(tester, 12);
+      final q = a.calls.lastWhere((c) => c.path == '/api/entity/case').queryParameters;
+      expect(q['filter[related_account_id]'], '70');
+      expect(q['sort'], 'createdtime');
+      expect(find.text('AC-0070'), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-case-501')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-cases-tab-done')));
+      await _settle(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('omni-cases-tab-done')));
+      await _settle(tester, 4);
+      expect(find.byKey(const ValueKey('omni-case-501')), findsNothing);
+      expect(find.byKey(const ValueKey('omni-case-503')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-cases-unlink')));
+      await _settle(tester, 10);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH')), {'crm_related_module': null, 'crm_related_id': null, 'crm_related_label': null});
+      expect(find.byKey(const ValueKey('omni-cases-unlinked')), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('⋯ menu lists the chat actions', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-more')));
+      await _settle(tester, 8);
+      for (final k in ['suggest', 'cases', 'person', 'assign', 'pin', 'mute', 'crm', 'refresh']) {
+        expect(find.byKey(ValueKey('omni-more-$k')), findsOneWidget, reason: k);
+      }
+      await tester.tap(find.byKey(const ValueKey('omni-more-assign')));
+      await _settle(tester, 10);
+      expect(find.byKey(const ValueKey('omni-assign-me')), findsOneWidget);
+      await _settle(tester, 50);
+    });
+  });
+
+  testWidgets('record chats keep group chats found via a linked member', (tester) async {
+    await _pump(
+      tester,
+      const Scaffold(body: SingleChildScrollView(child: OmniRecordChatsSection(module: 'lead', recordId: '9'))),
+      extra: {
+        'GET /api/social/conversations': {
+          'list': [
+            {..._group, 'crm_via_member': true},
+            {..._single, 'id': 15, 'crm_related_module': 'contact', 'crm_related_id': 1},
+          ],
+        },
+      },
+    );
+    await _settle(tester, 10);
+    expect(find.byKey(const ValueKey('omni-record-chat-14')), findsOneWidget);
+    expect(find.byKey(const ValueKey('omni-record-via-14')), findsOneWidget);
+    expect(find.byKey(const ValueKey('omni-record-chat-15')), findsNothing);
+  });
+}

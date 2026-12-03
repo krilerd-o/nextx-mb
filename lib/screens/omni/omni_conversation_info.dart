@@ -9,12 +9,15 @@ import '../../core/i18n.dart';
 import '../../core/menu_access.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/omni/omni.dart';
+import '../../core/omni/omni_case.dart';
 import '../../core/nx_page_route.dart';
 import '../../services/api_client.dart';
 import '../../widgets/fields/nx_entity_picker_sheet.dart';
 import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/nx_icons.dart';
 import '../crm/entity_create_screen.dart';
+import 'omni_case_sheets.dart';
+import 'omni_member_sheet.dart';
 import 'omni_pickers.dart';
 import 'omni_widgets.dart';
 
@@ -240,45 +243,19 @@ class _InfoSheetState extends State<_InfoSheet> {
   Future<void> _memberActions(Map<String, dynamic> m) async {
     final uid = '${m['line_user_id'] ?? m['user_id'] ?? ''}';
     if (uid.isEmpty) return;
-    final pick = await showModalBottomSheet<String>(
-      context: context,
-      useRootNavigator: true,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(NxI.chatCircle), title: Text(tr('แชทส่วนตัวกับคนนี้')), onTap: () => Navigator.pop(ctx, 'dm')),
-          ListTile(leading: const Icon(NxI.pencilSimple), title: Text(tr('ตั้งชื่อเล่น')), onTap: () => Navigator.pop(ctx, 'nick')),
-        ]),
-      ),
+    await showOmniMemberSheet(
+      context,
+      conversation: _c,
+      memberId: uid,
+      name: '${m['display_name_resolved'] ?? m['nickname'] ?? m['display_name'] ?? uid}',
+      picture: m['picture_url']?.toString(),
+      groupTags: omniNormalizeTags([for (final x in extractMapList(_members?['list'])) ...OmniMemberProfile(x).tags]),
+      onChanged: _loadMembers,
+      onOpenConversation: (id) {
+        Navigator.pop(context);
+        widget.onOpenConversation(id);
+      },
     );
-    if (pick == null || !mounted) return;
-    try {
-      if (pick == 'dm') {
-        final id = await _api.openOmniDm(_c.id, uid);
-        if (id != null && mounted) {
-          Navigator.pop(context);
-          widget.onOpenConversation(id);
-        }
-      } else {
-        final ctrl = TextEditingController(text: m['nickname']?.toString() ?? '');
-        final v = await showDialog<String>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(tr('ชื่อเล่น')),
-            content: TextField(controller: ctrl, autofocus: true),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ยกเลิก'))),
-              FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: Text(tr('บันทึก'))),
-            ],
-          ),
-        );
-        if (v == null) return;
-        await _api.setOmniMemberNickname(_c.id, uid, v);
-        await _loadMembers();
-      }
-    } catch (e) {
-      _snack(formatApiError(e));
-    }
   }
 
   @override
@@ -430,6 +407,37 @@ class _InfoSheetState extends State<_InfoSheet> {
             ),
         ],
         ListTile(
+          key: const ValueKey('omni-info-cases'),
+          leading: Icon(NxI.buildings, color: cs.primary),
+          title: Text(tr('ลูกค้า & เคส')),
+          subtitle: Text(tr(c.crmModule == 'account' ? 'เคสทั้งหมดของ Account นี้' : 'ผูก Account แล้วดูเคสที่ผ่านมา')),
+          trailing: const Icon(NxI.caretRight),
+          onTap: () => showOmniAccountCases(context, conversation: _c, onChanged: (patch) {
+            if (!mounted) return;
+            setState(() => _c = OmniConversation({..._c.raw, ...patch}));
+            widget.onChanged(patch);
+          }),
+        ),
+        if (!c.isGroup && '${c.raw['customer_external_id'] ?? ''}'.isNotEmpty)
+          ListTile(
+            key: const ValueKey('omni-info-person'),
+            leading: const Icon(NxI.userCircle),
+            title: Text(tr('ข้อมูลคนนี้')),
+            subtitle: Text(tr('โน้ต ลิงก์ Lead / Contact / Account เบอร์ที่พบในแชท')),
+            trailing: const Icon(NxI.caretRight),
+            onTap: () => showOmniMemberSheet(
+              context,
+              conversation: _c,
+              memberId: '${c.raw['customer_external_id']}',
+              name: c.name,
+              onConversationChanged: (patch) {
+                if (!mounted) return;
+                setState(() => _c = OmniConversation({..._c.raw, ...patch}));
+                widget.onChanged(patch);
+              },
+            ),
+          ),
+        ListTile(
           key: const ValueKey('omni-info-rename'),
           leading: const Icon(NxI.pencilSimple),
           title: Text(tr('ชื่อที่ทีมเห็น')),
@@ -458,7 +466,16 @@ class _InfoSheetState extends State<_InfoSheet> {
                 child: (m['picture_url']?.toString() ?? '').startsWith('http') ? null : const Icon(NxI.user, size: 16),
               ),
               title: Text('${m['display_name_resolved'] ?? m['nickname'] ?? m['display_name'] ?? m['line_user_id']}'),
-              subtitle: m['nickname'] != null && m['display_name'] != null ? Text('${m['display_name']}') : null,
+              subtitle: () {
+                final pr = OmniMemberProfile(m);
+                final chips = [
+                  for (final l in pr.crmLinks) Text(omniCrmShort(l.module), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: cs.primary)),
+                  for (final t in pr.tags.take(3)) OmniTagChip(label: t, dense: true),
+                ];
+                final line = m['nickname'] != null && m['display_name'] != null ? Text('${m['display_name']}') : null;
+                if (chips.isEmpty) return line;
+                return Wrap(spacing: 4, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [?line, ...chips]);
+              }(),
               trailing: m['presence'] == 'active' ? const Icon(Icons.circle, size: 10, color: Color(0xFF16A34A)) : null,
               onTap: () => _memberActions(m),
             ),

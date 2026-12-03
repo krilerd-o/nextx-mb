@@ -76,6 +76,9 @@ class OmniConversation {
   bool get pinned => raw['pinned_at'] != null && '${raw['pinned_at']}'.isNotEmpty;
   String? get assignedUserId => _str(raw['assigned_user_id']);
   String? get assignedUserName => _str(raw['assigned_user_name']);
+
+  /// When the current owner got the chat (server sets it on every assign).
+  DateTime? get assignedAt => parseThai(raw['assigned_at']);
   /// The bot answers this conversation now (`chatbot_active`, else `chatbot_enabled`); staff cannot send.
   bool get chatbotOn => raw.containsKey('chatbot_active') ? raw['chatbot_active'] == true : raw['chatbot_enabled'] == true;
   String? get chatbotProvider => _str(raw['chatbot_provider']);
@@ -298,6 +301,13 @@ class OmniMessage {
       ? (_str(raw['sent_by_display_name']) ?? (raw['metadata'] is Map && (raw['metadata'] as Map)['outbound'] is Map && ((raw['metadata'] as Map)['outbound'] as Map)['agent'] is Map ? _str((((raw['metadata'] as Map)['outbound'] as Map)['agent'] as Map)['display_name']) : null))
       : _str(raw['sender_display_name']);
   String? get senderPicture => _str(raw['sender_picture_url']);
+
+  /// The customer / group member who wrote it (LINE `U…`, Telegram id…).
+  String? get senderId => _str(raw['sender_external_id']);
+
+  /// CRM records the team linked this member to: `[{module, id, label}]` (only when any).
+  List<Map<String, dynamic>> get senderCrmLinks => [for (final l in (raw['sender_crm_links'] is List ? raw['sender_crm_links'] as List : const [])) if (l is Map) Map<String, dynamic>.from(l)];
+  List<String> get senderTags => [for (final t in (raw['sender_tags'] is List ? raw['sender_tags'] as List : const [])) if ('$t'.trim().isNotEmpty) '$t'];
   Map<String, dynamic>? get replyTo => raw['reply_to'] is Map ? Map<String, dynamic>.from(raw['reply_to'] as Map) : null;
 
   /// Local send state: `sending` | `queued` | `failed` | null (on the server).

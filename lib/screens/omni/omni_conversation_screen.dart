@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
+import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_motion.dart';
 import '../../core/nx_network.dart';
 import '../../core/omni/omni.dart';
+import '../../core/omni/omni_case.dart';
 import '../../core/thai_time.dart';
 import '../../core/business_switch_reload.dart';
 import '../../services/api_client.dart';
@@ -17,13 +19,16 @@ import '../../services/omni/omni_send_queue.dart';
 import '../../services/unread_service.dart';
 import '../../services/realtime_service.dart';
 import '../../widgets/ai_consent_gate.dart';
+import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_media.dart' show nxSaveMedia;
 import '../../widgets/nx_overlay_panel.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../chat/room/chat_composer.dart';
 import 'omni_composer_extras.dart';
+import 'omni_case_sheets.dart';
 import 'omni_conversation_info.dart';
+import 'omni_member_sheet.dart';
 import 'omni_pickers.dart';
 import 'omni_message_bubble.dart';
 import 'omni_widgets.dart';
@@ -104,6 +109,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   List<Map<String, dynamic>>? _team;
   OmniDeskSettings? _desk;
 
+  // group members (LINE @mentions, tags) and "only this person's messages"
+  List<Map<String, dynamic>> _groupMembers = const [];
+  ({String id, String name})? _memberFilter;
+
   // in-chat search
   bool _searchOpen = false;
   final _searchC = TextEditingController();
@@ -147,6 +156,158 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     _loadConversation();
     _loadAiFlags();
     _loadDesk();
+    _loadGroupMembers();
+  }
+
+  /// Group members: @mention list (LINE groups) and tags already used in the group.
+  Future<void> _loadGroupMembers() async {
+    if (!_conv.isGroup && !omniIsLineGroup(_conv)) return;
+    try {
+      final d = await _api.getOmniMembers(widget.conversationId);
+      if (mounted) setState(() => _groupMembers = extractMapList(d['list']));
+    } catch (_) {}
+  }
+
+  List<String> get _groupTags => omniNormalizeTags([for (final m in _groupMembers) ...OmniMemberProfile(m).tags]);
+
+  /// Member sheet for the sender of [m] (groups) or the customer (1:1).
+  Future<void> _openMember({String? memberId, String? name, String? picture}) async {
+    final c = _conv;
+    final id = memberId ?? '${c.raw['customer_external_id'] ?? ''}';
+    if (id.isEmpty || !RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(id)) {
+      _snack('ไม่พบรหัสของคนนี้ในแชท');
+      return;
+    }
+    await showOmniMemberSheet(
+      context,
+      conversation: c,
+      memberId: id,
+      name: name ?? (c.isGroup ? null : c.name),
+      picture: picture,
+      groupTags: _groupTags,
+      onChanged: () {
+        _refreshLatest();
+        _loadGroupMembers();
+      },
+      onFilter: c.isGroup ? (mid, n) => setState(() => _memberFilter = (id: mid, name: n)) : null,
+      onOpenConversation: (cid) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OmniConversationScreen(conversationId: cid))),
+      onConversationChanged: (patch) {
+        if (mounted) _changed(patch);
+      },
+    );
+  }
+
+  Future<void> _openCaseSuggestions() => showOmniCaseSuggestions(context, conversation: _conv);
+
+  Future<void> _openAccountCases() => showOmniAccountCases(context, conversation: _conv, onChanged: (patch) {
+        if (mounted) _changed(patch);
+      });
+
+  /// Assignee picker: me first, then the team (A→Z); take it myself or unassign.
+  Future<void> _pickAssignee() async {
+    final s = context.read<AppConfig>().session;
+    final c = _conv;
+    if (_team == null) {
+      try {
+        final users = await _api.getUsers(limit: 200);
+        if (mounted) setState(() => _team = [for (final u in users) if ('${u['id']}' != s.userId) {...u, 'user_id': u['id']}]);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => _AssigneeSheet(current: c.assignedUserId, currentName: c.assignedUserName, meId: s.userId, meName: s.displayName, team: _team ?? const []),
+    );
+    if (pick == null || !mounted || pick == (c.assignedUserId ?? '')) return;
+    HapticFeedback.mediumImpact();
+    final before = {'assigned_user_id': c.raw['assigned_user_id'], 'assigned_user_name': c.raw['assigned_user_name'], 'assigned_at': c.raw['assigned_at']};
+    final name = pick.isEmpty ? null : (pick == s.userId ? s.displayName : userDisplayName((_team ?? const []).firstWhere((u) => '${u['id']}' == pick, orElse: () => {'id': pick})));
+    final patch = {'assigned_user_id': pick.isEmpty ? null : (int.tryParse(pick) ?? pick), 'assigned_user_name': name};
+    _changed({...patch, 'assigned_at': pick.isEmpty ? null : DateTime.now().toIso8601String()});
+    try {
+      final saved = await _api.patchOmniConversation(widget.conversationId, patch);
+      if (saved.isNotEmpty && mounted) _changed(saved);
+      _snack(pick.isEmpty ? 'ยกเลิกการมอบหมายแล้ว' : '${tr('มอบหมายแล้ว')}: ${name ?? ''}');
+    } catch (e) {
+      _changed(before);
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _patchQuick(Map<String, dynamic> patch, Map<String, dynamic> local, String done) async {
+    final before = {for (final k in local.keys) k: _conv.raw[k]};
+    _changed(local);
+    try {
+      await _api.patchOmniConversation(widget.conversationId, patch);
+      _snack(done);
+    } catch (e) {
+      _changed(before);
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _moreMenu() async {
+    final c = _conv;
+    final me = _myId;
+    final muted = c.isMutedBy(me);
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        Widget item(String v, IconData icon, String label, {String? hint, Color? color}) => ListTile(
+              key: ValueKey('omni-more-$v'),
+              leading: Icon(icon, color: color),
+              title: Text(tr(label)),
+              subtitle: hint == null ? null : Text(hint, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () => Navigator.pop(ctx, v),
+            );
+        final cs = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_aiOn('ai_next_action')) item('suggest', NxI.sparkle, 'AI แนะนำเคส', hint: tr('ไอแซคอ่านแชทแล้วแยกเรื่องที่ควรเปิดเคส'), color: cs.primary),
+              item('cases', NxI.buildings, 'ลูกค้า & เคส', hint: c.crmModule == 'account' ? c.crmLabel : tr('ผูก Account แล้วดูเคสที่ผ่านมา')),
+              item('person', NxI.userCircle, c.isGroup ? 'ข้อมูลลูกค้า & สมาชิก' : 'ข้อมูลคนนี้ (ชื่อ รูป โน้ต CRM)'),
+              item('assign', NxI.userCheck, 'ผู้รับผิดชอบ', hint: c.assignedUserId == null ? tr('ยังไม่มอบหมาย') : (c.isMine(me) ? tr('คุณ') : c.assignedUserName)),
+              const Divider(height: 8),
+              item('pin', c.pinned ? NxI.pushPinSlash : NxI.pushPin, c.pinned ? 'เลิกปักหมุด' : 'ปักหมุดแชทนี้'),
+              item('mute', muted ? NxI.bell : NxI.bellSlash, muted ? 'เปิดแจ้งเตือนแชทนี้' : 'ปิดแจ้งเตือนแชทนี้ (เฉพาะฉัน)'),
+              item('crm', NxI.link, 'ผูกข้อมูล CRM (Lead / Contact / Account)', hint: c.crmLabel),
+              if (_aiOn('ai_summarize') && _messages.isNotEmpty) item('summary', NxI.sparkle, 'สรุปแชทด้วย AI'),
+              item('refresh', NxI.arrowsClockwise, 'รีเฟรช'),
+            ]),
+          ),
+        );
+      },
+    );
+    if (pick == null || !mounted) return;
+    switch (pick) {
+      case 'suggest':
+        await _openCaseSuggestions();
+      case 'cases':
+        await _openAccountCases();
+      case 'person':
+        c.isGroup ? await _openInfo() : await _openMember();
+      case 'assign':
+        await _pickAssignee();
+      case 'pin':
+        await _patchQuick({'pinned': !c.pinned}, {'pinned': !c.pinned, 'pinned_at': c.pinned ? null : DateTime.now().toIso8601String()}, c.pinned ? 'เลิกปักหมุดแล้ว' : 'ปักหมุดแล้ว');
+      case 'mute':
+        await _patchQuick({'muted': !muted}, {
+          'muted_by': !muted ? [...{...((c.raw['muted_by'] as List?) ?? const []).map((e) => '$e'), ?me}] : [for (final x in ((c.raw['muted_by'] as List?) ?? const [])) if ('$x' != me) x],
+        }, muted ? 'เปิดแจ้งเตือนแล้ว' : 'ปิดแจ้งเตือนแชทนี้แล้ว');
+      case 'crm':
+        await _openInfo();
+      case 'summary':
+        await _summarize();
+      case 'refresh':
+        await _refreshLatest();
+        await _loadConversation();
+    }
   }
 
   @override
@@ -553,8 +714,9 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     return {'direction': 'out', 'sent_by_display_name': s.displayName, 'sent_at': DateTime.now().toIso8601String()};
   }
 
-  Future<void> _sendText(String text) async {
+  Future<void> _sendText(String text, [Map<String, String> picked = const {}]) async {
     final t = text.trim();
+    final mentions = omniIsLineGroup(_conv) ? omniMentionsFor(t, picked) : const <Map<String, String>>[];
     if (t.isEmpty) return;
     final cid = _clientId();
     final reply = _replyTo;
@@ -570,9 +732,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       'message_type': 'text',
       '_state': 'sending',
       '_body': {'content': t, 'reply': reply?['id']},
+      if (mentions.isNotEmpty) 'metadata': {'mentions': mentions},
       if (reply != null) 'reply_to': {'content': reply['content'], 'message_type': reply['message_type']},
     });
-    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: t, replyToId: reply?['id']?.toString()), queue: {'content': t, 'reply_to': reply?['id']});
+    await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: t, replyToId: reply?['id']?.toString(), mentions: mentions), queue: {'content': t, 'reply_to': reply?['id']});
   }
 
   Future<void> _sendFiles(List<ChatPickedFile> files) async {
@@ -981,7 +1144,11 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              Row(children: [
+                Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+                if (c.pinned) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(NxI.pushPin, size: 14, color: cs.primary)),
+                if (c.isMutedBy(_myId)) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(NxI.bellSlash, size: 14, color: cs.onSurfaceVariant)),
+              ]),
               Text(
                 [c.platform.label, ?c.channelName, if (c.isGroup) tr('กลุ่ม')].join(' · '),
                 maxLines: 1,
@@ -993,7 +1160,8 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
         ]),
       ),
       actions: [
-        if (_aiOn('ai_summarize')) IconButton(key: const ValueKey('omni-conv-summary'), tooltip: tr('ไอแซคสรุปแชท'), icon: Icon(NxI.sparkle, color: cs.primary), onPressed: _summarize),
+        if (_aiOn('ai_next_action'))
+          IconButton(key: const ValueKey('omni-conv-cases-ai'), tooltip: tr('AI แนะนำเคส'), icon: Icon(NxI.lifeBuoy, color: cs.primary), onPressed: _openCaseSuggestions),
         IconButton(
           key: const ValueKey('omni-conv-search'),
           tooltip: tr('ค้นหาในแชท'),
@@ -1008,6 +1176,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           }),
         ),
         IconButton(key: const ValueKey('omni-conv-info'), tooltip: tr('ข้อมูลลูกค้า'), icon: const Icon(NxI.info), onPressed: _openInfo),
+        IconButton(key: const ValueKey('omni-conv-more'), tooltip: tr('เพิ่มเติม'), icon: const Icon(NxI.dotsThreeVertical), onPressed: _moreMenu),
       ],
     );
   }
@@ -1039,6 +1208,14 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           visualDensity: VisualDensity.compact,
           onPressed: () => _setStatus('closed'),
         ),
+      _assigneeChip(c, me),
+      ActionChip(
+        key: const ValueKey('omni-strip-cases'),
+        avatar: Icon(NxI.buildings, size: 16, color: cs.primary),
+        label: Text(tr('ลูกค้า & เคส')),
+        visualDensity: VisualDensity.compact,
+        onPressed: _openAccountCases,
+      ),
       if (c.isClosed && c.closeReason != null)
         Chip(label: Text(tr(c.closeReason!)), avatar: Icon(NxI.archive, size: 14, color: cs.onSurfaceVariant), visualDensity: VisualDensity.compact),
       if (c.csatScore != null)
@@ -1061,31 +1238,6 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           side: BorderSide(color: (_desk?.colorOf(l) ?? cs.primary).withValues(alpha: 0.5)),
           visualDensity: VisualDensity.compact,
         ),
-      if (c.assignedUserId == null)
-        ActionChip(
-          key: const ValueKey('omni-strip-take'),
-          avatar: const Icon(NxI.userCheck, size: 16, color: Color(0xFF16A34A)),
-          label: Text(tr('รับเรื่องเอง')),
-          visualDensity: VisualDensity.compact,
-          onPressed: () async {
-            final s = context.read<AppConfig>().session;
-            HapticFeedback.mediumImpact();
-            final patch = {'assigned_user_id': int.tryParse(s.userId ?? '') ?? s.userId, 'assigned_user_name': s.displayName};
-            _changed(patch);
-            try {
-              await _api.patchOmniConversation(widget.conversationId, patch);
-            } catch (e) {
-              _changed({'assigned_user_id': null, 'assigned_user_name': null});
-              _snack(formatApiError(e));
-            }
-          },
-        )
-      else
-        Chip(
-          avatar: Icon(NxI.userCheck, size: 16, color: c.isMine(me) ? const Color(0xFF16A34A) : cs.onSurfaceVariant),
-          label: Text(c.isMine(me) ? tr('คุณดูแลอยู่') : (c.assignedUserName ?? tr('มีผู้รับแล้ว'))),
-          visualDensity: VisualDensity.compact,
-        ),
       if (c.crmLabel != null)
         ActionChip(
           key: const ValueKey('omni-strip-crm'),
@@ -1106,10 +1258,50 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     ];
     return SizedBox(
       height: 44,
-      child: ListView(
+      child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-        children: [for (final w in chips) Padding(padding: const EdgeInsets.only(right: 6), child: w)],
+        child: Row(children: [for (final w in chips) Padding(padding: const EdgeInsets.only(right: 6), child: w)]),
+      ),
+    );
+  }
+
+  /// "ผู้รับผิดชอบ · ชื่อ (ฉัน)" — tap to change; unassigned: "รับเรื่องเอง" + picker.
+  Widget _assigneeChip(OmniConversation c, String? me) {
+    final cs = Theme.of(context).colorScheme;
+    if (c.assignedUserId == null) {
+      return ActionChip(
+        key: const ValueKey('omni-strip-take'),
+        avatar: const Icon(NxI.userCheck, size: 16, color: Color(0xFF16A34A)),
+        label: Text(tr('ยังไม่มอบหมาย · รับเรื่องเอง')),
+        side: BorderSide(color: cs.outline, style: BorderStyle.solid),
+        visualDensity: VisualDensity.compact,
+        onPressed: () async {
+          final s = context.read<AppConfig>().session;
+          HapticFeedback.mediumImpact();
+          final patch = {'assigned_user_id': int.tryParse(s.userId ?? '') ?? s.userId, 'assigned_user_name': s.displayName};
+          _changed({...patch, 'assigned_at': DateTime.now().toIso8601String()});
+          try {
+            await _api.patchOmniConversation(widget.conversationId, patch);
+          } catch (e) {
+            _changed({'assigned_user_id': null, 'assigned_user_name': null, 'assigned_at': null});
+            _snack(formatApiError(e));
+          }
+        },
+      );
+    }
+    final mine = c.isMine(me);
+    final name = mine ? '${c.assignedUserName ?? tr('ฉัน')} (${tr('ฉัน')})' : (c.assignedUserName ?? '#${c.assignedUserId}');
+    final at = c.assignedAt;
+    return Tooltip(
+      message: at == null ? '' : '${tr('มอบหมายเมื่อ')} ${at.day}/${at.month} ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}',
+      child: ActionChip(
+        key: const ValueKey('omni-strip-assignee'),
+        avatar: NxAvatar(label: c.assignedUserName ?? '?', size: 20),
+        label: Text('${tr('ผู้รับผิดชอบ')} · $name'),
+        side: mine ? const BorderSide(color: Color(0xFF16A34A)) : null,
+        visualDensity: VisualDensity.compact,
+        onPressed: _pickAssignee,
       ),
     );
   }
@@ -1209,12 +1401,14 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     } else if (_aiSuggestions != null) {
       above = OmniSuggestionBar(loading: _aiLoading, suggestions: _aiSuggestions!, onPick: _fillComposer, onClose: () => setState(() => _aiSuggestions = null));
     }
+    final lineGroup = omniIsLineGroup(c);
     return ChatComposer(
       controller: _controller,
       draftKey: 'omni_draft_${scope}_${widget.conversationId}',
-      members: const [],
+      // LINE groups: @ mentions a member (sent as a real LINE mention).
+      members: lineGroup ? omniMentionCandidates(_groupMembers) : const [],
       formatting: false,
-      hintText: 'พิมพ์ / ใช้คำตอบด่วน',
+      hintText: lineGroup && _groupMembers.isNotEmpty ? '@ กล่าวถึงสมาชิก · / คำตอบด่วน' : 'พิมพ์ / ใช้คำตอบด่วน',
       above: above,
       replyTo: _replyTo == null
           ? null
@@ -1244,7 +1438,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
             onPressed: _sendSticker,
           ),
       ],
-      onSend: (text, _) => _sendText(text),
+      onSend: _sendText,
       onFiles: _sendFiles,
       onVoice: (file, _) => _sendFiles([(bytes: file.bytes, name: file.name.endsWith('.m4a') ? file.name : '${file.name}.m4a')]),
     );
@@ -1272,8 +1466,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     final keys = <String>[];
     String? prevDay;
     String? prevSender;
-    for (var i = 0; i < _messages.length; i++) {
-      final m = _messages[i];
+    final filter = _memberFilter;
+    final shownMessages = filter == null ? _messages : [for (final m in _messages) if (!m.outgoing && !m.isNote && m.senderId == filter.id) m];
+    for (var i = 0; i < shownMessages.length; i++) {
+      final m = shownMessages[i];
       final day = _dayLabel(m.at);
       if (day.isNotEmpty && day != prevDay) {
         keys.add('day:$day');
@@ -1313,6 +1509,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
             onRetry: () => _retry(m),
             onLoadMedia: () => _loadMedia(m),
             onSwipeReply: c.canSend && !c.chatbotOn && !m.isNote ? () => setState(() => _replyTo = m.raw) : null,
+            onSenderTap: !m.outgoing && !m.isNote && m.senderId != null ? () => _openMember(memberId: m.senderId, name: m.senderName, picture: m.senderPicture) : null,
             onReplyTap: () {
               final rid = m.replyTo?['id']?.toString();
               if (rid != null) _jumpTo(rid);
@@ -1397,6 +1594,20 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
         ),
         AnimatedSize(duration: nxMotion(context, 200), child: _presenceBanner()),
         _contextStrip(),
+        if (filter != null)
+          Material(
+            key: const ValueKey('omni-member-filter-bar'),
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+              child: Row(children: [
+                Icon(NxI.funnel, size: 16, color: Theme.of(context).colorScheme.onSecondaryContainer),
+                const SizedBox(width: 8),
+                Expanded(child: Text('${tr('เฉพาะข้อความของ')} ${filter.name} · ${shownMessages.length}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                TextButton(key: const ValueKey('omni-member-filter-clear'), onPressed: () => setState(() => _memberFilter = null), child: Text(tr('แสดงทั้งหมด'))),
+              ]),
+            ),
+          ),
         Expanded(
           child: Stack(children: [
             Positioned.fill(child: list),
@@ -1471,6 +1682,87 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                 title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text(c.channelName ?? c.platform.label),
                 onTap: () => Navigator.pop(context, c),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Who looks after the chat: the owner first, then me, then the team A→Z. '' = unassign.
+class _AssigneeSheet extends StatefulWidget {
+  const _AssigneeSheet({required this.current, required this.currentName, required this.meId, required this.meName, required this.team});
+  final String? current;
+  final String? currentName;
+  final String? meId;
+  final String? meName;
+  final List<Map<String, dynamic>> team;
+
+  @override
+  State<_AssigneeSheet> createState() => _AssigneeSheetState();
+}
+
+class _AssigneeSheetState extends State<_AssigneeSheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final people = <({String id, String name})>[
+      if (widget.meId != null) (id: widget.meId!, name: widget.meName ?? tr('ฉัน')),
+      for (final u in widget.team) (id: '${u['id']}', name: userDisplayName(u)),
+    ];
+    people.sort((a, b) {
+      int rank(({String id, String name}) p) => p.id == widget.current ? 0 : (p.id == widget.meId ? 1 : 2);
+      final r = rank(a).compareTo(rank(b));
+      return r != 0 ? r : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    final q = _q.trim().toLowerCase();
+    final shown = [for (final p in people) if (q.isEmpty || p.name.toLowerCase().contains(q)) p];
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.7,
+      maxChildSize: 0.92,
+      builder: (ctx, scroll) => Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Row(children: [
+            Expanded(child: Text(tr('ผู้รับผิดชอบแชทนี้'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+            if (widget.meId != null && widget.current != widget.meId)
+              FilledButton.tonalIcon(
+                key: const ValueKey('omni-assign-me'),
+                onPressed: () => Navigator.pop(context, widget.meId),
+                icon: const Icon(NxI.userCheck, size: 18),
+                label: Text(tr('รับเรื่องเอง')),
+              ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: TextField(
+            key: const ValueKey('omni-assign-search'),
+            onChanged: (v) => setState(() => _q = v),
+            decoration: InputDecoration(hintText: tr('ค้นหาชื่อทีม'), prefixIcon: const Icon(NxI.magnifyingGlass), isDense: true),
+          ),
+        ),
+        Expanded(
+          child: ListView(controller: scroll, children: [
+            for (final p in shown)
+              ListTile(
+                key: ValueKey('omni-assign-${p.id}'),
+                leading: NxAvatar(label: p.name, size: 34),
+                title: Text(p.id == widget.meId ? '${p.name} (${tr('ฉัน')})' : p.name),
+                trailing: p.id == widget.current ? Icon(NxI.checkCircleFill, color: cs.primary) : null,
+                onTap: () => Navigator.pop(context, p.id),
+              ),
+            if (widget.current != null)
+              ListTile(
+                key: const ValueKey('omni-assign-none'),
+                leading: Icon(NxI.xCircle, color: cs.error),
+                title: Text(tr('ยกเลิกการมอบหมาย'), style: TextStyle(color: cs.error)),
+                onTap: () => Navigator.pop(context, ''),
               ),
           ]),
         ),
