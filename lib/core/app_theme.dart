@@ -9,8 +9,8 @@ import 'ui_font.dart';
 class AppTheme {
   AppTheme._();
 
-  /// Default accent (pastel peach) — same as AppConfig.accentOptions[18].
-  static const Color primary = Color(0xFFFB923C);
+  /// Default accent: the deep navy of the app icon — AppConfig.accentOptions[0].
+  static const Color primary = Color(0xFF16137E);
 
   static const Color ink = Color(0xFF1C1C1E);
   static const Color inkSecondary = Color(0xFF6B7280);
@@ -54,6 +54,18 @@ class AppTheme {
     return deepShade(bg, 4.5);
   }
 
+  /// [c] lightened (same hue, saturation kept — a clear blue, not lavender)
+  /// until it reaches 3:1 against the dark page.
+  static Color liftForDark(Color c) {
+    if (contrast(c, _darkSurface) >= 3.0) return c;
+    final hsl = HSLColor.fromColor(c);
+    for (var l = hsl.lightness + 0.02; l < 0.9; l += 0.02) {
+      final lifted = hsl.withLightness(l).toColor();
+      if (contrast(lifted, _darkSurface) >= 3.0) return lifted;
+    }
+    return c;
+  }
+
   /// [c] darkened just until it reaches [ratio] contrast against [c] itself.
   static Color deepShade(Color c, double ratio) {
     for (var t = 0.5; t < 0.95; t += 0.05) {
@@ -71,8 +83,10 @@ class AppTheme {
   }
 
   static ThemeData _build({required Brightness brightness, Color? accent, required String family}) {
-    final primaryColor = accent ?? primary;
     final isDark = brightness == Brightness.dark;
+    // Dark mode: a very deep accent (the default navy, slate) would vanish on the
+    // near-black page — lift it toward white, same hue, until it stands out.
+    final primaryColor = isDark ? liftForDark(accent ?? primary) : (accent ?? primary);
     final onPrimaryColor = onColor(primaryColor);
     final container = isDark
         ? Color.lerp(primaryColor, _darkVariant, 0.55)!
