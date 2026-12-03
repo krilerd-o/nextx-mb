@@ -152,6 +152,14 @@ const kMenuGroups = <MenuGroupDef>[
         MenuItemDef(id: 'job', title: 'ใบสั่งงาน', subtitle: 'ใบสั่งงานทั้งหมดของทีม — สร้าง มอบหมาย ติดตาม', icon: NxI.wrench, route: '/fsm/job', menuKeys: [MenuAccess.job]),
         MenuItemDef(id: 'my-jobs', title: 'งานช่างของฉัน', subtitle: 'งานที่มอบหมายให้ฉัน — วันนี้ เดินทาง เช็คอิน ปิดงาน', icon: NxI.hammer, route: AppRoutes.jobs, menuKeys: [MenuAccess.job]),
         MenuItemDef(id: 'inspection', title: 'ใบตรวจรับ', subtitle: 'ตรวจรับงาน', icon: NxI.clipboard, route: '/fsm/inspection', menuKeys: [MenuAccess.inspection]),
+        MenuItemDef(
+          id: 'service-review',
+          title: 'รีวิวบริการ',
+          subtitle: 'คะแนนจากลูกค้า · รอติดตาม · ตรวจคุณภาพ',
+          icon: NxI.star,
+          route: AppRoutes.serviceReview,
+          menuKeys: [MenuAccess.caseKey, MenuAccess.job],
+        ),
       ]),
       MenuSectionDef(title: 'สัญญา', items: [
         MenuItemDef(id: 'service-contract', title: 'สัญญาบริการ', subtitle: 'สัญญาและรอบบริการ', icon: NxI.scroll, route: '/fsm/service_contract', menuKeys: [MenuAccess.serviceContract]),

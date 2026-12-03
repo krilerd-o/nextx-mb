@@ -196,6 +196,13 @@ extension _EntityDock on _EntityDetailScreenState {
       if (perms.canDelete) NxDockItem('delete', NxI.trash, 'ลบ', _confirmDelete, danger: true),
     ];
 
+    // Customer review (link / on-site score) + internal QA. The QA sheet shows
+    // the server's 403 message when I am not a reviewer.
+    final reviewItems = [
+      if (canEdit) NxDockItem('review-request', NxI.star, 'ขอรีวิว', () => showRequestReviewSheet(context, module: m, id: _id), moreOnly: true),
+      NxDockItem('review-internal', NxI.shieldCheck, 'รีวิวภายใน', () => showInternalReviewSheet(context, module: m, id: _id), moreOnly: true),
+    ];
+
     switch (m) {
       case 'job':
         final jc = _jc;
@@ -236,6 +243,7 @@ extension _EntityDock on _EntityDetailScreenState {
             NxDockItem('ops', NxI.wrench, 'งานภาคสนาม', () => _dockScroll('ops'), moreOnly: true),
           ],
           if (canInspect) NxDockItem('inspection', NxI.listChecks, 'ใบตรวจรับ', () => nxPush<void>(context, JobInspectionScreen(job: _row)), moreOnly: true),
+          ...reviewItems,
           ...tail(withEdit: primary != null),
         ];
       case 'quotation':
@@ -356,6 +364,7 @@ extension _EntityDock on _EntityDetailScreenState {
           if (_following != null)
             NxDockItem('follow', _following! ? NxI.bellSlash : NxI.bellRinging, _following! ? 'เลิกติดตามเคส' : 'ติดตามเคส', _toggleFollow, moreOnly: true),
           NxDockItem('manday', NxI.calendarClock, 'แมนเดย์', () => _dockScroll('manday'), moreOnly: true),
+          ...reviewItems,
           ...tail(withFiles: true),
           if (canEdit && acts.contains('cancel')) NxDockItem('case-cancel', NxI.x, caseActionLabel('cancel'), () => _caseAction('cancel'), danger: true),
         ];

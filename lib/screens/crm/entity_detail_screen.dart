@@ -70,6 +70,9 @@ import '../lead_register/lead_responses_of_lead_section.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../widgets/nx_attachments.dart' show nxIsImageAttachment, nxAttachmentUrl;
 import '../../widgets/nx_record_dock.dart';
+import '../../widgets/review/internal_review_sheet.dart';
+import '../../widgets/review/request_review_sheet.dart';
+import '../../widgets/review/review_summary_section.dart';
 import '../../widgets/app_bottom_sheet.dart' show showAppBottomSheet;
 import '../docs/doc_email_sheet.dart';
 import '../journey/journey_photos.dart' show jobEvidencePhotos;
@@ -247,10 +250,11 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     'signatures': GlobalKey(),
     'photos': GlobalKey(),
     'report': GlobalKey(),
+    'review': GlobalKey(),
   };
 
   /// Info-tab sections the record dock scrolls to.
-  final Map<String, GlobalKey> _dockAnchors = {'lines': GlobalKey(), 'deal-contacts': GlobalKey(), 'manday': GlobalKey(), 'related': GlobalKey()};
+  final Map<String, GlobalKey> _dockAnchors = {'lines': GlobalKey(), 'deal-contacts': GlobalKey(), 'manday': GlobalKey(), 'related': GlobalKey(), 'review': GlobalKey()};
 
   void _scrollToSection(String id) {
     // No "งานสนาม" card (no Workspace / Inspection menu): นัดหมาย / ช่าง go to
@@ -1059,6 +1063,12 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                         nxPush<void>(context, row != null ? EntityDetailScreen(module: module, row: {...row, 'id': id}) : EntityByIdLoader(module: module, id: id));
                       },
                     ),
+                    // Customer review + QA of a case (and a job outside the journey summary).
+                    if ((widget.module == 'case' || (widget.module == 'job' && !_journey)) && _id.isNotEmpty && loggedIn)
+                      KeyedSubtree(
+                        key: _dockAnchors['review'],
+                        child: ReviewSummarySection(module: widget.module, id: _id, reloadToken: _row['modifiedtime'], canEdit: canEdit, margin: const EdgeInsets.only(top: 12)),
+                      ),
                     if (widget.module == 'lead' && (int.tryParse(_id) ?? 0) > 0) LeadResponsesOfLeadSection(leadId: int.parse(_id)),
                     if (OmniRecordChatsSection.modules.contains(widget.module) && _id.isNotEmpty) OmniRecordChatsSection(module: widget.module, recordId: _id),
                   ],

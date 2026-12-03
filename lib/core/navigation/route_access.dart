@@ -50,6 +50,8 @@ List<String>? requiredMenusFor(String path) {
       return const [MenuAccess.leadRegister];
     case 'call-log':
       return const [MenuAccess.callLog];
+    case 'service-review':
+      return const [MenuAccess.caseKey, MenuAccess.job];
     case 'comm-ai':
       if (segs.length >= 2 && segs[1] == 'insights') return const [MenuAccess.commAiInsights];
       return const [MenuAccess.commAi];

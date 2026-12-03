@@ -10,6 +10,7 @@ import '../../widgets/fields/nx_form_field.dart';
 import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/nx_icons.dart';
 import '../../core/app_theme.dart';
+import '../../widgets/review/nx_star_rating.dart';
 
 Color leadAccent(Map<String, dynamic> theme) {
   final hex = (theme['accent']?.toString() ?? '#6366F1').replaceAll('#', '');
@@ -404,17 +405,10 @@ class _Rating extends StatelessWidget {
   final bool big;
 
   @override
-  Widget build(BuildContext context) => Row(children: [
-        for (var i = 1; i <= max; i++)
-          IconButton(tooltip: '$i', 
-            iconSize: big ? 44 : 34,
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              onChanged(i);
-            },
-            icon: Icon(i <= value ? NxI.starFill : NxI.star, color: i <= value ? const Color(0xFFF5B700) : Theme.of(context).colorScheme.outline),
-          ),
-      ]);
+  Widget build(BuildContext context) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FittedBox(fit: BoxFit.scaleDown, child: NxStarRating(max: max, value: value, onChanged: onChanged, size: big ? 40 : 30)),
+      );
 }
 
 class _Grid extends StatelessWidget {
