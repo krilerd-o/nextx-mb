@@ -389,6 +389,53 @@ List<Map<String, dynamic>> commentAttachments(Map<String, dynamic> c) {
   return [for (final a in raw) if (a is Map) Map<String, dynamic>.from(a)];
 }
 
+/// One step of deleting comment photos (see [planCommentPhotoDelete]).
+class CommentPhotoDeleteStep {
+  const CommentPhotoDeleteStep.update(this.commentId, this.body, this.keep) : delete = false;
+  const CommentPhotoDeleteStep.delete(this.commentId)
+      : delete = true,
+        body = '',
+        keep = const [];
+  final Object commentId;
+  final bool delete;
+  final String body;
+  final List<Map<String, dynamic>> keep;
+}
+
+/// Same rule as the web: a comment keeps its text and the other files; one
+/// left with nothing (no text, no files) is deleted, or — if people replied to
+/// it — keeps the thread with [removedNote] (the server refuses an empty comment).
+/// [key] matches a photo to the comment's attachment.
+List<CommentPhotoDeleteStep> planCommentPhotoDelete(
+  List<Map<String, dynamic>> comments,
+  List<Map<String, dynamic>> photos, {
+  required String removedNote,
+  required String Function(Map<String, dynamic> a) key,
+}) {
+  final byComment = <String, Set<String>>{};
+  for (final p in photos) {
+    final cid = p['_comment_id']?.toString();
+    if (cid == null || cid.isEmpty) continue;
+    (byComment[cid] ??= {}).add(key(p));
+  }
+  final steps = <CommentPhotoDeleteStep>[];
+  for (final e in byComment.entries) {
+    final c = comments.firstWhere((c) => '${c['id']}' == e.key, orElse: () => const {});
+    if (c.isEmpty) continue;
+    final keep = [for (final a in commentAttachments(c)) if (!e.value.contains(key(a))) a];
+    final body = '${c['body'] ?? c['comment'] ?? ''}';
+    final hasText = body.replaceAll(RegExp(r'<[^>]*>'), '').replaceAll('&nbsp;', ' ').trim().isNotEmpty;
+    if (hasText || keep.isNotEmpty) {
+      steps.add(CommentPhotoDeleteStep.update(c['id'] as Object, body, keep));
+    } else if (comments.any((r) => '${r['parent_id'] ?? ''}' == e.key)) {
+      steps.add(CommentPhotoDeleteStep.update(c['id'] as Object, removedNote, const []));
+    } else {
+      steps.add(CommentPhotoDeleteStep.delete(c['id'] as Object));
+    }
+  }
+  return steps;
+}
+
 /// Groups flat comments into threads: top-level (newest first) with replies (oldest first).
 List<(Map<String, dynamic>, List<Map<String, dynamic>>)> threadComments(List<Map<String, dynamic>> rows) {
   final roots = <Map<String, dynamic>>[];

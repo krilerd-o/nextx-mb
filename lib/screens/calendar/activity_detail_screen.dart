@@ -216,7 +216,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     final api = context.read<AppConfig>().apiClient;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final atts = await api.uploadCommentAttachments(files);
+      final atts = await api.uploadCommentAttachments(files, module: 'activity', recordId: _id);
       await api.postEntityComment('activity', _id, '', attachments: atts);
       await _loadRecord();
     } catch (e) {

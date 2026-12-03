@@ -41,26 +41,23 @@ extension _EntityDock on _EntityDetailScreenState {
   }
 
   /// Delete photos that came with comments: each comment is saved again
-  /// without them (its text stays; a photo-only comment keeps its text too).
+  /// without them (its text stays). One left empty is deleted — or, with
+  /// replies, keeps a short note (see [planCommentPhotoDelete]).
   Future<bool> _deleteCommentPhotos(List<Map<String, dynamic>> photos) async {
     final api = context.read<AppConfig>().apiClient;
     final messenger = ScaffoldMessenger.maybeOf(context);
     String key(Map<String, dynamic> a) => '${a['id'] ?? ''}|${nxAttachmentUrl(a)}';
-    final byComment = <String, Set<String>>{};
-    for (final p in photos) {
-      final cid = p['_comment_id']?.toString();
-      if (cid == null || cid.isEmpty) continue;
-      (byComment[cid] ??= {}).add(key(p));
-    }
-    if (byComment.isEmpty) return false;
+    final steps = planCommentPhotoDelete(_comments, photos, removedNote: tr('ลบรูปแล้ว'), key: key);
+    if (steps.isEmpty) return false;
     var ok = 0;
     Object? error;
-    for (final e in byComment.entries) {
-      final c = _comments.firstWhere((c) => '${c['id']}' == e.key, orElse: () => const {});
-      if (c.isEmpty) continue;
-      final keep = [for (final a in commentAttachments(c)) if (!e.value.contains(key(a))) a];
+    for (final s in steps) {
       try {
-        await api.updateEntityComment(widget.module, _id, c['id'] as Object, '${c['body'] ?? c['comment'] ?? ''}', attachments: keep);
+        if (s.delete) {
+          await api.deleteEntityComment(widget.module, _id, s.commentId);
+        } else {
+          await api.updateEntityComment(widget.module, _id, s.commentId, s.body, attachments: s.keep);
+        }
         ok++;
       } catch (err) {
         error = err;

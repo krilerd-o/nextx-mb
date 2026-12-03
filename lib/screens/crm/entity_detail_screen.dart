@@ -810,7 +810,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(SnackBar(content: Text(tr('กำลังอัปโหลด…'))));
     try {
-      final atts = await api.uploadCommentAttachments(files);
+      final atts = await api.uploadCommentAttachments(files, module: widget.module, recordId: _id);
       await api.postEntityComment(widget.module, _id, '', attachments: atts);
       messenger.hideCurrentSnackBar();
       await _reload();
