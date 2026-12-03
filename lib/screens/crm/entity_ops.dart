@@ -476,7 +476,6 @@ class QuotationConvertBar extends StatelessWidget {
           ),
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
           ),
           child: Text(tr('แปลงเป็นสัญญาบริการ')),
         ),

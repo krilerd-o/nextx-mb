@@ -695,7 +695,6 @@ class HeroAttendanceHeadline extends StatelessWidget {
         style: FilledButton.styleFrom(
           backgroundColor: Colors.white,
           foregroundColor: const Color(0xFF0F172A),
-          shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 18),
           minimumSize: const Size(0, 42),
           elevation: 2,

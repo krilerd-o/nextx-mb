@@ -188,18 +188,19 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cardRadius)),
         clipBehavior: Clip.antiAlias,
       ),
-      // No colours here: they would also apply to FilledButton.tonal (pale container),
-      // turning every "secondary" button into a solid accent one. FilledButton already
-      // uses primary / onPrimary (= cta / onCta) by default.
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-        ),
-      ),
+      // Buttons read as buttons: one height (48), a rounded-rect shape, a soft
+      // accent-tinted lift that sinks when pressed. No colours on FilledButton:
+      // they would also apply to FilledButton.tonal (pale container).
+      filledButtonTheme: FilledButtonThemeData(style: _filledStyle(scheme, isDark, family)),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: _outlinedStyle(scheme, card, isDark, family)),
+      textButtonTheme: TextButtonThemeData(style: _textStyle(scheme, isDark, family)),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: _outlinedStyle(scheme, card, isDark, family)),
+      segmentedButtonTheme: SegmentedButtonThemeData(style: _segmentedStyle(scheme, card, isDark, family)),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        elevation: 3,
+        elevation: 4,
+        focusElevation: 4,
+        hoverElevation: 6,
+        highlightElevation: 1,
         backgroundColor: cta,
         foregroundColor: onCta,
         shape: const CircleBorder(),
@@ -276,6 +277,102 @@ class AppTheme {
       ),
       extensions: [atmosphere],
     );
+  }
+
+  /// Button corner radius (rounded rect, not a pill) and height.
+  static const double buttonRadius = 14;
+  static const double buttonHeight = 48;
+
+  static const _buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(buttonRadius)));
+  static const _buttonPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 12);
+
+  /// Lift that drops when the button is pressed or disabled.
+  static WidgetStateProperty<double> _lift(double rest) => WidgetStateProperty.resolveWith((s) {
+        if (s.contains(WidgetState.disabled) || s.contains(WidgetState.pressed)) return 0;
+        if (s.contains(WidgetState.hovered)) return rest + 1;
+        return rest;
+      });
+
+  static TextStyle _label(String family) => TextStyle(
+        fontFamily: family,
+        fontFamilyFallback: uiFontFallback(family),
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.1,
+      );
+
+  static ButtonStyle _filledStyle(ColorScheme cs, bool isDark, String family) => ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(64, buttonHeight)),
+        padding: const WidgetStatePropertyAll(_buttonPadding),
+        shape: const WidgetStatePropertyAll(_buttonShape),
+        textStyle: WidgetStatePropertyAll(_label(family)),
+        elevation: _lift(isDark ? 2 : 3),
+        // Accent-tinted glow under the button instead of a grey drop shadow.
+        shadowColor: WidgetStatePropertyAll(isDark ? Colors.black : cs.primary.withValues(alpha: 0.55)),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        animationDuration: const Duration(milliseconds: 120),
+      );
+
+  /// Secondary button: a raised card-coloured surface with a visible border and
+  /// ink text (accent icon), so it reads clearly next to a filled one.
+  static ButtonStyle _outlinedStyle(ColorScheme cs, Color card, bool isDark, String family) {
+    final border = isDark ? const Color(0xFF3F404C) : const Color(0xFFD9D9E0);
+    final fill = isDark ? const Color(0xFF262732) : card;
+    final off = cs.onSurface.withValues(alpha: 0.38);
+    return ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(64, buttonHeight)),
+      padding: const WidgetStatePropertyAll(_buttonPadding),
+      shape: const WidgetStatePropertyAll(_buttonShape),
+      textStyle: WidgetStatePropertyAll(_label(family)),
+      backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? fill.withValues(alpha: 0.6) : fill),
+      foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? off : cs.onSurface),
+      iconColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? off : _accentText(cs, isDark)),
+      side: WidgetStateProperty.resolveWith(
+        (s) => BorderSide(color: s.contains(WidgetState.disabled) ? border.withValues(alpha: 0.5) : border),
+      ),
+      elevation: _lift(1),
+      shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: isDark ? 0.6 : 0.10)),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      animationDuration: const Duration(milliseconds: 120),
+    );
+  }
+
+  /// Link-style button: accent text deep enough to read on white (the pastel
+  /// default accent alone is ~2:1 on white).
+  static ButtonStyle _textStyle(ColorScheme cs, bool isDark, String family) => ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(48, 40)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+        shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12)))),
+        textStyle: WidgetStatePropertyAll(_label(family)),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.disabled) ? cs.onSurface.withValues(alpha: 0.38) : _accentText(cs, isDark),
+        ),
+      );
+
+  static ButtonStyle _segmentedStyle(ColorScheme cs, Color card, bool isDark, String family) => ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
+        shape: const WidgetStatePropertyAll(_buttonShape),
+        textStyle: WidgetStatePropertyAll(_label(family).copyWith(fontSize: 14)),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? cs.primary : (isDark ? const Color(0xFF262732) : card),
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith((s) {
+          if (s.contains(WidgetState.disabled)) return cs.onSurface.withValues(alpha: 0.38);
+          return s.contains(WidgetState.selected) ? cs.onPrimary : cs.onSurface;
+        }),
+        iconColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? cs.onPrimary : cs.onSurfaceVariant),
+        side: WidgetStatePropertyAll(BorderSide(color: isDark ? const Color(0xFF3F404C) : const Color(0xFFD9D9E0))),
+      );
+
+  /// Accent used as text on the page background: darkened in light mode when
+  /// the accent itself is too pale to read on white.
+  static Color _accentText(ColorScheme cs, bool isDark) {
+    if (isDark) return Color.lerp(cs.primary, Colors.white, 0.15)!;
+    var c = cs.primary;
+    for (var t = 0.1; contrast(c, Colors.white) < 3.6 && t <= 0.6; t += 0.1) {
+      c = Color.lerp(cs.primary, Colors.black, t)!;
+    }
+    return c;
   }
 
   static TextTheme _uiText(ColorScheme scheme, String family) {

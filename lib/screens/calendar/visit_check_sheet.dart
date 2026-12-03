@@ -366,7 +366,6 @@ class _VisitCheckBodyState extends State<_VisitCheckBody> {
           style: FilledButton.styleFrom(
             backgroundColor: cs.onSurface,
             foregroundColor: cs.surface,
-            shape: const StadiumBorder(),
             minimumSize: const Size.fromHeight(54),
             textStyle: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
@@ -427,7 +426,7 @@ class _VisitCheckBodyState extends State<_VisitCheckBody> {
           CheckInfoRow(icon: NxI.timer, label: 'อยู่ในสถานที่', value: stayDuration(widget.checkedInAt!, toThai(r.at))),
         const SizedBox(height: 22),
         FilledButton(
-          style: FilledButton.styleFrom(shape: const StadiumBorder(), minimumSize: const Size.fromHeight(52)),
+          style: FilledButton.styleFrom( minimumSize: const Size.fromHeight(52)),
           onPressed: () => Navigator.pop(context, r),
           child: Text(tr('เสร็จสิ้น')),
         ),

@@ -891,7 +891,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               SizedBox(
                 height: 48,
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                  style: OutlinedButton.styleFrom(),
                   onPressed: _q.activeFilterCount == 0 && _q.sort == widget.query.sort
                       ? null
                       : () => setState(() => _q = NxListQuery(q: _q.q, sort: _q.sort)),
@@ -903,7 +903,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 child: SizedBox(
                   height: 48,
                   child: FilledButton(
-                    style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                    style: FilledButton.styleFrom(),
                     onPressed: () => Navigator.pop(context, _q),
                     child: Text(_q.activeFilterCount > 0 ? tr('ใช้ตัวกรอง (${_q.activeFilterCount})') : tr('ใช้ตัวกรอง')),
                   ),

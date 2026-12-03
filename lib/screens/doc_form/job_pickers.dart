@@ -1051,7 +1051,7 @@ class _JobSiteAddressPageState extends State<JobSiteAddressPage> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton.icon(
             key: const ValueKey('site-address-use'),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50),),
             onPressed: text.isEmpty ? null : () => Navigator.of(context).pop(JobSitePick(kind: 'manual', name: _name.text.trim(), address: text)),
             icon: const Icon(NxI.check, size: 18),
             label: Text(tr('ใช้ที่อยู่นี้')),

@@ -790,7 +790,6 @@ class _SocialButton extends StatelessWidget {
           backgroundColor: background,
           foregroundColor: foreground,
           side: BorderSide(color: border ?? background),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
         ),
         onPressed: onPressed,
         child: Row(
@@ -840,7 +839,7 @@ class _ScanPanel extends StatelessWidget {
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
                       key: const ValueKey('qr-howto'),
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, shape: const StadiumBorder()),
+                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact,),
                       onPressed: () => showQrHowTo(context),
                       icon: const Icon(NxI.play, size: 16),
                       label: Text(tr('วิธีสแกน')),

@@ -107,7 +107,7 @@ class _LeadFormDetailScreenState extends State<LeadFormDetailScreen> {
           tabs: [Tab(text: tr('คำตอบ')), Tab(text: tr('สรุป')), const Tab(text: 'Flow'), Tab(text: tr('แชร์'))],
         ),
         floatingActionButton: FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: accent, foregroundColor: AppTheme.onColor(accent), minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 20), shape: const StadiumBorder(), elevation: 3),
+          style: FilledButton.styleFrom(backgroundColor: accent, foregroundColor: AppTheme.onColor(accent), minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 20), elevation: 3),
           onPressed: () => nxPush<void>(context, LeadFormFillScreen(formId: widget.formId)),
           icon: const Icon(NxI.penLine),
           label: Text(tr('กรอกแทนลูกค้า')),

@@ -103,7 +103,7 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
       ),
       floatingActionButton: FilledButton.icon(
         onPressed: _create,
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 20), shape: const StadiumBorder(), elevation: 3),
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 20), elevation: 3),
         icon: const Icon(NxI.plus),
         label: Text(tr('สร้างแบบฟอร์ม')),
       ),

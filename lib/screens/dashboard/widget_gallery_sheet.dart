@@ -173,7 +173,6 @@ class _GalleryTileState extends State<_GalleryTile> {
                     style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      shape: const StadiumBorder(),
                     ),
                     onPressed: () {
                       HapticFeedback.lightImpact();

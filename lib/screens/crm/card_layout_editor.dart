@@ -235,7 +235,7 @@ class _CardLayoutEditorScreenState extends State<CardLayoutEditorScreen> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () => setState(() => _l = widget.defaults),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50),),
                       child: Text(tr('ค่าเริ่มต้น')),
                     ),
                   ),
@@ -244,7 +244,7 @@ class _CardLayoutEditorScreenState extends State<CardLayoutEditorScreen> {
                     flex: 2,
                     child: FilledButton(
                       onPressed: () => Navigator.pop(context, _l),
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50),),
                       child: Text(tr('บันทึก')),
                     ),
                   ),
