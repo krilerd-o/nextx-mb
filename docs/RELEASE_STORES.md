@@ -37,6 +37,11 @@ Settings → Secrets and variables → Actions ทุกตัวไม่บั
 - `app-huawei-appgallery` — APK arm64 และ AAB สำหรับ AppGallery
 - `app-ios-ipa` — .ipa (เมื่อมี secret เซ็น iOS ครบ)
 
+**เลข build:** AAB (Play / Huawei) และ iOS ใช้ **เลข run ของ workflow** เป็น versionCode / build number
+(ดูได้ใน Summary ของ run) ไม่ใช้เลขหลัง `+` ใน pubspec — จึงไม่ซ้ำกับที่ขึ้น store แล้ว
+ใส่ `android_build` ตอน Run workflow เพื่อกำหนดเลขเองได้ ·
+ถ้าบิลด์ AAB ที่เครื่อง ต้องใส่ `--build-number` สูงกว่าตัวล่าสุดใน Play (ดู App bundle explorer)
+
 ## 2. ค่าที่ต้องตั้งบนเซิร์ฟเวอร์ NEXTX (env)
 
 เป็น endpoint เพิ่มใหม่ทั้งหมด ไม่กระทบเว็บเดิม

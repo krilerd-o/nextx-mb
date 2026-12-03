@@ -37,7 +37,7 @@ on:
         type: string
         default: ''
       android_build:
-        description: 'Android version code (must be higher than the last upload, e.g. 3)'
+        description: 'Android version code (must be higher than the last upload); empty = Firebase: pubspec, Play/Huawei AAB: run number'
         type: string
         default: ''
       firebase_groups:
@@ -170,11 +170,17 @@ jobs:
           retention-days: 7
 
       # Play Store bundle (only when the release key secrets are present).
+      # versionCode = "android_build" input, else the workflow run number (always rising, same
+      # number as the iOS build), so a store bundle never repeats a code Play already has.
+      # The pubspec build number is ignored here.
       - name: Play Store bundle (AAB)
         if: ${{ hashFiles('android/key.properties') != '' }}
         env:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
-        run: flutter build appbundle --release --dart-define=NX_STORE=google --dart-define=NX_MAPS=${{ secrets.MAPS_API_KEY != '' && '1' || '0' }}
+          STORE_BUILD: ${{ inputs.android_build || github.run_number }}
+        run: |
+          flutter build appbundle --release --build-number="$STORE_BUILD" --dart-define=NX_STORE=google --dart-define=NX_MAPS=${{ secrets.MAPS_API_KEY != '' && '1' || '0' }}
+          echo "Play AAB versionCode: **$STORE_BUILD**" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: ${{ hashFiles('android/key.properties') != '' }}
@@ -189,6 +195,7 @@ jobs:
         env:
           NX_ALLOW_DEBUG_SIGNING: '1'
           AGC_B64: ${{ secrets.AGCONNECT_SERVICES_JSON_BASE64 }}
+          STORE_BUILD: ${{ inputs.android_build || github.run_number }}
         run: |
           if [ -n "$AGC_B64" ]; then
             mkdir -p android/app/src/main/assets
@@ -199,7 +206,7 @@ jobs:
           flutter build apk --release --target-platform android-arm64 --dart-define=NX_STORE=huawei
           mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/app-huawei-arm64-release.apk
           if [ -f android/key.properties ]; then
-            flutter build appbundle --release --dart-define=NX_STORE=huawei
+            flutter build appbundle --release --build-number="$STORE_BUILD" --dart-define=NX_STORE=huawei
             mv build/app/outputs/bundle/release/app-release.aab build/app/outputs/bundle/release/app-huawei-release.aab
           fi
           rm -f android/app/src/main/assets/agconnect-services.json
