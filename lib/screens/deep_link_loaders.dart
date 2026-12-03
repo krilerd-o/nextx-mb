@@ -5,7 +5,6 @@ import '../core/app_config.dart';
 import '../core/entity_modules.dart';
 import '../core/nx_swr_cache.dart';
 import '../core/navigation/notification_deep_link.dart';
-import '../services/api_client.dart';
 import '../widgets/nx_app_header.dart';
 import '../widgets/nx_cached_future.dart';
 import '../widgets/nx_skeleton.dart';
@@ -75,7 +74,14 @@ class _EntityByIdLoaderState extends State<EntityByIdLoader> {
           return _LoaderPage(child: NxSkeletonEntityDetail(cta: EntityModules.normalize(widget.module) == 'lead'));
         }
         if (snap.hasError) {
-          return _LoaderPage(child: Center(child: Text(tr(formatApiError(snap.error!)))));
+          return _LoaderPage(
+            child: NxErrorRetry(
+              key: const ValueKey('link-entity-error'),
+              error: snap.error!,
+              onRetry: () => setState(() {
+                _future = context.read<AppConfig>().apiClient.getEntity(widget.module, widget.id); }),
+            ),
+          );
         }
         final row = {...?snap.data, 'id': widget.id};
         return EntityDetailScreen(
@@ -115,6 +121,16 @@ class _ActivityByIdLoaderState extends State<ActivityByIdLoader> {
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const _LoaderPage(child: NxSkeletonEntityDetail(statusBar: false, tabs: 3));
+        }
+        if (snap.hasError) {
+          return _LoaderPage(
+            child: NxErrorRetry(
+              key: const ValueKey('link-activity-error'),
+              error: snap.error!,
+              onRetry: () => setState(() {
+                _future = context.read<AppConfig>().apiClient.getEntity('activity', widget.id); }),
+            ),
+          );
         }
         final row = {...?snap.data, 'id': widget.id};
         return ActivityDetailScreen(row: row, initialTab: widget.tab, focusCommentId: widget.comment);
@@ -178,7 +194,8 @@ class _BoardByCodeLoaderState extends State<BoardByCodeLoader> {
           return const _LoaderPage(child: NxSkeletonBoard());
         }
         if (snap.hasError) {
-          return _LoaderPage(child: NxErrorRetry(error: snap.error!, onRetry: () => setState(() => _future = _resolve())));
+          return _LoaderPage(child: NxErrorRetry(error: snap.error!, onRetry: () => setState(() {
+                _future = _resolve(); })));
         }
         final board = snap.data;
         if (board == null) {
@@ -258,7 +275,8 @@ class _WorkspaceItemBySlugLoaderState extends State<WorkspaceItemBySlugLoader> {
           return _LoaderPage(
             child: NxErrorRetry(
               error: snap.error!,
-              onRetry: () => setState(() => _future = _resolve()),
+              onRetry: () => setState(() {
+                _future = _resolve(); }),
             ),
           );
         }
@@ -316,21 +334,15 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
   }
 
   Future<Map<String, dynamic>> _resolve() async {
-    final fallback = <String, dynamic>{'id': widget.taskId, 'board_id': widget.boardId};
-    try {
-      final rows = await context
-          .read<AppConfig>()
-          .apiClient
-          .getWorkspaceItems(boardIds: widget.boardId, limit: 200);
-      for (final row in rows) {
-        if (row['id']?.toString() == widget.taskId) {
-          return {...row, 'board_id': row['board_id'] ?? widget.boardId};
-        }
+    // Not in the first 200 → the minimal row; TaskDetailScreen still loads the rest by id.
+    // A failed request shows an error with retry instead of an empty task.
+    final rows = await context.read<AppConfig>().apiClient.getWorkspaceItems(boardIds: widget.boardId, limit: 200);
+    for (final row in rows) {
+      if (row['id']?.toString() == widget.taskId) {
+        return {...row, 'board_id': row['board_id'] ?? widget.boardId};
       }
-    } catch (_) {
-      // Fall back to the minimal row; TaskDetailScreen still loads worklogs by id.
     }
-    return fallback;
+    return <String, dynamic>{'id': widget.taskId, 'board_id': widget.boardId};
   }
 
   @override
@@ -340,6 +352,16 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const _LoaderPage(child: NxSkeletonTaskDetail());
+        }
+        if (snap.hasError) {
+          return _LoaderPage(
+            child: NxErrorRetry(
+              key: const ValueKey('link-task-error'),
+              error: snap.error!,
+              onRetry: () => setState(() {
+                _future = _resolve(); }),
+            ),
+          );
         }
         return TaskDetailScreen(
           task: snap.data ?? {'id': widget.taskId, 'board_id': widget.boardId},

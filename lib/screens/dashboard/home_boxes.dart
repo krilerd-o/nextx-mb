@@ -731,7 +731,7 @@ class _PeriodBoxState extends State<_PeriodBox> {
           Row(children: [
             Expanded(child: HomeBoxHeader(icon: widget.icon, title: widget.title, color: widget.color)),
             if (widget.onOpen != null)
-              IconButton(
+              IconButton(tooltip: tr('ถัดไป'), 
                 visualDensity: VisualDensity.compact,
                 onPressed: widget.onOpen,
                 icon: Icon(NxI.caretRight, size: 18, color: cs.onSurfaceVariant),

@@ -1,6 +1,7 @@
 import 'nx_swr_cache.dart';
 import 'isaac_menu.dart';
 import 'menu_hub_prefs.dart';
+import '../services/omni/omni_send_queue.dart';
 import '../services/calls/call_setup.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -15,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'nav_dock.dart';
 import 'i18n.dart';
+import 'app_theme.dart';
 
 import '../services/api_client.dart';
 import '../services/app_lock.dart';
@@ -59,6 +61,9 @@ const String _keyGettingStartedDone = 'getting_started_done';
 const String _keySearchHistory = 'search_history_json';
 const String _keyAccentIndex = 'accent_index';
 const String _keyAccentKey = 'accent_key';
+
+/// Theme colour used until the user picks one: the app icon's deep navy.
+const String kDefaultAccentKey = 'navy';
 const String _keyUiLocale = 'ui_locale';
 const String _keyUiFont = 'ui_font';
 const String _keyUiScale = 'ui_scale';
@@ -73,6 +78,7 @@ const String _keySessionExpired = 'session_expired_notice';
 const String _keyRecentAccounts = 'recent_accounts_v1';
 const String _keyServerInfo = 'server_mobile_info_v1';
 const String _keyPunchFailed = 'offline_punch_failed_v1';
+const String _keyFieldFailed = 'offline_field_failed_v1';
 
 const _secureTokenKey = 'access_token';
 
@@ -110,17 +116,18 @@ class AppConfig extends ChangeNotifier {
     _load();
   }
 
-  /// Theme colours — the same palette, keys and order as the NEXTX web
-  /// (ThemeContext ACCENT_PALETTES): 15 standard tones, then 8 pastels.
+  /// Theme colours — the NEXTX web palette (ThemeContext ACCENT_PALETTES):
+  /// 15 standard tones, then 8 pastels — led by the app's own deep navy
+  /// (the app icon colour, the default).
   static const List<String> accentKeys = [
-    'orange', 'blue', 'green', 'violet', 'rose', 'teal', 'amber', 'indigo',
+    'navy', 'orange', 'blue', 'green', 'violet', 'rose', 'teal', 'amber', 'indigo',
     'cyan', 'lime', 'sky', 'red', 'fuchsia', 'emerald', 'slate',
     'pastel_rose', 'pastel_mint', 'pastel_lavender', 'pastel_peach',
     'pastel_sky', 'pastel_lemon', 'pastel_coral', 'pastel_aqua',
   ];
 
   static const List<Color> accentOptions = [
-    Color(0xFFEA580C), Color(0xFF0253CD), Color(0xFF16A34A), Color(0xFF7C3AED),
+    AppTheme.primary, Color(0xFFEA580C), Color(0xFF0253CD), Color(0xFF16A34A), Color(0xFF7C3AED),
     Color(0xFFE11D48), Color(0xFF0D9488), Color(0xFFD97706), Color(0xFF4F46E5),
     Color(0xFF0891B2), Color(0xFF65A30D), Color(0xFF0284C7), Color(0xFFDC2626),
     Color(0xFFC026D3), Color(0xFF059669), Color(0xFF475569),
@@ -130,14 +137,14 @@ class AppConfig extends ChangeNotifier {
 
   /// Names as on the web (Thai; translated by tr()).
   static const List<String> accentNames = [
-    'ส้ม', 'น้ำเงิน', 'เขียว', 'ม่วง', 'กุหลาบ', 'เขียวมะกอก', 'เหลืองอำพัน', 'คราม',
+    'น้ำเงินเข้ม', 'ส้ม', 'น้ำเงิน', 'เขียว', 'ม่วง', 'กุหลาบ', 'เขียวมะกอก', 'เหลืองอำพัน', 'คราม',
     'ฟ้าคราม', 'มะนาว', 'ฟ้าอ่อน', 'แดง', 'บานเย็น', 'มรกต', 'เทา',
     'พาสเทล โรส', 'พาสเทล มิ้นต์', 'พาสเทล ลาเวนเดอร์', 'พาสเทล พีช',
     'พาสเทล สกาย', 'พาสเทล เลมอน', 'พาสเทล คอรัล', 'พาสเทล อะควา',
   ];
 
   /// First pastel in [accentOptions] (the palette shows two groups).
-  static const int accentPastelStart = 15;
+  static const int accentPastelStart = 16;
 
   /// The app's earlier 9-colour palette (saved by index) → web keys.
   static const List<String> _legacyAccentKeys = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet', 'teal', 'orange', 'slate'];
@@ -152,7 +159,7 @@ class AppConfig extends ChangeNotifier {
   bool _gettingStartedDone = false;
   List<String> _searchHistory = [];
   bool _ready = false;
-  int _accentIndex = 7; // indigo
+  int _accentIndex = 0; // navy — the app icon colour (app default)
   String _uiLocaleCode = 'th';
   String _uiFontId = kDefaultUiFontId;
   double _uiScale = kDefaultUiScale;
@@ -579,10 +586,10 @@ class AppConfig extends ChangeNotifier {
     var accentKey = prefs.getString(_keyAccentKey);
     if (accentKey == null) {
       final legacy = prefs.getInt(_keyAccentIndex);
-      accentKey = legacy != null && legacy >= 0 && legacy < _legacyAccentKeys.length ? _legacyAccentKeys[legacy] : 'indigo';
+      accentKey = legacy != null && legacy >= 0 && legacy < _legacyAccentKeys.length ? _legacyAccentKeys[legacy] : kDefaultAccentKey;
     }
     final ai = accentKeys.indexOf(accentKey);
-    _accentIndex = ai < 0 ? accentKeys.indexOf('indigo') : ai;
+    _accentIndex = ai < 0 ? accentKeys.indexOf(kDefaultAccentKey) : ai;
     _uiLocaleCode = prefs.getString(_keyUiLocale) == 'en' ? 'en' : 'th';
     _uiFontId = resolveUiFontId(prefs.getString(_keyUiFont));
     _uiScale = resolveUiScale(prefs.getDouble(_keyUiScale));
@@ -647,14 +654,61 @@ class AppConfig extends ChangeNotifier {
       debugPrint('server info: $e');
     });
     if (_session.isLoggedIn) {
+      // Each step on its own: opening the app offline (refreshSession fails)
+      // must still connect live chat and push — the socket reconnects by itself
+      // and [ensureLive] retries the rest when the network is back.
+      var live = true;
       try {
         await refreshSession();
+        _liveNeedsRetry = false;
+      } catch (e) {
+        // Only "could not reach the server" keeps going offline; any other
+        // failure (rejected / broken session) stays as before: nothing starts.
+        live = _isOfflineError(e);
+        _liveNeedsRetry = live;
+      }
+      if (live && _session.isLoggedIn) {
         _connectRealtime();
-        await flushOfflineQueue();
-        await DevicePushService.instance.sync(this);
-        notifyListeners();
-      } catch (_) {}
+        try {
+          await flushOfflineQueue();
+        } catch (_) {}
+        try {
+          await DevicePushService.instance.sync(this);
+        } catch (_) {}
+      }
+      notifyListeners();
     }
+  }
+
+  /// The start-up session refresh failed (offline): redo it and push sync later.
+  bool _liveNeedsRetry = false;
+
+  static bool _isOfflineError(Object e) =>
+      (e is ApiException && e.statusCode == 0) ||
+      (e is DioException &&
+          (e.type == DioExceptionType.connectionError ||
+              e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.sendTimeout ||
+              e.type == DioExceptionType.receiveTimeout));
+
+  /// Back online / back to the app: make sure live chat, unread counts and
+  /// push registration are up (the app may have started offline).
+  Future<void> ensureLive() async {
+    if (!_session.isLoggedIn) return;
+    if (!RealtimeService.instance.isActive) _connectRealtime();
+    if (!_liveNeedsRetry) return;
+    try {
+      await refreshSession();
+      _liveNeedsRetry = false;
+    } catch (_) {
+      return;
+    }
+    if (!_session.isLoggedIn) return;
+    _connectRealtime();
+    try {
+      await DevicePushService.instance.sync(this);
+    } catch (_) {}
+    notifyListeners();
   }
 
   void _jsonSearchHistory(String? raw) {
@@ -825,6 +879,7 @@ class AppConfig extends ChangeNotifier {
     _listenPermissionsChanged();
     UnreadNotifications.instance.refresh(apiClient);
     PendingApprovals.instance.refresh(apiClient, userId: _session.userId);
+    if (_session.canAccess('social-platform')) OmniUnread.instance.refresh(apiClient);
     bindCalls(this);
     unawaited(syncServerLanguage());
   }
@@ -1537,19 +1592,66 @@ class AppConfig extends ChangeNotifier {
   Future<void> dismissFailedPunch(Map<String, dynamic> item) =>
       _saveFailedPunches(_failedPunches.where((e) => e['queued_at'] != item['queued_at']).toList());
 
+  /// Offline check-ins / check-outs the server refused (or saved without a
+  /// location). Kept and shown in the shell so a visit never vanishes silently.
+  List<Map<String, dynamic>> _failedField = const [];
+  List<Map<String, dynamic>> get failedFieldActions => _failedField;
+
+  Future<void> _loadFailedField() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final raw = prefs.getString(_keyFieldFailed);
+      final list = raw == null ? const [] : jsonDecode(raw);
+      _failedField = list is List ? list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
+    } catch (_) {
+      _failedField = const [];
+    }
+  }
+
+  Future<void> _saveFailedField(List<Map<String, dynamic>> list) async {
+    _failedField = list;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyFieldFailed, jsonEncode(list));
+    notifyListeners();
+  }
+
+  /// The user has seen the problem — drop it (and the photos kept for it).
+  Future<void> dismissFailedFieldAction(Map<String, dynamic> item) async {
+    await OfflinePhotos.delete([for (final p in (item['photos'] as List? ?? const [])) '$p']);
+    await _saveFailedField(_failedField.where((e) => !(e['id'] == item['id'] && e['failed_at'] == item['failed_at'])).toList());
+  }
+
+  /// Put a refused check-in back in the queue and try again now.
+  Future<void> retryFailedFieldAction(Map<String, dynamic> item) async {
+    final again = Map<String, dynamic>.from(item)..remove('error')..remove('failed_at');
+    await _saveFailedField(_failedField.where((e) => !(e['id'] == item['id'] && e['failed_at'] == item['failed_at'])).toList());
+    await _offlineQueue.enqueue(again);
+    await flushOfflineQueue();
+  }
+
   /// Punches waiting to be sent (oldest first).
   Future<List<Map<String, dynamic>>> pendingPunches() async =>
       (await _offlineQueue.load()).where((e) => e['type'] == 'punch').toList();
 
+  /// Attendance points the last online [punch] earned (`{total, balance, awarded:[…]}`), or null.
+  Map<String, dynamic>? _lastPunchPoints;
+  Map<String, dynamic>? get lastPunchPoints => _lastPunchPoints;
+
+  /// Distance check of the last online [punch] (`{place, distance_m, inside}`), or null.
+  Map<String, dynamic>? _lastPunchLocation;
+  Map<String, dynamic>? get lastPunchLocation => _lastPunchLocation;
+
   /// Clock in/out. Without network, on a server with feature `offline_attendance`,
   /// the device time is saved and sent later — returns `true` when queued.
   Future<bool> punch({required bool clockIn, required double lat, required double lng, String? address}) async {
+    _lastPunchPoints = null;
+    _lastPunchLocation = null;
     try {
-      if (clockIn) {
-        await apiClient.clockIn(latitude: lat, longitude: lng, address: address);
-      } else {
-        await apiClient.clockOut(latitude: lat, longitude: lng, address: address);
-      }
+      final res = clockIn
+          ? await apiClient.clockIn(latitude: lat, longitude: lng, address: address)
+          : await apiClient.clockOut(latitude: lat, longitude: lng, address: address);
+      _lastPunchPoints = asStringKeyedMap(res['points']);
+      _lastPunchLocation = asStringKeyedMap(res['location_check']);
       return false;
     } on ApiException catch (e) {
       if (e.statusCode != 0 || !(_serverInfo?.has('offline_attendance') ?? false)) rethrow;
@@ -1591,11 +1693,21 @@ class AppConfig extends ChangeNotifier {
         return 0;
       }));
     }
+    if (_session.isLoggedIn) {
+      unawaited(OmniSendQueue.instance.flush(apiClient, userId: _session.userId, businessId: _session.businessId).catchError((Object e) {
+        debugPrint('[omni-queue] flush: $e');
+        return 0;
+      }));
+    }
     if (_failedPunches.isEmpty) await _loadFailedPunches();
+    if (_failedField.isEmpty) await _loadFailedField();
     final pending = await _offlineQueue.load();
     if (pending.isEmpty) return;
     final remain = <Map<String, dynamic>>[];
     final failed = [..._failedPunches];
+    final failedField = [..._failedField];
+    void refuse(Map<String, dynamic> item, String why) =>
+        failedField.add({...item, 'error': why, 'failed_at': DateTime.now().toUtc().toIso8601String()});
     var offline = false;
     for (final item in pending) {
       // Keep order (clock-in before clock-out): once the network is down, keep the rest as is.
@@ -1638,7 +1750,10 @@ class AppConfig extends ChangeNotifier {
         final lat = (item['lat'] as num?)?.toDouble();
         final lng = (item['lng'] as num?)?.toDouble();
         if ((type != 'checkin' && type != 'checkout') || id.isEmpty) continue;
-        if (lat == null || lng == null || (lat == 0 && lng == 0)) continue;
+        if (lat == null || lng == null || (lat == 0 && lng == 0)) {
+          refuse(item, 'ไม่มีพิกัดตำแหน่ง — เช็กอินใหม่อีกครั้ง');
+          continue;
+        }
         // Photos taken offline were saved as files; upload them first.
         String? imagename;
         final photos = [for (final p in (item['photos'] as List? ?? const [])) '$p'];
@@ -1658,19 +1773,20 @@ class AppConfig extends ChangeNotifier {
           await apiClient.activityCheckin(id, lat: lat, lng: lng, imagename: imagename);
         }
         await OfflinePhotos.delete(photos);
-      } on ApiException catch (e) {
-        // Network still down → retry later; a real server rejection is dropped.
-        if (e.statusCode == 0) {
+      } catch (e) {
+        final status = e is ApiException ? e.statusCode : (e is ApiEnvelopeException ? e.statusCode : 0);
+        if (status == 0 || status == 401) {
+          // Network still down / signed out → retry later.
           remain.add(item);
         } else {
-          debugPrint('[offline] check-in ${item['id']} rejected: ${e.userMessage}');
+          // The server refused it: keep it visible (with its photos), never drop it.
+          refuse(item, formatApiError(e));
         }
-      } catch (_) {
-        remain.add(item);
       }
     }
     await _offlineQueue.save(remain);
     if (failed.length != _failedPunches.length) await _saveFailedPunches(failed);
+    if (failedField.length != _failedField.length) await _saveFailedField(failedField);
     notifyListeners();
   }
 
@@ -1911,6 +2027,9 @@ class AppConfig extends ChangeNotifier {
     final token = await _secure.read(key: _spaceTokenKey(sp.id));
     if (token == null || token.isEmpty) return null;
     final api = ApiClient(dio: Dio(BaseOptions(baseUrl: sp.baseUrl, connectTimeout: const Duration(seconds: 10))));
+    final fake = debugSpaceAdapter?.call(sp);
+    // ignore: invalid_use_of_visible_for_testing_member
+    if (fake != null) api.debugSetHttpAdapter(fake);
     api.attachSession(
       baseUrl: sp.baseUrl,
       accessToken: token,
@@ -1919,6 +2038,25 @@ class AppConfig extends ChangeNotifier {
       packageCode: sp.packageCode,
     );
     return api;
+  }
+
+  /// Tests: the HTTP adapter of another Space's client ([spaceClient]).
+  @visibleForTesting
+  static HttpClientAdapter? Function(Space sp)? debugSpaceAdapter;
+
+  /// Other signed-in accounts on this phone (not the active one).
+  bool get hasOtherSpaces => _spaces.any((s) => s.id != _activeSpaceId);
+
+  /// Clients of every other signed-in account — push registration keeps them
+  /// all on this device's token (see DevicePushService).
+  Future<List<ApiClient>> otherSpaceClients() async {
+    final out = <ApiClient>[];
+    for (final sp in _spaces) {
+      if (sp.id == _activeSpaceId) continue;
+      final api = await spaceClient(sp);
+      if (api != null) out.add(api);
+    }
+    return out;
   }
 
   /// "Delete" a Space = sign out of it (server logout + local token removed).

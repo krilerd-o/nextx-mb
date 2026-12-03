@@ -16,6 +16,7 @@ import '../../core/nx_page_route.dart';
 import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
 import '../../services/realtime_service.dart';
+import '../../services/unread_service.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_skeleton.dart';
@@ -71,7 +72,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void initState() {
     super.initState();
-    if (!_isThread) RealtimeService.instance.joinChatRoom(_id);
+    if (!_isThread) {
+      RealtimeService.instance.joinChatRoom(_id);
+      // Opening the room reads its notifications (bell + app badge), like the web.
+      unawaited(UnreadNotifications.instance.markReadByLink(_api, const ['/camp', '/community-chat'], _id));
+    }
     _sub = RealtimeService.instance.events.listen(_onEvent);
     _scroll.addListener(_onScroll);
     _controller.addListener(_onTextChanged);

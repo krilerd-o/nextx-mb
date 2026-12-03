@@ -9,10 +9,12 @@ import 'core/alice_debug_layer.dart';
 import 'core/app_config.dart';
 import 'screens/auth/app_lock_screen.dart';
 import 'screens/calls/call_overlay.dart';
+import 'screens/calls/full_screen_call_prompt.dart';
 import 'screens/calls/live_captions.dart';
 import 'screens/notebook/notebook_recorder_overlay.dart';
 import 'services/app_lock.dart';
 import 'services/calls/call_service.dart';
+import 'services/calls/full_screen_call_permission.dart';
 import 'services/calls/live_transcription.dart';
 import 'services/notebook/notebook_recorder.dart';
 import 'services/unread_service.dart';
@@ -52,7 +54,11 @@ class _NextXMobileAppState extends State<NextXMobileApp>
     if (!mounted) return;
     final online = NxNetwork.instance.online.value;
     PhotoUploadCenter.instance.offline = !online;
-    if (online) context.read<AppConfig>().flushOfflineQueue();
+    if (online) {
+      final config = context.read<AppConfig>();
+      config.flushOfflineQueue();
+      config.ensureLive();
+    }
   }
 
   @override
@@ -73,6 +79,7 @@ class _NextXMobileAppState extends State<NextXMobileApp>
       context.read<AppConfig>().flushOfflineQueue();
       UnreadNotifications.instance.refreshIfBound();
       context.read<AppConfig>().refreshSessionIfStale();
+      context.read<AppConfig>().ensureLive();
     }
   }
 
@@ -135,6 +142,8 @@ class _NextXMobileAppState extends State<NextXMobileApp>
                         if (sel.$4 && CallService.instance != null) Positioned.fill(child: CallOverlay(service: CallService.instance!)),
                         // "สรุปการสนทนาพร้อมแล้ว" after a call with AI notes.
                         if (sel.$4 && CallService.instance != null) CallSummaryToast(lt: LiveTranscription.instance, navigatorKey: _router.routerDelegate.navigatorKey),
+                        // Android 14+: once after the first call, "let incoming calls cover the screen".
+                        if (sel.$4 && CallService.instance != null) FullScreenCallToast(permission: FullScreenCallPermission.instance),
                         // ISAAC Notebook recording: floating bubble (clear of the call bubble) + "สรุปเสร็จแล้ว".
                         if (sel.$4)
                           Positioned.fill(

@@ -60,6 +60,8 @@ class _HrShortcuts extends StatelessWidget {
     final tiles = <_HrTile>[
       if (MenuAccess.allow(session, MenuAccess.attendance))
         const _HrTile(NxI.clock, 'ลงเวลา', 'เข้า-ออกงานด้วย GPS', AppRoutes.attendance),
+      if (MenuAccess.allow(session, MenuAccess.attendance))
+        const _HrTile(NxI.medal, 'คะแนนลงเวลา', 'คะแนนสะสมและโบนัส', AppRoutes.hrPoints),
       if (MenuAccess.allow(session, MenuAccess.leave))
         const _HrTile(NxI.calendarCheck, 'ยื่นลา', 'ขอลาใหม่', AppRoutes.leaveRequest),
       if (MenuAccess.allow(session, MenuAccess.leave) || MenuAccess.allow(session, MenuAccess.leaveManagement))

@@ -24,6 +24,7 @@ import '../../services/minutes/minute_room_session.dart';
 import 'minute_join_sheet.dart' show joinMinuteRoomAsMember;
 import 'minute_room_screen.dart' show reopenMinuteRoom;
 import 'minute_chat_tab.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// One meeting: player + tabs สรุป · ถอดข้อความ · แปล · ถามไอแซค.
 class MinuteDetailScreen extends StatefulWidget {
@@ -465,7 +466,7 @@ class _MinuteDetailScreenState extends State<MinuteDetailScreen> with TickerProv
             children: [
               p.loading
                   ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))
-                  : IconButton(key: const ValueKey('minute-play'), icon: Icon(p.playing ? NxI.pause : NxI.play), onPressed: () => p.playing ? p.pause() : p.playAt(_api, m, p.positionMs)),
+                  : IconButton(tooltip: tr(p.playing ? 'หยุดชั่วคราว' : 'เล่น'), key: const ValueKey('minute-play'), icon: Icon(p.playing ? NxI.pause : NxI.play), onPressed: () => p.playing ? p.pause() : p.playAt(_api, m, p.positionMs)),
               Text(minuteClock(p.positionMs), style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
               Expanded(
                 child: Slider(
@@ -945,7 +946,7 @@ class _AskTabState extends State<_AskTab> with AutomaticKeepAliveClientMixin {
                 ),
               ),
               const SizedBox(width: 6),
-              IconButton.filled(key: const ValueKey('minute-ask-send'), onPressed: _busy || !widget.enabled ? null : () => _ask(_q.text), icon: const Icon(NxI.paperPlaneTilt)),
+              IconButton.filled(tooltip: tr('ส่ง'), style: nxFilledIconStyle(context, tonal: false), key: const ValueKey('minute-ask-send'), onPressed: _busy || !widget.enabled ? null : () => _ask(_q.text), icon: const Icon(NxI.paperPlaneTilt)),
             ]),
           ),
         ),

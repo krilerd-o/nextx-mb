@@ -28,6 +28,7 @@ class AppRoutes {
   static const String whatsNew = '/whats-new';
   static const String devices = '/devices';
   static const String attendance = '/hr/attendance';
+  static const String hrPoints = '/hr/points';
   static const String leaveList = '/hr/leave';
   static const String leaveRequest = '/hr/leave/request';
 
@@ -96,6 +97,17 @@ class AppRoutes {
   static const String approvals = '/approvals';
   static const String commerce = '/commerce';
   static const String callLog = '/call-log';
+
+  /// Reports & dashboards hub (`?tab=saved` opens saved reports).
+  static const String reports = '/reports';
+  static const String reportsSaved = '/reports?tab=saved';
+  static String savedReport(String id) => '/reports/saved/$id';
+
+  /// Deals as a Kanban board.
+  static const String dealPipeline = '/deal-pipeline';
+
+  /// Case & job reviews: follow-up / QA queue (`?view=follow_up|qa_pending|qa_fix`).
+  static const String serviceReview = '/service-review';
   static const String leadRegister = '/lead-register';
   static const String commAi = '/comm-ai';
   static const String commAiSettings = '/comm-ai/settings';
@@ -120,4 +132,9 @@ class AppRoutes {
   static String board(String id) => '/workspace/$id';
   static String task(String boardId, String taskId) => '/workspace/$boardId/$taskId';
   static String chatRoom(String id) => '/chat/$id';
+
+  /// Omni Chat (customer chats): inbox, one conversation, channels.
+  static const String omniChat = '/omni-chat';
+  static const String omniChannels = '/omni-chat/channels';
+  static String omniConversation(String id) => '/omni-chat/${Uri.encodeComponent(id)}';
 }

@@ -107,7 +107,7 @@ class _NxHeroIllustrationState extends State<NxHeroIllustration> with SingleTick
                         borderRadius: BorderRadius.circular(28),
                         boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: 0.35), blurRadius: 30, offset: const Offset(0, 14))],
                       ),
-                      child: Icon(widget.centerIcon, color: Colors.white, size: 44),
+                      child: Icon(widget.centerIcon, color: cs.onPrimary, size: 44),
                     ),
             ),
             for (var i = 0; i < widget.chips.length; i++)

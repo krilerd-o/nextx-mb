@@ -33,6 +33,9 @@ List<String>? requiredMenusFor(String path) {
       return const [MenuAccess.workspace];
     case 'chat':
       return const [MenuAccess.chat];
+    case 'omni-chat':
+    case 'social-platform':
+      return const [MenuAccess.omniChat];
     case 'ai':
       return const [MenuAccess.ai];
     case 'approvals':
@@ -47,6 +50,8 @@ List<String>? requiredMenusFor(String path) {
       return const [MenuAccess.leadRegister];
     case 'call-log':
       return const [MenuAccess.callLog];
+    case 'service-review':
+      return const [MenuAccess.caseKey, MenuAccess.job];
     case 'comm-ai':
       if (segs.length >= 2 && segs[1] == 'insights') return const [MenuAccess.commAiInsights];
       return const [MenuAccess.commAi];
@@ -55,6 +60,8 @@ List<String>? requiredMenusFor(String path) {
         return const [MenuAccess.attendanceReport, MenuAccess.hrDashboard];
       }
       if (segs.length >= 2 && segs[1] == 'attendance') return const [MenuAccess.attendance];
+      // คะแนนลงเวลา: whoever can clock in sees their own points.
+      if (segs.length >= 2 && segs[1] == 'points') return const [MenuAccess.attendance];
       if (segs.length >= 2 && segs[1] == 'leave') {
         return const [MenuAccess.leave, MenuAccess.leaveManagement];
       }

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 // FragmentActivity: required by local_auth (fingerprint / face unlock).
 class MainActivity: FlutterFragmentActivity() {
@@ -20,6 +21,21 @@ class MainActivity: FlutterFragmentActivity() {
         micTap = CallMicTap(flutterEngine.dartExecutor.binaryMessenger)
         notebookRecorder = NotebookRecorderChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger).also { it.activity = this }
         ongoing = NxOngoingChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger).also { it.activity = this }
+        // Google Play services installed and enabled? Google Maps needs them; without them
+        // (Huawei / AOSP phones) the app draws OpenStreetMap instead.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nx/gms").setMethodCallHandler { call, result ->
+            if (call.method == "available") {
+                val ok = try {
+                    @Suppress("DEPRECATION")
+                    packageManager.getApplicationInfo("com.google.android.gms", 0).enabled
+                } catch (_: Exception) {
+                    false
+                }
+                result.success(ok)
+            } else {
+                result.notImplemented()
+            }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

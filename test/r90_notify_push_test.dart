@@ -307,7 +307,8 @@ void main() {
       'comm_ai_summary': ({'url': '/comm-ai/history?call=55'}, '/comm-ai/calls/55'),
       'comm_ai_admin': ({'url': '/settings/comm-ai'}, AppRoutes.commAiSettings),
       'mail_connection': ({'url': '/mailbox'}, AppRoutes.mail),
-      'report_failed': ({'url': '/analytics-reports/report/3', 'id': '3', 'notification_id': '880'}, '/notifications?id=880'),
+      // A failed scheduled report opens that report (Reports hub), where it can be run again.
+      'report_failed': ({'url': '/analytics-reports/report/3', 'id': '3', 'notification_id': '880'}, '/reports/saved/3'),
       'system_notice': ({'url': '/', 'notification_id': '900'}, '/notifications?id=900'),
       'announcement': ({'url': '/announcements/77', 'id': '77', 'notification_id': '901'}, '/announcements/77?n=901'),
       'app_update': (
@@ -452,8 +453,8 @@ void main() {
       expect(PushNavigation.instance.pendingBusinessId, isNull);
     });
 
-    test('iOS shows a push with a notification part itself: no second banner', () {
-      expect(shouldShowLocalForeground(ios: true, hasNotification: true), isFalse);
+    test('the app draws every foreground banner itself (iOS presentation alert is off)', () {
+      expect(shouldShowLocalForeground(ios: true, hasNotification: true), isTrue);
       expect(shouldShowLocalForeground(ios: true, hasNotification: false), isTrue);
       expect(shouldShowLocalForeground(ios: false, hasNotification: true), isTrue);
     });
@@ -467,12 +468,12 @@ void main() {
       expect(shown, 1);
       await onForegroundPush({'event': 'work_assigned', 'badge': '7'}, hasNotification: true, ios: true, currentBusinessId: '1', show: show);
       expect(unread.count, 7);
-      expect(shown, 1, reason: 'iOS shows it itself');
+      expect(shown, 2, reason: 'iOS: the app shows it (one banner)');
       await onForegroundPush({'event': 'chat_message', 'business_id': '99'}, hasNotification: true, ios: false, currentBusinessId: '1', show: show);
       expect(unread.count, 7, reason: 'another Space');
       await onForegroundPush({'type': 'call_incoming', 'call_id': 'c1'}, hasNotification: false, ios: false, currentBusinessId: '1', show: show);
       expect(unread.count, 7);
-      expect(shown, 2);
+      expect(shown, 3);
       unread.clear();
     });
   });

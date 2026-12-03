@@ -172,7 +172,7 @@ class _AiFillBoxState extends State<AiFillBox> {
                   ),
                 FilledButton.icon(
                   key: const ValueKey('ai-fill-run'),
-                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                  style: FilledButton.styleFrom(),
                   onPressed: _busy || _text.text.trim().isEmpty ? null : _run,
                   icon: const Icon(NxI.sparkle, size: 16),
                   label: Text(tr('ให้ไอแซคกรอก')),

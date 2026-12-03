@@ -448,10 +448,10 @@ class NxSkeletonChevronBar extends StatelessWidget {
 
 // ───────────────────────────── detail ─────────────────────────────
 
-/// A record's head card: centred avatar, title, people line, quick actions
-/// (and the lead's convert button when [cta]).
+/// A record's head (profile style): centred avatar, name, kind line, people
+/// line, square action tiles and (when [cta]) the lead's convert button.
 class NxSkeletonHero extends StatelessWidget {
-  const NxSkeletonHero({super.key, this.avatar = 76, this.actions = 4, this.cta = false});
+  const NxSkeletonHero({super.key, this.avatar = 72, this.actions = 4, this.cta = false});
   final double avatar;
   final int actions;
   final bool cta;
@@ -459,38 +459,31 @@ class NxSkeletonHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return NxSkeleton(
-      child: NxSkeletonCard(
-        radius: 28,
-        margin: EdgeInsets.zero,
-        padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
-        child: Column(children: [
-          NxBone.circle(avatar),
-          const SizedBox(height: 14),
-          const NxBone(width: 180, height: 22, radius: 10),
-          const SizedBox(height: 8),
-          const NxBone(width: 120, height: 13),
-          const SizedBox(height: 14),
-          if (actions > 0)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                for (var i = 0; i < actions; i++)
-                  const Column(mainAxisSize: MainAxisSize.min, children: [
-                    NxBone(width: 44, height: 44, radius: 14),
-                    SizedBox(height: 6),
-                    NxBone(width: 34, height: 10),
-                  ]),
-              ]),
-            ),
-          if (cta) ...[const SizedBox(height: 12), const NxBone(height: 48, radius: 16), const SizedBox(height: 4)],
-        ]),
-      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Center(child: NxBone.circle(avatar)),
+        const SizedBox(height: 12),
+        const Center(child: NxBone(width: 180, height: 22, radius: 10)),
+        const SizedBox(height: 8),
+        const Center(child: NxBone(width: 110, height: 11)),
+        const SizedBox(height: 6),
+        const Center(child: NxBone(width: 140, height: 13)),
+        if (actions > 0) ...[
+          const SizedBox(height: 16),
+          Row(children: [
+            for (var i = 0; i < actions; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              const Expanded(child: NxBone(height: 62, radius: 16)),
+            ],
+          ]),
+        ],
+        if (cta) ...[const SizedBox(height: 10), const NxBone(height: 44, radius: 14)],
+      ]),
     );
   }
 }
 
-/// Body of a record while its fields load: the field card (label · value
-/// rows), a related-records card and the tag chips — tab content only.
+/// Body of a record while its fields load: one card of label · value rows,
+/// then related records — tab content only.
 class NxSkeletonDetailBody extends StatelessWidget {
   const NxSkeletonDetailBody({super.key, this.fields = 6, this.related = true});
   final int fields;
@@ -503,16 +496,14 @@ class NxSkeletonDetailBody extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         NxSkeletonCard(
           margin: EdgeInsets.zero,
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Row(children: [NxBone(width: 110, height: 13), Spacer(), NxBone(width: 60, height: 13)]),
-            const SizedBox(height: 10),
             for (var i = 0; i < fields; i++) ...[
-              if (i > 0) Divider(height: 0.5, thickness: 0.5, color: cs.outlineVariant.withValues(alpha: 0.4)),
+              if (i > 0) Divider(height: 0.6, thickness: 0.6, color: cs.outlineVariant.withValues(alpha: 0.35)),
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 11),
+                padding: const EdgeInsets.symmetric(vertical: 13),
                 child: Row(children: [
-                  const SizedBox(width: 104, child: NxBoneLine(0.78, height: 11)),
+                  const SizedBox(width: 112, child: NxBoneLine(0.78, height: 11)),
                   const SizedBox(width: 12),
                   Expanded(child: NxBoneLine(const [0.8, 0.55, 0.7, 0.4][i % 4], height: 13)),
                 ]),
@@ -1109,20 +1100,20 @@ class NxSkeletonComments extends StatelessWidget {
         children: [
           for (var i = 0; i < rows; i++)
             Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const NxBone.circle(34),
-                const SizedBox(width: 10),
+                const NxBone.circle(28),
+                const SizedBox(width: 8),
                 Expanded(
                   child: FractionallySizedBox(
                     alignment: AlignmentDirectional.centerStart,
                     widthFactor: i.isEven ? 0.92 : 0.7,
                     child: Container(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                       decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(16)),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Row(children: [NxBone(width: 84, height: 12), Spacer(), NxBone(width: 40, height: 10)]),
-                        const SizedBox(height: 10),
+                        const NxBone(width: 84, height: 12),
+                        const SizedBox(height: 8),
                         const NxBoneLine(0.95, height: 12),
                         if (i.isEven) ...[const SizedBox(height: 6), const NxBoneLine(0.6, height: 12)],
                       ]),

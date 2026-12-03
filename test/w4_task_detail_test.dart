@@ -103,7 +103,8 @@ void main() {
     expect(find.text('QA Tester'), findsWidgets, reason: 'assignee name from the users cache');
     expect(find.textContaining('[QA] Sub 1'), findsOneWidget);
     expect(find.text('[QA] เห็นด้วย'), findsOneWidget);
-    expect(find.text('เช็กลิสต์'), findsOneWidget, reason: 'checklist on NEXTX = Smart Checklist (Thai: เช็กลิสต์)');
+    expect(find.descendant(of: find.byType(ListView).first, matching: find.text('เช็กลิสต์')), findsOneWidget, reason: 'checklist on NEXTX = Smart Checklist (Thai: เช็กลิสต์)');
+    expect(find.byKey(const ValueKey('dock-checklist')), findsOneWidget, reason: 'and on the floating dock');
   });
 
   testWidgets('tapping a status step updates status_id', (tester) async {

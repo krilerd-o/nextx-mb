@@ -73,15 +73,18 @@ class NxAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = nxAvatarColor(label);
     final url = imageUrl;
+    // Dark mode: the tint is deeper and the initials lighter, so they read.
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fg = dark ? Color.lerp(bg, Colors.white, 0.45)! : bg;
     return CircleAvatar(
       radius: size / 2,
-      backgroundColor: bg.withValues(alpha: 0.18),
+      backgroundColor: bg.withValues(alpha: dark ? 0.26 : 0.18),
       foregroundImage: url != null && url.startsWith('http') ? nxAvatarImage(context, url, size) : null,
       onForegroundImageError: url != null && url.startsWith('http') ? (_, __) {} : null,
       child: Text(
         tr(entityInitials(label)),
         style: TextStyle(
-          color: bg,
+          color: fg,
           fontWeight: FontWeight.w700,
           fontSize: size * 0.34,
         ),

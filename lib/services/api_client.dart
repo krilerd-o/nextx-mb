@@ -20,6 +20,8 @@ export 'api_exceptions.dart';
 part 'api_journey.dart';
 part 'notebook/notebook_api.dart';
 part 'minutes/minutes_api.dart';
+part 'omni/omni_api.dart';
+part 'review_api.dart';
 
 /// Default production CRM API. Override with `--dart-define=API_BASE_URL=` or Settings.
 const String kDefaultApiBaseUrl = String.fromEnvironment(
@@ -597,11 +599,6 @@ class ApiClient {
   Future<Map<String, dynamic>> changePasswordVerified(String newPassword, String verifyToken) async =>
       _dataMap(await _send('PUT', '/api/me/password', data: {'new_password': newPassword, 'verify_token': verifyToken}));
 
-  /// `POST /api/me/delete-account {confirm:'DELETE', verify_tokens}` → `{deactivated:true, status:'Inactive'}`.
-  /// 401 `STEP_UP_REQUIRED` (details `{required, missing}`) when a proof is missing.
-  Future<Map<String, dynamic>> deactivateMyAccount(List<String> verifyTokens) async =>
-      _dataMap(await _send('POST', '/api/me/delete-account', data: {'confirm': 'DELETE', 'verify_tokens': verifyTokens}));
-
   /// `GET /api/me/delete-account/preview` → `{businesses:[{business_id,name,role}], sole_owner:[…], devices,
   /// linked_sign_ins:[provider], can_delete}`. 404 = this server cannot delete permanently.
   Future<Map<String, dynamic>> getDeleteAccountPreview() async => _dataMap(await _send('GET', '/api/me/delete-account/preview'));
@@ -1142,9 +1139,63 @@ class ApiClient {
     });
   }
 
-  /// Uploads to File Manager and returns comment-attachment maps
+  /// Uploads comment files and returns comment-attachment maps
   /// (`{url, name, mime, size, file_id}`), the same shape the web sends.
-  Future<List<Map<String, dynamic>>> uploadCommentAttachments(List<MultipartFile> files, {ProgressCallback? onSendProgress}) async {
+  ///
+  /// With [module] + [recordId] the files go to the record's own folder
+  /// (`POST /api/entity/:module/:id/upload`) — rights follow the record, no
+  /// File Manager permission needed (as the web's photos window). Servers
+  /// without that route, or a record that refuses it, fall back to File Manager.
+  Future<List<Map<String, dynamic>>> uploadCommentAttachments(
+    List<MultipartFile> files, {
+    String? module,
+    String? recordId,
+    ProgressCallback? onSendProgress,
+  }) async {
+    if (module != null && module.isNotEmpty && recordId != null && recordId.isNotEmpty) {
+      // A MultipartFile is sent once — the fallback sends copies.
+      final copies = [for (final f in files) f.clone()];
+      try {
+        return await uploadEntityFiles(module, recordId, files, onSendProgress: onSendProgress);
+      } catch (first) {
+        try {
+          return await _uploadCommentFilesToFileManager(copies, onSendProgress: onSendProgress);
+        } catch (_) {
+          throw first;
+        }
+      }
+    }
+    return _uploadCommentFilesToFileManager(files, onSendProgress: onSendProgress);
+  }
+
+  /// Files into a record's own folder (`POST /api/entity/:module/:id/upload`,
+  /// at most 20 per request) → comment-attachment maps `{url, name, mime, size}`.
+  Future<List<Map<String, dynamic>>> uploadEntityFiles(String module, String id, List<MultipartFile> files, {ProgressCallback? onSendProgress}) async {
+    final out = <Map<String, dynamic>>[];
+    for (var i = 0; i < files.length; i += 20) {
+      final form = FormData();
+      for (final f in files.skip(i).take(20)) {
+        form.files.add(MapEntry('files', f));
+      }
+      final env = await _send('POST', '/api/entity/$module/$id/upload', data: form, onSendProgress: onSendProgress);
+      final data = env['data'];
+      final rows = extractMapList(data is Map ? (data['list'] ?? data['files']) : data);
+      for (final r in rows) {
+        final path = r['path']?.toString().replaceFirst(RegExp(r'^/+'), '') ?? '';
+        final url = r['url']?.toString().isNotEmpty == true ? r['url'].toString() : (path.isEmpty ? '' : (path.startsWith('uploads/') ? '/$path' : '/uploads/$path'));
+        if (url.isEmpty) continue;
+        out.add({
+          'url': url,
+          'name': r['name'] ?? 'file',
+          'mime': r['mime'] ?? 'application/octet-stream',
+          if (r['size'] != null) 'size': r['size'],
+        });
+      }
+    }
+    return out;
+  }
+
+  Future<List<Map<String, dynamic>>> _uploadCommentFilesToFileManager(List<MultipartFile> files, {ProgressCallback? onSendProgress}) async {
     final res = await uploadFiles(files, onSendProgress: onSendProgress);
     final rows = extractMapList(res['list'] ?? res['files'] ?? res);
     return [
@@ -1224,6 +1275,35 @@ class ApiClient {
       if (address != null) 'address': address,
       if (offlineAt != null) ...{'offline': true, 'client_time': offlineAt.toUtc().toIso8601String()},
     }));
+  }
+
+  /// สถานที่ลงเวลา: offices with radius (NEXTX `GET /api/hr/attendance/places`).
+  Future<List<Map<String, dynamic>>> getAttendancePlaces() async {
+    final data = _dataMap(await _send('GET', '/api/hr/attendance/places'));
+    return extractMapList(data['places']);
+  }
+
+  /// คะแนนลงเวลา (NEXTX `GET /api/hr/points/me/summary`): `{enabled, balance,
+  /// earned_this_month, earned_this_week, today, week:{days, achieved, …}, rules}`.
+  Future<Map<String, dynamic>?> getHrPointsSummary() async {
+    final data = _dataMap(await _send('GET', '/api/hr/points/me/summary'));
+    return asStringKeyedMap(data['summary']);
+  }
+
+  /// Points history, newest first (`items` + `has_more`).
+  Future<({List<Map<String, dynamic>> items, bool hasMore})> getHrPointsHistory({
+    String? dateFrom,
+    String? dateTo,
+    int limit = 30,
+    int offset = 0,
+  }) async {
+    final data = _dataMap(await _send('GET', '/api/hr/points/me/history', query: {
+      'limit': limit,
+      'offset': offset,
+      'date_from': ?dateFrom,
+      'date_to': ?dateTo,
+    }));
+    return (items: extractMapList(data['items']), hasMore: data['has_more'] == true);
   }
 
   Future<List<Map<String, dynamic>>> getLeaveTypes() async {
@@ -1415,6 +1495,48 @@ class ApiClient {
     return extractMapList(env['data']);
   }
 
+  /// Sprints of a board (`GET /api/boards/:id/sprints`): `{id, name, state, start_date, end_date, sort_order}`.
+  Future<List<Map<String, dynamic>>> getBoardSprints(String boardId) async {
+    final env = await _send('GET', '/api/boards/$boardId/sprints');
+    return extractMapList(env['data']);
+  }
+
+  /// My saved board settings on the web (`default_view`, list columns…); `{}` when none.
+  Future<Map<String, dynamic>> getBoardListPreference(String boardId) async =>
+      _dataMap(await _send('GET', '/api/boards/$boardId/list-preference'));
+
+  /// Uploads a board cover picture (`POST /api/boards/upload-cover`, field `file`); returns its URL
+  /// to save as the board's `image_url`.
+  Future<String> uploadBoardCover(MultipartFile file) async {
+    final form = FormData()..files.add(MapEntry('file', file));
+    final d = _dataMap(await _send('POST', '/api/boards/upload-cover', data: form));
+    return '${d['url'] ?? ''}';
+  }
+
+  /// Board look / settings fields (`image_url`, `icon`, `color`, …) — only the keys given change.
+  Future<Map<String, dynamic>> updateBoard(String boardId, Map<String, dynamic> body) async =>
+      _dataMap(await _send('PUT', '/api/boards/$boardId', data: body));
+
+  /// Archive / restore a board (same as the web's board menu).
+  Future<Map<String, dynamic>> setBoardArchived(String boardId, bool archived) async =>
+      _dataMap(await _send('PUT', '/api/boards/$boardId', data: {'archived': archived}));
+
+  /// Boards I opened lately, newest first: `[{board_id, opened_at}]` (shared with the web).
+  Future<List<Map<String, dynamic>>> getRecentBoards({String? businessId}) async {
+    final env = await _send('GET', '/api/me/recent-boards', query: {if (businessId != null) 'business_id': businessId});
+    final d = env['data'];
+    if (d is Map && d['items'] is List) return extractMapList(d['items']);
+    return extractMapList(d);
+  }
+
+  /// Records that I opened a board (feeds "เปิดล่าสุด" on the web and the app).
+  Future<void> touchRecentBoard(String boardId, {String? businessId}) async {
+    await _send('POST', '/api/me/recent-boards', data: {
+      'board_id': int.tryParse(boardId) ?? boardId,
+      if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getWorkspaceItems({
     String? boardIds,
     String? q,
@@ -1578,12 +1700,15 @@ class ApiClient {
     String? description,
     int? remainingMinutes,
     String? startedAt,
+    bool updateComment = false,
   }) async =>
       _dataMap(await _send('PUT', '/api/boards/$boardId/tasks/$taskId/worklogs/$worklogId', data: {
         'time_spent_minutes': minutes,
         'work_description': description ?? '',
         if (remainingMinutes != null) 'time_remaining_minutes': remainingMinutes,
         if (startedAt != null) 'started_at': startedAt,
+        // Also rewrite the comment posted with this worklog (web "อัปเดตคอมเมนต์ด้วย").
+        if (updateComment) 'update_comment': true,
       }));
 
   Future<void> deleteWorklog(String boardId, String taskId, String worklogId) async {
@@ -1680,11 +1805,6 @@ class ApiClient {
 
   Future<void> purgeWorkspaceTrash(String id) async {
     await _send('DELETE', '/api/workspace/trash/$id');
-  }
-
-  /// Soft-deletes a task (moved to the workspace trash on the server).
-  Future<void> deleteBoardTask(String boardId, String taskId) async {
-    await _send('DELETE', '/api/boards/$boardId/tasks/$taskId');
   }
 
   /// Smart checklist rows of a task (`{checklist, items, progress}` → items).
@@ -1903,6 +2023,31 @@ class ApiClient {
     await _send('PATCH', '/api/notifications/$id/read');
   }
 
+  /// `PATCH /api/notifications/read-by-link`: every unread bell row of mine that
+  /// opens [linkPath] (and [linkId], e.g. a chat room / customer conversation)
+  /// becomes read — opening the chat clears its notifications, like the web.
+  Future<int> markNotificationsReadByLink(String linkPath, {String? linkId}) async {
+    final data = _dataMap(await _send('PATCH', '/api/notifications/read-by-link', data: {
+      'link_path': linkPath,
+      if (linkId != null && linkId.isNotEmpty) 'link_id': linkId,
+    }));
+    return (data['count'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Device name for the server's device list: the phone model (same as the
+  /// `X-Device-Name` header), else the platform.
+  static String get pushDeviceName {
+    final raw = deviceHeaders['X-Device-Name'];
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        return Uri.decodeComponent(raw);
+      } catch (_) {
+        return raw;
+      }
+    }
+    return defaultTargetPlatform.name;
+  }
+
   Future<void> registerDeviceToken({
     required String token,
     required String platform,
@@ -1934,19 +2079,6 @@ class ApiClient {
       if (includeDone) 'include_done': '1',
     });
     return extractMapList(env['data']);
-  }
-
-  /// Multi-turn chat: send the conversation so far in [messages].
-  Future<Map<String, dynamic>> postAiChat({
-    required List<Map<String, dynamic>> messages,
-    bool auto = true,
-    String? conversationId,
-  }) async {
-    return _dataMap(await _send('POST', '/api/ai/chat', data: {
-      'messages': messages,
-      'auto': auto,
-      if (conversationId != null && conversationId.isNotEmpty) 'conversation_id': conversationId,
-    }));
   }
 
   // ── AI Assistant (same endpoints as the web `/ai` page)
@@ -2201,6 +2333,82 @@ class ApiClient {
       if (durationSec != null) 'duration_sec': durationSec,
     }));
   }
+
+  /// One page of the call work list (`/api/call-log/work`).
+  Future<({List<Map<String, dynamic>> items, int? total})> getCallLogWorkPage({
+    String preset = 'thisweek',
+    String status = 'all',
+    String scope = 'mine',
+    String? q,
+    int page = 1,
+    int limit = 25,
+  }) async {
+    final env = await _send('GET', '/api/call-log/work', query: {
+      'preset': preset,
+      'status': status,
+      'scope': scope,
+      'page': '$page',
+      'limit': '$limit',
+      'sort_by': status == 'done' ? 'called_at' : 'planned_at',
+      'sort_order': status == 'done' ? 'desc' : 'asc',
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+    });
+    final data = env['data'];
+    final meta = data is Map && data['meta'] is Map ? data['meta'] as Map : const {};
+    return (items: extractMapList(data), total: meta['total'] is num ? (meta['total'] as num).toInt() : null);
+  }
+
+  /// `/api/call-log/stats` — totals vs target for a period (`period_type` + `period_date`, or a preset).
+  Future<Map<String, dynamic>> getCallLogStats(Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/call-log/stats', query: query));
+
+  /// `/api/call-log/targets` → `{target, period_type, period_date}`.
+  Future<Map<String, dynamic>> getCallLogTargets({required String periodType, required String periodDate, String scope = 'mine'}) async =>
+      _dataMap(await _send('GET', '/api/call-log/targets', query: {'period_type': periodType, 'period_date': periodDate, 'scope': scope}));
+
+  /// Sets my call target for a day / week / month.
+  Future<Map<String, dynamic>> saveCallLogTarget({required String periodType, required String periodDate, required int targetCount, required int targetConnected, String? userId}) async =>
+      _dataMap(await _send('POST', '/api/call-log/targets', data: {
+        'period_type': periodType,
+        'period_date': periodDate,
+        'target_count': targetCount,
+        'target_connected': targetConnected,
+        'user_id': ?userId,
+      }));
+
+  /// `/api/call-log/reports?view=…` (overview, outcome, team, timing …).
+  Future<Map<String, dynamic>> getCallLogReport(Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/call-log/reports', query: query));
+
+  /// `/api/call-log/team-matrix` — each visible person's calls vs target.
+  Future<Map<String, dynamic>> getCallLogTeamMatrix({required String periodType, required String periodDate}) async =>
+      _dataMap(await _send('GET', '/api/call-log/team-matrix', query: {'period_type': periodType, 'period_date': periodDate}));
+
+  /// A sales / service dashboard (`/api/sales-dashboard/*`, `/api/service-dashboard/*`).
+  Future<Map<String, dynamic>> getDashboard(String path, Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/$path', query: query));
+
+  /// Saved reports (`/api/analytics-reports`), sorted by name.
+  Future<List<Map<String, dynamic>>> getAnalyticsReports() async =>
+      extractMapList((await _send('GET', '/api/analytics-reports'))['data']);
+
+  /// Ids of my favourite saved reports.
+  Future<Set<String>> getAnalyticsReportFavorites() async {
+    final d = _dataMap(await _send('GET', '/api/analytics-reports/favorites'));
+    return {for (final id in (d['ids'] as List? ?? const [])) '$id'};
+  }
+
+  Future<void> setAnalyticsReportFavorite(String id, bool on) async {
+    await _send(on ? 'POST' : 'DELETE', '/api/analytics-reports/$id/favorite');
+  }
+
+  /// Runs a saved report → `{list, meta, columns, report}`.
+  Future<Map<String, dynamic>> runAnalyticsReport(String id, {int page = 1, int limit = 100, bool fresh = false}) async =>
+      _dataMap(await _send('GET', '/api/analytics-reports/$id/run', query: {'page': '$page', 'limit': '$limit', if (fresh) 'skip_cache': '1'}));
+
+  /// The report as a file (`xlsx`, `csv`, `pdf`).
+  Future<List<int>> exportAnalyticsReport(String id, {String format = 'xlsx', String locale = 'th'}) =>
+      _downloadBytes('/api/analytics-reports/$id/export?format=$format&locale=$locale', receiveTimeout: const Duration(minutes: 3));
 
   Future<Map<String, dynamic>> getCallLogWorkItem(String id) async {
     return _dataMap(await _send('GET', '/api/call-log/work/$id'));
@@ -2604,15 +2812,6 @@ class ApiClient {
     await _send('POST', '/api/auth/forgot', data: {'email': email, 'locale': 'th'});
   }
 
-  /// `current_password` is sent so the server can verify it (NEXTX should reject
-  /// a wrong current password once its `/api/me/password` check is in place).
-  Future<void> changePassword(String newPassword, {String? currentPassword}) async {
-    await _send('PUT', '/api/me/password', data: {
-      'new_password': newPassword,
-      if (currentPassword != null && currentPassword.isNotEmpty) 'current_password': currentPassword,
-    });
-  }
-
   /// Password change proven by an OTP (no current password): [otpToken] is the
   /// session the OTP check returned for this same user. Afterwards that extra
   /// session is signed out so it does not linger in the device list.
@@ -2662,6 +2861,52 @@ class ApiClient {
       'business_id': int.tryParse(businessId) ?? businessId,
     });
   }
+
+  Object _bid(String id) => int.tryParse(id) ?? id;
+
+  /// New business owned by me: `{id, business_name, business_code}`.
+  Future<Map<String, dynamic>> createBusiness(String name) async =>
+      _dataMap(await _send('POST', '/api/businesses', data: {'business_name': name.trim()}));
+
+  /// Joins a business with the join code from its admin: `{joined, business_id}`.
+  Future<Map<String, dynamic>> joinBusiness(String code) async =>
+      _dataMap(await _send('POST', '/api/me/join-business', data: {'serial_key': code.trim()}));
+
+  Future<void> leaveBusiness(String businessId) async {
+    await _send('POST', '/api/me/leave-business', data: {'business_id': _bid(businessId)});
+  }
+
+  /// Deletes a business for good (owner only).
+  Future<void> deleteBusiness(String businessId) async {
+    await _send('DELETE', '/api/businesses/$businessId');
+  }
+
+  /// My status (`status` online/away, `status_type` busy/sick_leave/…, `status_message`), or null.
+  Future<Map<String, dynamic>?> getMyPresence(String userId) async {
+    final data = _dataMap(await _send('GET', '/api/presence'));
+    final map = data['presence'];
+    if (map is! Map) return null;
+    final mine = map[userId] ?? map[int.tryParse(userId)];
+    return mine is Map ? Map<String, dynamic>.from(mine) : null;
+  }
+
+  Future<void> setMyPresence({required String status, String? statusType, String? message}) async {
+    await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message});
+  }
+
+  /// Join codes of a business (admins): `/api/serial-keys?business_id=`.
+  Future<List<Map<String, dynamic>>> getJoinCodes(String businessId) async {
+    final data = _dataMap(await _send('GET', '/api/serial-keys', query: {'business_id': businessId}));
+    return extractMapList(data['items']);
+  }
+
+  /// One business (`store_enabled`, `store_public_slug`, `store_public_token`, …).
+  Future<Map<String, dynamic>> getBusinessDetail(String businessId) async =>
+      _dataMap(await _send('GET', '/api/businesses/$businessId'));
+
+  /// Who is signed in to the business now (admins): `{counts, sessions:[{user_id,user_name,client,…}]}`.
+  Future<Map<String, dynamic>> getBusinessOnline(String businessId) async =>
+      _dataMap(await _send('GET', '/api/businesses/$businessId/usage/online'));
 
   /// Files in the business root. `/api/files` returns `{folders, files, breadcrumb}`.
   Future<List<Map<String, dynamic>>> getFiles({int limit = 40, String? q}) async {

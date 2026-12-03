@@ -49,6 +49,8 @@ class NxCommentsApi {
         delete: (cid) => api.deleteEntityComment(module, id, cid),
         upload: (file, onProgress) => api.uploadCommentAttachments(
               [file],
+              module: module,
+              recordId: id,
               onSendProgress: (sent, total) => onProgress(total > 0 ? sent / total : 0),
             ),
         mentionUsers: () => api.getEntityMentionUsers(module, id),

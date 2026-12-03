@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/menu_groups.dart' show kReportMenuKeys;
 import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 
 import '../../core/home_layout.dart';
@@ -99,6 +100,7 @@ const kHomeQuickMenuKeys = <String>[
   MenuAccess.job,
   MenuAccess.mailbox,
   MenuAccess.ai,
+  ...kReportMenuKeys,
 ];
 
 /// Modules counted by "ภาพรวม" (menu key = module, except case → 'case').

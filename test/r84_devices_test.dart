@@ -38,20 +38,94 @@ void main() {
     final me = find.byKey(const ValueKey('dev-this-device'));
     expect(find.descendant(of: me, matching: find.text('Pixel 8')), findsOneWidget);
     expect(find.descendant(of: me, matching: find.text('เครื่องนี้')), findsOneWidget);
-    expect(find.descendant(of: me, matching: find.text('แอป Android')), findsOneWidget);
+    expect(find.descendant(of: me, matching: find.text('แอป Android · v1.4.0')), findsOneWidget);
     expect(find.descendant(of: me, matching: find.textContaining('1.4.0')), findsOneWidget);
-    expect(find.text('อุปกรณ์อื่น (2)'.toUpperCase()), findsOneWidget);
+    // Grouped by last use; each row is one compact line.
+    expect(find.byKey(const ValueKey('dev-group-today')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dev-group-week')), findsOneWidget);
     expect(find.text('Chrome · Windows'), findsOneWidget);
-    expect(find.text('203.0.113.9'), findsOneWidget);
     expect(find.text('iPhone ของสมชาย'), findsOneWidget);
-    expect(find.text('แอป iPhone · v1.3.9'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('dev-line-ios1'))).data, startsWith('แอป iPhone · v1.3.9 · '));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('dev-line-web1'))).data, contains('3 ชั่วโมงที่แล้ว'));
+    // Overview counts double as filters.
+    expect(find.descendant(of: find.byKey(const ValueKey('dev-filter-all')), matching: find.text('2')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('dev-filter-web')), matching: find.text('1')), findsOneWidget);
+    // Details sheet: IP, exact Bangkok time.
+    await tester.tap(find.byKey(const ValueKey('dev-row-web1')));
+    await tester.pumpAndSettle();
+    expect(find.text('203.0.113.9'), findsOneWidget);
     final seen = tester.widget<Text>(find.byKey(const ValueKey('dev-seen-web1'))).data!;
     expect(seen, contains('3 ชั่วโมงที่แล้ว'));
     expect(seen, matches(RegExp(r'\d{2}/\d{2}/25\d{2} \d{2}:\d{2}')), reason: 'absolute Bangkok time, BE year');
-    // Moved here from settings.
+    expect(find.byKey(const ValueKey('dev-detail-kick-web1')), findsOneWidget);
+    // Menu / role / Home moved to จัดการธีม.
     for (final k in ['dev-tab-editor', 'dev-role-editor', 'dev-home-editor']) {
-      expect(find.byKey(ValueKey(k)), findsOneWidget);
+      expect(find.byKey(ValueKey(k)), findsNothing);
     }
+  });
+
+  testWidgets('many devices: search, filters, folded groups, sign out the unused ones', (tester) async {
+    final list = <Map<String, Object?>>[
+      {'sid': 'me', 'client': 'mobile', 'platform': 'android', 'device_name': 'Pixel 8', 'last_seen_at': _isoAgo(Duration.zero), 'current': true},
+      for (var n = 0; n < 30; n++)
+        {'sid': 'w$n', 'client': 'web', 'platform': 'windows', 'user_agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36', 'ip': '10.1.0.$n', 'last_seen_at': _isoAgo(Duration(days: 40 + n))},
+      for (var n = 0; n < 13; n++)
+        {'sid': 'a$n', 'client': 'mobile', 'platform': 'ios', 'device_name': 'iPhone $n', 'last_seen_at': _isoAgo(Duration(hours: 30 + n))},
+    ];
+    final responses = <String, Object?>{'GET /api/me/sessions': {'current_sid': 'me', 'list': list}};
+    for (var n = 0; n < 30; n++) {
+      responses['DELETE /api/me/sessions/w$n'] = {'revoked': 'w$n'};
+    }
+    final (_, api) = await pumpProfilePage(tester, const DevicesScreen(), responses, size: const Size(430, 3200));
+    expect(find.text('7 วันที่ผ่านมา (13)'.toUpperCase()), findsOneWidget);
+    expect(find.byKey(const ValueKey('dev-more-older')), findsOneWidget, reason: '30 old ones fold after 5');
+    expect(find.byKey(const ValueKey('dev-row-w5')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('dev-more-older')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-row-w29')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('dev-filter-app')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-row-w0')), findsNothing);
+    expect(find.byKey(const ValueKey('dev-row-a0')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dev-filter-app')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const ValueKey('dev-search')), 'iphone 12');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-row-a12')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dev-row-a1')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('dev-search')), 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-no-match')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('dev-search')), '');
+    await tester.pumpAndSettle();
+
+    expect(find.text('ออกจากระบบเครื่องที่ไม่ได้ใช้เกิน 30 วัน (30)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dev-revoke-idle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
+    await tester.pumpAndSettle();
+    expect(callCount(api, 'DELETE /api/me/sessions/w0'), 1);
+    expect(callCount(api, 'DELETE /api/me/sessions/w29'), 1);
+    expect(callCount(api, 'DELETE /api/me/sessions/a0'), 0);
+  });
+
+  test('device age groups and filters', () {
+    final now = DateTime(2026, 1, 31, 12);
+    expect(deviceAge('2026-01-31T03:00:00Z', now: now), DeviceAge.today);
+    expect(deviceAge('2026-01-27T03:00:00Z', now: now), DeviceAge.week);
+    expect(deviceAge('2026-01-10T03:00:00Z', now: now), DeviceAge.month);
+    expect(deviceAge('2025-11-01T03:00:00Z', now: now), DeviceAge.older);
+    expect(deviceAge(null, now: now), DeviceAge.older);
+    final l = [
+      {'sid': '1', 'client': 'web', 'platform': 'windows', 'ip': '1.2.3.4'},
+      {'sid': '2', 'client': 'mobile', 'platform': 'android', 'device_name': 'Galaxy', 'location': 'Bangkok'},
+    ];
+    expect(filterDevices(l, filter: DeviceFilter.web).single['sid'], '1');
+    expect(filterDevices(l, filter: DeviceFilter.app).single['sid'], '2');
+    expect(filterDevices(l, query: 'bangkok').single['sid'], '2');
+    expect(filterDevices(l, query: '1.2.3').single['sid'], '1');
   });
 
   testWidgets('sign one device out after confirming; cancel sends nothing', (tester) async {

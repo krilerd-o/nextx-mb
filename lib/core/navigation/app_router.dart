@@ -4,6 +4,9 @@ import '../../widgets/nx_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../screens/crm/deal_pipeline_screen.dart';
+import '../../screens/reports/reports_hub_screen.dart';
+import '../../screens/reports/saved_report_screen.dart';
 import '../../screens/ai/assistant/ai_assistant_screen.dart';
 import '../../screens/ai/assistant/ai_shared_chat_screen.dart';
 import '../../screens/ai/isaac_coming_soon_screen.dart';
@@ -18,12 +21,17 @@ import '../../screens/app_shell.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/calendar/calendar_home_screen.dart';
 import '../../screens/chat/chat_home_screen.dart';
+import '../../screens/omni/omni_channels_screen.dart';
+import '../../screens/omni/omni_conversation_screen.dart';
+import '../../screens/omni/omni_inbox_screen.dart';
+import '../omni/omni.dart';
 import '../../screens/crm/crm_home_screen.dart';
 import '../../screens/fsm/fsm_home_screen.dart';
 import '../../screens/crm/field_gallery_screen.dart';
 import '../../screens/hub/business_hub_screen.dart';
 import '../../screens/hr/attendance_screen.dart';
 import '../../screens/hr/attendance_report_screen.dart';
+import '../../screens/hr/points_screen.dart';
 import '../../screens/hr/leave_screen.dart';
 import '../../screens/jobs/my_jobs_screen.dart';
 import '../../screens/module/module_hub_screen.dart';
@@ -73,6 +81,7 @@ import '../../widgets/ai_consent_gate.dart';
 import '../i18n.dart';
 import '../../screens/profile/profile_hub_screen.dart';
 import '../../screens/doc_form/doc_form_launcher.dart';
+import '../../screens/review/review_queue_screen.dart';
 
 GoRouter createAppRouter(AppConfig config) {
   return GoRouter(
@@ -242,6 +251,10 @@ GoRouter createAppRouter(AppConfig config) {
         builder: (_, _) => const AttendanceScreen(),
       ),
       GoRoute(
+        path: AppRoutes.hrPoints,
+        builder: (_, _) => const HrPointsScreen(),
+      ),
+      GoRoute(
         path: AppRoutes.leaveList,
         builder: (_, state) {
           final q = state.uri.queryParameters;
@@ -266,7 +279,29 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: AppRoutes.callLog,
-        builder: (_, _) => const CallLogScreen(),
+        // `?id=` (a call from a link) opens that call; `?tab=target|report|team`.
+        builder: (_, state) {
+          final id = state.uri.queryParameters['id'];
+          if (id != null && id.isNotEmpty) return CallLogByIdLoader(id: id);
+          final tab = const {'target': 1, 'targets': 1, 'report': 2, 'reports': 2, 'team': 3}[state.uri.queryParameters['tab'] ?? ''] ?? 0;
+          return CallLogScreen(initialTab: tab);
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.reports,
+        builder: (_, state) => ReportsHubScreen(initialTab: state.uri.queryParameters['tab'] == 'saved' ? 1 : 0),
+      ),
+      GoRoute(
+        path: '/reports/saved/:id',
+        builder: (_, state) => SavedReportScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: AppRoutes.dealPipeline,
+        builder: (_, _) => const DealPipelineScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.serviceReview,
+        builder: (_, state) => ReviewQueueScreen(initialView: state.uri.queryParameters['view']),
       ),
       GoRoute(
         path: AppRoutes.leadRegister,
@@ -327,6 +362,22 @@ GoRouter createAppRouter(AppConfig config) {
         path: AppRoutes.chatHome,
         builder: (_, _) => const ChatHomeScreen(),
       ),
+      // Omni Chat (customer chats). /omni-chat/channels before /omni-chat/:id.
+      GoRoute(
+        path: AppRoutes.omniChat,
+        builder: (_, state) => OmniInboxScreen(key: ValueKey('omni-${state.uri.queryParameters['ch'] ?? ''}'), initialChannelId: state.uri.queryParameters['ch']),
+      ),
+      GoRoute(path: AppRoutes.omniChannels, builder: (_, _) => const OmniChannelsScreen()),
+      GoRoute(
+        path: '${AppRoutes.omniChat}/:id',
+        builder: (_, state) => OmniConversationScreen(
+          key: ValueKey('omni-conv-${state.pathParameters['id']}-${state.uri.queryParameters['m'] ?? ''}'),
+          conversationId: state.pathParameters['id'] ?? '',
+          focusMessageId: state.uri.queryParameters['m'],
+        ),
+      ),
+      // Web links (/social-platform?ch=&cv=, AI tools ?channel=&conversation=).
+      GoRoute(path: '/social-platform', redirect: (_, state) => omniRouteFromWeb(state.uri)),
       GoRoute(
         path: AppRoutes.aiChat,
         builder: (_, state) {
@@ -515,6 +566,13 @@ class _RouteNotFoundScreen extends StatelessWidget {
               FilledButton(
                 onPressed: () => context.go(AppRoutes.mainShell),
                 child: Text(tr('กลับหน้าหลัก')),
+              ),
+              const SizedBox(height: 8),
+              // Most stray links come from a notification: its text is still readable there.
+              TextButton(
+                key: const ValueKey('route-not-found-notifications'),
+                onPressed: () => context.go(AppRoutes.notifications),
+                child: Text(tr('ดูการแจ้งเตือน')),
               ),
             ],
           ),

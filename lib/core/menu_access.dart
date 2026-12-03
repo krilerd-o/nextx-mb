@@ -15,6 +15,8 @@ class MenuAccess {
   static const calendar = 'calendar';
   static const workspace = 'workspace';
   static const chat = 'community-chat';
+  /// Omni Chat: customer chats from LINE / Facebook / Telegram (web `/social-platform`).
+  static const omniChat = 'social-platform';
   static const ai = 'ai-assistant';
   static const attendance = 'attendance';
   static const leave = 'leave-request';

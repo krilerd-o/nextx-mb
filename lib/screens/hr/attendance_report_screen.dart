@@ -168,7 +168,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen> {
             const SizedBox(height: 4),
             Row(
               children: [
-                IconButton(
+                IconButton(tooltip: tr('ก่อนหน้า'), 
                   icon: const Icon(NxI.caretLeft),
                   onPressed: () {
                     setState(() => _day = _day.subtract(const Duration(days: 1)));
@@ -183,7 +183,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen> {
                     ),
                   ),
                 ),
-                IconButton(
+                IconButton(tooltip: tr('ถัดไป'), 
                   icon: const Icon(NxI.caretRight),
                   onPressed: today
                       ? null

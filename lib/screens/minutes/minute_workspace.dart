@@ -9,6 +9,7 @@ import '../../core/minutes/minute_board.dart';
 import '../../services/api_client.dart';
 import '../../services/minutes/minute_board_controller.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Shared meeting workspace — โน้ต · เช็กลิสต์ · บอร์ด · สเก็ตช์ — live for everyone in the meeting
 /// (room participants and guests, the recorder, the meeting page).
@@ -455,7 +456,7 @@ class _ChecklistTabState extends State<_ChecklistTab> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filled(key: const ValueKey('ws-check-add'), onPressed: _add, icon: const Icon(NxI.plus)),
+                IconButton.filled(tooltip: tr('เพิ่ม'), style: nxFilledIconStyle(context, tonal: false), key: const ValueKey('ws-check-add'), onPressed: _add, icon: const Icon(NxI.plus)),
               ]),
               if (widget.api != null && p.total > 0) ...[
                 const SizedBox(height: 6),
@@ -948,9 +949,9 @@ class _SketchTabState extends State<SketchTab> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(children: [
-            IconButton(onPressed: _page == 0 ? null : () => setState(() => _page--), icon: const Icon(NxI.caretLeft, size: 18)),
+            IconButton(tooltip: tr('ก่อนหน้า'), onPressed: _page == 0 ? null : () => setState(() => _page--), icon: const Icon(NxI.caretLeft, size: 18)),
             Text('${tr('หน้า')} ${_page + 1}/$pages', key: const ValueKey('ws-page'), style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
-            IconButton(onPressed: _page >= pages - 1 ? null : () => setState(() => _page++), icon: const Icon(NxI.caretRight, size: 18)),
+            IconButton(tooltip: tr('ถัดไป'), onPressed: _page >= pages - 1 ? null : () => setState(() => _page++), icon: const Icon(NxI.caretRight, size: 18)),
             if (c.canEdit && pages < 50)
               TextButton.icon(
                 onPressed: () => setState(() {

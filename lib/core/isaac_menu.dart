@@ -27,6 +27,9 @@ class IsaacMenu {
   static const socialWatch = IsaacMenuItem('isaac-social-watch', '/isaac-social-watch', 'AI Social Watch', 'เร็วๆ นี้');
 
   static const all = [assistant, notebook, minuteMeeting, minuteAuto, agent, socialWatch];
+
+  /// Show the "coming soon" AI Agent / AI Social Watch items (off in the store app).
+  static bool showComingSoon = false;
 }
 
 /// What the web reads before drawing the ISAAC AI group:
@@ -91,6 +94,9 @@ class IsaacAccess {
         return session.isSuperadmin || session.canAccess(item.key);
       case 'isaac-ai-agent':
       case 'isaac-social-watch':
+        // "Coming soon" teasers: a menu item that opens nothing reads as broken in a
+        // store app, so they stay out until the products ship.
+        if (!IsaacMenu.showComingSoon) return false;
         if (!pluginLoaded) return false;
         if (item.key == 'isaac-ai-agent' && _menus['agent'] == false) return false;
         if (item.key == 'isaac-social-watch' && _menus['social_watch'] == false) return false;

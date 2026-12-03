@@ -117,10 +117,13 @@ extension JourneyApi on ApiClient {
     return _dataMap(await _send('POST', '/api/field-service/jobs/$id/photos', data: form, cancel: cancel));
   }
 
-  Future<List<Map<String, dynamic>>> editJobPhotos(String id, {List<String> remove = const [], Map<String, String> captions = const {}}) async {
+  /// [captionMode]: the text under each photo in the job document —
+  /// `full` (name + time + location), `name`, `none`.
+  Future<List<Map<String, dynamic>>> editJobPhotos(String id, {List<String> remove = const [], Map<String, String> captions = const {}, String? captionMode}) async {
     final env = await _send('PUT', '/api/field-service/jobs/$id/photos', data: {
       if (remove.isNotEmpty) 'remove': remove,
       if (captions.isNotEmpty) 'captions': captions,
+      'caption_mode': ?captionMode,
     });
     final d = env['data'];
     if (d is Map && d['photos'] is List) return extractMapList(d['photos']);

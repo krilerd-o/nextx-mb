@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -14,6 +15,7 @@ import '../../services/api_exceptions.dart' show ApiEnvelopeException, formatApi
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_surface_card.dart';
+import '../../widgets/review/onsite_review_page.dart' show offerOnsiteReviewAfterSign;
 
 /// The app's own orientation outside the signing page: the app does not lock
 /// it (empty list = whatever the platform / Info.plist allows).
@@ -62,7 +64,8 @@ Future<bool> signJobReport(BuildContext context, {required String jobId, require
   final api = config.apiClient;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final t = jobSignerTitle(role);
-  final result = await Navigator.of(context, rootNavigator: true).push<JobSignResult>(
+  final nav = Navigator.of(context, rootNavigator: true);
+  final result = await nav.push<JobSignResult>(
     MaterialPageRoute(
       fullscreenDialog: true,
       builder: (_) => JobSignPage(
@@ -79,6 +82,9 @@ Future<bool> signJobReport(BuildContext context, {required String jobId, require
     await api.putEntity('job', jobId, {'${role}_signature': path, '${role}_signed_by_name': result.name.isEmpty ? null : result.name, '${role}_signed_at': jobSignedAtNow()});
     HapticFeedback.mediumImpact();
     messenger?.showSnackBar(SnackBar(content: Text(tr('บันทึกลายเซ็น${t.th}แล้ว'))));
+    // Customer signed → offer the on-site review (business setting); runs on
+    // its own so the page reloads now, and never fails the signature.
+    if (role == 'customer' && nav.mounted) unawaited(offerOnsiteReviewAfterSign(nav.context, module: 'job', id: jobId));
     return true;
   } catch (e) {
     messenger?.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));

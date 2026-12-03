@@ -16,6 +16,7 @@ import '../../services/minutes/minute_room_session.dart';
 import '../../widgets/nx_icons.dart';
 import 'minute_workspace.dart';
 import 'minutes_widgets.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Tests inject the session (no LiveKit server here).
 @visibleForTesting
@@ -484,7 +485,9 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                               await s.media.sendData({'type': 'stop_share', 'identity': who.identity}, topic: 'share');
                               try {
                                 await _api.stopMinuteShare(s.meetingId, who.identity);
-                              } catch (_) {}
+                              } catch (e) {
+                                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('หยุดแชร์ไม่สำเร็จ')} — ${tr(formatApiError(e))}')));
+                              }
                             }, bg: kMinuteRecord),
                         ],
                       ),
@@ -625,11 +628,11 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton.filled(
+        IconButton.filled(tooltip: tr(label), 
           key: key,
           onPressed: onTap,
           icon: Icon(icon),
-          style: IconButton.styleFrom(backgroundColor: bg ?? (active ? Colors.white24 : Colors.white), foregroundColor: active ? Colors.white : Colors.black87, minimumSize: const Size(50, 50)),
+          style: nxFilledIconStyle(context, tonal: false, style: IconButton.styleFrom(backgroundColor: bg ?? (active ? Colors.white24 : Colors.white), foregroundColor: active ? Colors.white : Colors.black87, minimumSize: const Size(50, 50))),
         ),
         const SizedBox(height: 3),
         Text(
@@ -806,7 +809,7 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                           decoration: InputDecoration(hintText: tr('พิมพ์ข้อความ…'), isDense: true, border: const OutlineInputBorder()),
                         ),
                       ),
-                      IconButton(
+                      IconButton(tooltip: tr('ส่ง'), 
                         icon: const Icon(NxI.paperPlaneTilt),
                         onPressed: () async {
                           final text = c.text;
@@ -833,9 +836,12 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
 
   Future<void> _people() async {
     List<Map<String, dynamic>> list = const [];
+    Object? error;
     try {
       list = await _api.getMinuteRoomParticipants(s.meetingId);
-    } catch (_) {}
+    } catch (e) {
+      error = e;
+    }
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
@@ -845,8 +851,23 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
           Future<void> refresh() async {
             try {
               final l = await _api.getMinuteRoomParticipants(s.meetingId);
-              set(() => list = l);
-            } catch (_) {}
+              set(() {
+                list = l;
+                error = null;
+              });
+            } catch (e) {
+              set(() => error = e);
+            }
+          }
+
+          Future<void> admit(Map<String, dynamic> p, {bool allow = true}) async {
+            try {
+              await _api.admitMinuteGuest(s.meetingId, '${p['identity']}', allow: allow);
+              s.admitted('${p['identity']}');
+            } catch (e) {
+              set(() => error = e);
+            }
+            await refresh();
           }
 
           final waiting = list.where((p) => p['state'] == 'waiting').toList();
@@ -857,6 +878,13 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
+                  if (error != null)
+                    ListTile(
+                      key: const ValueKey('room-people-error'),
+                      leading: Icon(NxI.warning, color: Theme.of(ctx).colorScheme.error),
+                      title: Text(tr(formatApiError(error!))),
+                      trailing: TextButton(onPressed: refresh, child: Text(tr('ลองใหม่'))),
+                    ),
                   if (s.isHost && waiting.isNotEmpty) ...[
                     MinuteSectionTitle('รอเข้าห้อง (${waiting.length})', icon: NxI.userPlus),
                     for (final p in waiting)
@@ -871,19 +899,11 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                             IconButton(
                               tooltip: tr('ไม่รับ'),
                               icon: const Icon(NxI.x),
-                              onPressed: () async {
-                                await _api.admitMinuteGuest(s.meetingId, '${p['identity']}', allow: false);
-                                s.admitted('${p['identity']}');
-                                await refresh();
-                              },
+                              onPressed: () => admit(p, allow: false),
                             ),
                             FilledButton(
                               key: ValueKey('room-admit-${p['identity']}'),
-                              onPressed: () async {
-                                await _api.admitMinuteGuest(s.meetingId, '${p['identity']}');
-                                s.admitted('${p['identity']}');
-                                await refresh();
-                              },
+                              onPressed: () => admit(p),
                               child: Text(tr('รับเข้า')),
                             ),
                           ],

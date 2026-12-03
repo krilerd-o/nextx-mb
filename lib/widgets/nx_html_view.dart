@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -66,7 +68,8 @@ class NxHtmlView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (stripHtmlPreview(prepared.body).isNotEmpty)
+        // A body with only pictures / videos / tables (no text) still has to be drawn.
+        if (stripHtmlPreview(prepared.body).isNotEmpty || RegExp(r'<\s*(img|video|table)\b', caseSensitive: false).hasMatch(prepared.body))
           _HtmlBody(
             html: prepared.body,
             style: bodyStyle,
@@ -97,9 +100,9 @@ class NxHtmlView extends StatelessWidget {
   static Future<void> _launch(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return;
-    if (await canLaunchUrl(uri)) {
+    try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    } catch (_) {}
   }
 }
 
@@ -223,6 +226,23 @@ class _HtmlBody extends StatelessWidget {
       case 'img':
         final src = node.attrs['src'];
         if (src == null || src.isEmpty) return const SizedBox.shrink();
+        // Pasted pictures saved inline (data:image/…;base64,…).
+        final inline = RegExp(r'^data:image/[a-z+.-]+;base64,(.+)$', caseSensitive: false, dotAll: true).firstMatch(src.trim());
+        if (inline != null) {
+          try {
+            final bytes = base64Decode(inline.group(1)!.replaceAll(RegExp(r'\s'), ''));
+            return Padding(
+              key: const ValueKey('html-img-inline'),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.memory(bytes, height: 220, fit: BoxFit.contain, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+              ),
+            );
+          } catch (_) {
+            return const SizedBox.shrink();
+          }
+        }
         final url = resolveHtmlUrl(src, baseUrl);
         if (nxIsVideoUrl(url)) return Padding(padding: const EdgeInsets.only(bottom: 8), child: NxVideoTile(url: url));
         return Padding(
@@ -238,9 +258,18 @@ class _HtmlBody extends StatelessWidget {
             // Tappable even while the picture is still loading.
             child: ConstrainedBox(
               constraints: const BoxConstraints(minWidth: 120, minHeight: 48),
-              child: Image(image: ResizeImage(CachedNetworkImageProvider(url), height: 480, policy: ResizeImagePolicy.fit), height: 160, fit: BoxFit.contain, errorBuilder: (_, _, _) {
-                return Text(tr(node.attrs['alt'] ?? url), style: style);
-              }),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image(
+                    image: ResizeImage(CachedNetworkImageProvider(url), height: 720, policy: ResizeImagePolicy.fit),
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                    errorBuilder: (_, _, _) => Text(tr(node.attrs['alt'] ?? url), style: style),
+                  ),
+                ),
+              ),
             ),
           ),
         );
@@ -465,7 +494,9 @@ class _HtmlNode {
   final List<_HtmlNode> children;
 }
 
-final _blockTags = {'p', 'div', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'table'};
+final _blockTags = {'p', 'div', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'table', 'figure', 'figcaption', 'section', 'article'};
+
+bool _hasMedia(_HtmlNode n) => n.tag == 'img' || n.tag == 'video' || n.children.any(_hasMedia);
 
 /// Kept whole as one block (their inner structure matters).
 const _wholeBlocks = {'pre', 'table'};
@@ -480,21 +511,51 @@ List<_HtmlNode> _parseHtmlBlocks(String html) {
         blocks.add(n);
       } else if (n.tag == 'ul' || n.tag == 'ol') {
         final items = n.children.where((c) => c.tag == 'li').toList();
-        blocks.add(_HtmlNode(n.tag, children: items.isEmpty ? n.children : items));
-      } else if (n.tag == 'li') {
-        blocks.add(_HtmlNode('p', children: n.children));
+        if (!items.any(_hasMedia)) {
+          blocks.add(_HtmlNode(n.tag, children: items.isEmpty ? n.children : items));
+        } else {
+          // A list item with a picture: keep the plain items as a list, give the picture item
+          // its own paragraph so the picture is drawn.
+          var group = <_HtmlNode>[];
+          for (final li in items) {
+            if (_hasMedia(li)) {
+              if (group.isNotEmpty) blocks.add(_HtmlNode(n.tag, children: group));
+              group = <_HtmlNode>[];
+              walk(li, <_HtmlNode>[]);
+            } else {
+              group.add(li);
+            }
+          }
+          if (group.isNotEmpty) blocks.add(_HtmlNode(n.tag, children: group));
+        }
       } else {
-        // Images / videos inside a paragraph become their own (tappable) blocks.
-        final tag = n.tag == 'div' ? 'p' : n.tag;
+        // Images / videos inside a paragraph become their own (tappable) blocks — also when
+        // they sit inside inline wrappers (<span>, <a>, <strong>) or nested blocks (<figure>, <div>).
+        final tag = const {'div', 'li', 'figure', 'figcaption', 'section', 'article'}.contains(n.tag) ? 'p' : n.tag;
         var run = <_HtmlNode>[];
-        for (final c in n.children) {
+        void flush() {
+          if (run.isNotEmpty) blocks.add(_HtmlNode(tag, children: run, attrs: n.attrs));
+          run = <_HtmlNode>[];
+        }
+
+        void take(_HtmlNode c) {
           if (c.tag == 'img' || c.tag == 'video' || _wholeBlocks.contains(c.tag)) {
-            if (run.isNotEmpty) blocks.add(_HtmlNode(tag, children: run, attrs: n.attrs));
-            run = <_HtmlNode>[];
+            flush();
             blocks.add(c);
+          } else if (_blockTags.contains(c.tag)) {
+            flush();
+            walk(c, <_HtmlNode>[]);
+          } else if (_hasMedia(c)) {
+            for (final g in c.children) {
+              take(g);
+            }
           } else {
             run.add(c);
           }
+        }
+
+        for (final c in n.children) {
+          take(c);
         }
         if (run.isNotEmpty || n.children.isEmpty) blocks.add(_HtmlNode(tag, children: run, attrs: n.attrs));
       }
@@ -503,6 +564,13 @@ List<_HtmlNode> _parseHtmlBlocks(String html) {
     if (n.tag == 'img' || n.tag == 'video') {
       _flushInline(inlineAcc, blocks);
       blocks.add(n);
+      return;
+    }
+    // An inline wrapper holding a picture at the top level: lift the picture out.
+    if (_hasMedia(n)) {
+      for (final c in n.children) {
+        walk(c, inlineAcc);
+      }
       return;
     }
     inlineAcc.add(n);

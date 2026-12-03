@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
+import '../../services/api_exceptions.dart';
 import '../../core/nx_page_route.dart';
 import '../../services/lead_register_queue.dart';
 import '../../widgets/nx_app_header.dart';
@@ -14,6 +15,7 @@ import 'lead_form_builder_screen.dart';
 import 'lead_form_detail_screen.dart';
 import 'lead_form_fill_screen.dart';
 import 'lead_form_renderer.dart';
+import '../../core/app_theme.dart';
 
 /// Lead Register — every form of the business, with quick Fill / Kiosk.
 class LeadRegisterHomeScreen extends StatefulWidget {
@@ -34,7 +36,13 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
 
   Future<void> _create() async {
     final api = context.read<AppConfig>().apiClient;
-    final templates = await api.getLeadFormTemplates();
+    final List<Map<String, dynamic>> templates;
+    try {
+      templates = await api.getLeadFormTemplates();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+      return;
+    }
     if (!mounted) return;
     final key = await showModalBottomSheet<String>(
       context: context,
@@ -60,7 +68,7 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
                 ),
                 child: ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  leading: CircleAvatar(backgroundColor: leadAccent({'accent': t['accent']}), child: const Icon(NxI.clipboardText, color: Colors.white, size: 20)),
+                  leading: CircleAvatar(backgroundColor: leadAccent({'accent': t['accent']}), child: Icon(NxI.clipboardText, color: AppTheme.onColor(leadAccent({'accent': t['accent']})), size: 20)),
                   title: Text(t['name_th']?.toString() ?? t['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text('${t['question_count']} ${tr('คำถาม')} · ${t['description'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
                   trailing: i == 0 ? Chip(label: Text(tr('แนะนำ')), visualDensity: VisualDensity.compact) : null,
@@ -72,7 +80,13 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
       ),
     );
     if (key == null || !mounted) return;
-    final form = await api.createLeadForm(templateKey: key);
+    final Map<String, dynamic> form;
+    try {
+      form = await api.createLeadForm(templateKey: key);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+      return;
+    }
     if (!mounted) return;
     final id = (form['id'] as num).toInt();
     await nxPush<void>(context, LeadFormBuilderScreen(formId: id));
@@ -102,7 +116,7 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
       ),
       floatingActionButton: FilledButton.icon(
         onPressed: _create,
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 20), shape: const StadiumBorder(), elevation: 3),
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 20), elevation: 3),
         icon: const Icon(NxI.plus),
         label: Text(tr('สร้างแบบฟอร์ม')),
       ),
@@ -177,7 +191,7 @@ class _FormCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
             child: Row(children: [
-              CircleAvatar(radius: 20, backgroundColor: accent, child: const Icon(NxI.clipboardText, color: Colors.white, size: 20)),
+              CircleAvatar(radius: 20, backgroundColor: accent, child: Icon(NxI.clipboardText, color: AppTheme.onColor(accent), size: 20)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

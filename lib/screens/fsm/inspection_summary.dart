@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../widgets/nx_skeleton.dart';
@@ -75,6 +76,28 @@ class InspectionSummary extends StatefulWidget {
   State<InspectionSummary> createState() => _InspectionSummaryState();
 }
 
+/// Puts my profile signature on an inspection as the technician's (the web's
+/// "ใช้ลายเซ็นของฉัน"; also the record dock's ลายเซ็น). True when saved.
+Future<bool> useMyInspectionSignature(BuildContext context, String id) async {
+  final api = context.read<AppConfig>().apiClient;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final sig = await api.getMySignatures();
+    final path = [sig['upload_signature_th'], sig['upload_signature_en'], sig['signature_image']].firstWhere((x) => x != null && '$x'.isNotEmpty, orElse: () => null);
+    if (path == null) {
+      messenger?.showSnackBar(SnackBar(content: Text(tr('ยังไม่มีลายเซ็นในโปรไฟล์ — ไปที่โปรไฟล์ › ลายเซ็นของฉัน'))));
+      return false;
+    }
+    await api.putEntity('inspection', id, {'technician_signature': path, 'technician_signed_at': DateTime.now().toUtc().toIso8601String()});
+    HapticFeedback.mediumImpact();
+    messenger?.showSnackBar(SnackBar(content: Text(tr('เติมลายเซ็นช่างแล้ว'))));
+    return true;
+  } catch (e) {
+    messenger?.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    return false;
+  }
+}
+
 class _InspectionSummaryState extends State<InspectionSummary> {
   List<Map<String, dynamic>>? _lines;
   Object? _error;
@@ -84,24 +107,13 @@ class _InspectionSummaryState extends State<InspectionSummary> {
 
   /// Technician signature from my profile (same as the web button).
   Future<void> _useMySignature() async {
-    final api = context.read<AppConfig>().apiClient;
-    final messenger = ScaffoldMessenger.of(context);
     setState(() => _signing = true);
-    try {
-      final sig = await api.getMySignatures();
-      final path = [sig['upload_signature_th'], sig['upload_signature_en'], sig['signature_image']].firstWhere((x) => x != null && '$x'.isNotEmpty, orElse: () => null);
-      if (path == null) {
-        messenger.showSnackBar(SnackBar(content: Text(tr('ยังไม่มีลายเซ็นในโปรไฟล์ — ไปที่โปรไฟล์ › ลายเซ็นของฉัน'))));
-        return;
-      }
-      await api.putEntity('inspection', _id, {'technician_signature': path, 'technician_signed_at': DateTime.now().toUtc().toIso8601String()});
-      if (mounted) setState(() => _techSigned = true);
-      messenger.showSnackBar(SnackBar(content: Text(tr('เติมลายเซ็นช่างแล้ว'))));
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-    } finally {
-      if (mounted) setState(() => _signing = false);
-    }
+    final ok = await useMyInspectionSignature(context, _id);
+    if (!mounted) return;
+    setState(() {
+      _signing = false;
+      if (ok) _techSigned = true;
+    });
   }
 
   String get _id => strId(widget.row['id']);

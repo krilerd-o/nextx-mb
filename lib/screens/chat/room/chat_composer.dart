@@ -15,12 +15,24 @@ import '../../../core/i18n.dart';
 import '../../../services/location_service.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_emoji_picker.dart';
+import '../../../core/app_theme.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
 import 'chat_attachments.dart' show ChatTicker;
 import 'chat_message_bubble.dart';
+import '../../../widgets/nx_icon_button_style.dart';
 
 typedef ChatPickedFile = ({Uint8List bytes, String name});
+
+/// Extra tile in the "+" panel (e.g. Omni Chat: File Manager, coupons).
+class ChatAttachExtra {
+  const ChatAttachExtra({required this.key, required this.icon, required this.label, required this.color, required this.onTap});
+  final String key;
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+}
 
 /// Composer: + (camera / photos & videos / files / location), emoji, @mention, formatting,
 /// voice message, per-room draft, reply / edit bars.
@@ -39,6 +51,13 @@ class ChatComposer extends StatefulWidget {
     this.onCancelEdit,
     this.sending = false,
     this.recorderFactory,
+    this.formatting = true,
+    this.above,
+    this.extraTools = const [],
+    this.hintText,
+    this.extraAttach = const [],
+    this.showLocation = true,
+    this.accent,
   });
 
   final TextEditingController controller;
@@ -55,6 +74,25 @@ class ChatComposer extends StatefulWidget {
 
   /// Tests replace the microphone.
   final AudioRecorder Function()? recorderFactory;
+
+  /// Markdown formatting bar (team chat). Off for customer chats (LINE / Messenger show plain text).
+  final bool formatting;
+
+  /// Shown above the input (quick replies, AI suggestions…).
+  final Widget? above;
+
+  /// Extra buttons inside the input, before the emoji button (stickers, AI…).
+  final List<Widget> extraTools;
+
+  final String? hintText;
+
+  /// More tiles in the "+" panel, after the built-in ones.
+  final List<ChatAttachExtra> extraAttach;
+
+  final bool showLocation;
+
+  /// Tints the input (e.g. amber for internal notes).
+  final Color? accent;
 
   @override
   State<ChatComposer> createState() => _ChatComposerState();
@@ -195,18 +233,23 @@ class _ChatComposerState extends State<ChatComposer> {
               borderRadius: BorderRadius.circular(16),
               onTap: () => Navigator.pop(ctx, key),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  CircleAvatar(radius: 26, backgroundColor: color.withValues(alpha: 0.15), child: Icon(icon, color: color)),
-                  const SizedBox(height: 6),
-                  Text(tr(label), style: Theme.of(ctx).textTheme.labelMedium),
-                ]),
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                // Scales down instead of overflowing (long labels, large system text).
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    CircleAvatar(radius: 26, backgroundColor: color.withValues(alpha: 0.15), child: Icon(icon, color: color)),
+                    const SizedBox(height: 6),
+                    Text(tr(label), maxLines: 1, textAlign: TextAlign.center, style: Theme.of(ctx).textTheme.labelMedium),
+                  ]),
+                ),
               ),
             );
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
           child: GridView.count(
             crossAxisCount: 4,
+            childAspectRatio: 0.8,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             children: [
@@ -214,13 +257,20 @@ class _ChatComposerState extends State<ChatComposer> {
               tile('video', NxI.videoCamera, 'ถ่ายวิดีโอ', const Color(0xFFEF4444)),
               tile('gallery', NxI.images, 'รูป/วิดีโอ', const Color(0xFF8B5CF6)),
               tile('file', NxI.file, 'ไฟล์', const Color(0xFFF59E0B)),
-              tile('location', NxI.mapPin, 'ตำแหน่ง', const Color(0xFF10B981)),
+              if (widget.showLocation) tile('location', NxI.mapPin, 'ตำแหน่ง', const Color(0xFF10B981)),
+              for (final x in widget.extraAttach) tile('x:${x.key}', x.icon, x.label, x.color),
             ],
           ),
         );
       },
     );
     if (choice == null || !mounted) return;
+    if (choice.startsWith('x:')) {
+      for (final x in widget.extraAttach) {
+        if ('x:${x.key}' == choice) x.onTap();
+      }
+      return;
+    }
     try {
       final picker = ImagePicker();
       switch (choice) {
@@ -293,12 +343,19 @@ class _ChatComposerState extends State<ChatComposer> {
     await _ampSub?.cancel();
     _ampSub = null;
     String? path;
+    var failed = false;
     try {
       path = send ? await rec.stop() : null;
       if (!send) await rec.cancel();
-    } catch (_) {}
+    } catch (_) {
+      failed = send;
+    }
     await rec.dispose();
     if (mounted) setState(() => _recording = false);
+    if (failed || (send && path == null && dur >= const Duration(milliseconds: 700))) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('บันทึกเสียงไม่สำเร็จ ลองอีกครั้ง'))));
+      return;
+    }
     if (!send || path == null || dur < const Duration(milliseconds: 700)) return;
     final bytes = await File(path).readAsBytes();
     final stamp = DateTime.now().toIso8601String().substring(0, 19).replaceAll(RegExp(r'[-:T]'), '');
@@ -324,7 +381,7 @@ class _ChatComposerState extends State<ChatComposer> {
             Text(body, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
           ]),
         ),
-        IconButton(icon: const Icon(NxI.x, size: 18), onPressed: onClose),
+        IconButton(tooltip: tr('ปิด'), icon: const Icon(NxI.x, size: 18), onPressed: onClose),
       ]),
     );
   }
@@ -342,6 +399,7 @@ class _ChatComposerState extends State<ChatComposer> {
         : widget.members.where((u) => chatSenderName(u).toLowerCase().contains(q)).take(6).toList();
 
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      ?widget.above,
       if (mentionList.isNotEmpty)
         Container(
           key: const ValueKey('chat-mention-list'),
@@ -393,7 +451,7 @@ class _ChatComposerState extends State<ChatComposer> {
       SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 8, 8),
+          padding: const EdgeInsets.fromLTRB(4, 6, 8, 8),
           child: _recording
               ? Row(key: const ValueKey('chat-recording'), children: [
                   IconButton(tooltip: tr('ยกเลิก'), icon: Icon(NxI.trash, color: cs.error), onPressed: () => _stopVoice(send: false)),
@@ -419,6 +477,7 @@ class _ChatComposerState extends State<ChatComposer> {
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
+                    style: nxFilledIconStyle(context, tonal: false),
                     key: const ValueKey('chat-voice-send'),
                     tooltip: tr('ส่งข้อความเสียง'),
                     onPressed: () => _stopVoice(send: true),
@@ -429,44 +488,61 @@ class _ChatComposerState extends State<ChatComposer> {
                   IconButton(
                     key: const ValueKey('chat-plus'),
                     tooltip: tr('แนบ'),
+                    visualDensity: VisualDensity.compact,
                     onPressed: widget.sending || editing != null ? null : _plus,
-                    icon: Icon(NxI.plus, color: cs.primary),
+                    icon: Icon(NxI.plus, color: cs.accentInk),
                   ),
                   Expanded(
-                    child: TextField(
-                      key: const ValueKey('chat-input'),
-                      controller: _c,
-                      focusNode: _focus,
-                      minLines: 1,
-                      maxLines: 6,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: tr('พิมพ์ข้อความ…'),
-                        filled: true,
-                        fillColor: cs.surfaceContainerHighest,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                        suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
-                            key: const ValueKey('chat-format'),
-                            tooltip: tr('จัดรูปแบบ'),
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(NxI.textT, size: 20, color: _showFormat ? cs.primary : cs.onSurfaceVariant),
-                            onPressed: () => setState(() => _showFormat = !_showFormat),
+                    child: Builder(builder: (context) {
+                      final dark = theme.brightness == Brightness.dark;
+                      final accent = widget.accent;
+                      final fill = accent != null
+                          ? Color.alphaBlend(accent.withValues(alpha: dark ? 0.14 : 0.10), dark ? cs.surfaceContainerHighest : cs.surface)
+                          : (dark ? cs.surfaceContainerHighest : cs.surface);
+                      final line = accent?.withValues(alpha: 0.55) ?? cs.outlineVariant.withValues(alpha: dark ? 0.0 : 0.9);
+                      final pill = BorderRadius.circular(22);
+                      // Tools step aside while typing so the text gets the room.
+                      final tools = [
+                        if (!hasText) ...widget.extraTools,
+                        if (widget.formatting) IconButton(
+                          key: const ValueKey('chat-format'),
+                          tooltip: tr('จัดรูปแบบ'),
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(NxI.textT, size: 20, color: _showFormat ? cs.accentInk : cs.onSurfaceVariant),
+                          onPressed: () => setState(() => _showFormat = !_showFormat),
+                        ),
+                        IconButton(
+                          key: const ValueKey('chat-emoji'),
+                          tooltip: tr('อิโมจิ'),
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(NxI.smiley, size: 20, color: cs.onSurfaceVariant),
+                          onPressed: _emoji,
+                        ),
+                      ];
+                      return TextField(
+                        key: const ValueKey('chat-input'),
+                        controller: _c,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 6,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          hintText: tr(widget.hintText ?? 'พิมพ์ข้อความ…'),
+                          hintMaxLines: 1,
+                          filled: true,
+                          fillColor: fill,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.fromLTRB(16, 11, 4, 11),
+                          border: OutlineInputBorder(borderRadius: pill, borderSide: BorderSide(color: line)),
+                          enabledBorder: OutlineInputBorder(borderRadius: pill, borderSide: BorderSide(color: line)),
+                          focusedBorder: OutlineInputBorder(borderRadius: pill, borderSide: BorderSide(color: accent ?? cs.primary.withValues(alpha: dark ? 0.0 : 0.45), width: 1.2)),
+                          suffixIcon: Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: tools),
                           ),
-                          IconButton(
-                            key: const ValueKey('chat-emoji'),
-                            tooltip: tr('อิโมจิ'),
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(NxI.smiley, size: 20, color: cs.onSurfaceVariant),
-                            onPressed: _emoji,
-                          ),
-                        ]),
-                      ),
-                    ),
+                        ),
+                      );
+                    }),
                   ),
                   const SizedBox(width: 4),
                   AnimatedSwitcher(
@@ -474,6 +550,7 @@ class _ChatComposerState extends State<ChatComposer> {
                     transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                     child: hasText || editing != null
                         ? IconButton.filled(
+                            style: nxFilledIconStyle(context, tonal: false),
                             key: const ValueKey('chat-send'),
                             tooltip: tr('ส่ง'),
                             onPressed: widget.sending || !hasText ? null : _send,
@@ -482,6 +559,7 @@ class _ChatComposerState extends State<ChatComposer> {
                                 : Icon(editing != null ? NxI.check : NxI.paperPlaneTilt),
                           )
                         : IconButton.filledTonal(
+                            style: nxFilledIconStyle(context, tonal: true),
                             key: const ValueKey('chat-mic'),
                             tooltip: tr('อัดข้อความเสียง'),
                             onPressed: widget.sending ? null : _startVoice,

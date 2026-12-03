@@ -19,6 +19,8 @@ class HmsPush {
   static bool get enabled => isHuaweiBuild && !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static StreamSubscription<String>? _tokens;
+  static StreamSubscription<dynamic>? _opened;
+  static bool _initialHandled = false;
   static Completer<String?>? _pending;
   static void Function(String token)? onTokenRefresh;
 
@@ -41,9 +43,14 @@ class HmsPush {
           debugPrint('[hms] token error: $e');
         },
       );
-      final initial = await Push.getInitialNotification();
-      _remember(initial);
-      Push.onNotificationOpenedApp.listen(_remember);
+      // Once per app run: token() calls init() on every sync (login, Space
+      // switch), which must not re-open the launch push or add tap listeners.
+      if (!_initialHandled) {
+        _initialHandled = true;
+        final initial = await Push.getInitialNotification();
+        _remember(initial);
+      }
+      _opened ??= Push.onNotificationOpenedApp.listen(_remember);
     } catch (e) {
       debugPrint('[hms] init skipped: $e');
     }

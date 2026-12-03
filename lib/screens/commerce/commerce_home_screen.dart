@@ -132,16 +132,23 @@ class _OrdersTabState extends State<_OrdersTab> {
     _load();
   }
 
+  static const _pageSize = 50;
+  int _page = 1;
+  bool _hasMore = false;
+  bool _loadingMore = false;
+
   Future<void> _load() async {
     setState(() {
       _loading = _items.isEmpty;
       _error = null;
     });
     try {
-      final r = await context.read<AppConfig>().apiClient.getCommercialOrders(queue: _queue, limit: 50);
+      final r = await context.read<AppConfig>().apiClient.getCommercialOrders(queue: _queue, limit: _pageSize);
       if (!mounted) return;
       setState(() {
         _items = r.items;
+        _page = 1;
+        _hasMore = r.items.length >= _pageSize;
         final qc = r.meta['queue_counts'];
         if (qc is Map) _counts = Map<String, dynamic>.from(qc);
         _loading = false;
@@ -153,6 +160,26 @@ class _OrdersTabState extends State<_OrdersTab> {
           _loading = false;
         });
       }
+    }
+  }
+
+  /// Next page of the current queue (busy shops have more than one page a day).
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final r = await context.read<AppConfig>().apiClient.getCommercialOrders(queue: _queue, page: _page + 1, limit: _pageSize);
+      if (!mounted) return;
+      final seen = {for (final o in _items) '${o['id']}'};
+      setState(() {
+        _items = [..._items, for (final o in r.items) if (!seen.contains('${o['id']}')) o];
+        _page++;
+        _hasMore = r.items.length >= _pageSize;
+      });
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
@@ -283,6 +310,20 @@ class _OrdersTabState extends State<_OrdersTab> {
                                 OrderSummaryScreen(orderId: o['id'].toString(), preview: o),
                               );
                             },
+                          ),
+                        ),
+                      if (_error == null && _hasMore)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Center(
+                            child: _loadingMore
+                                ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))
+                                : TextButton.icon(
+                                    key: const ValueKey('orders-load-more'),
+                                    onPressed: _loadMore,
+                                    icon: const Icon(NxI.caretDown, size: 18),
+                                    label: Text(tr('โหลดเพิ่ม')),
+                                  ),
                           ),
                         ),
                     ],
@@ -456,7 +497,7 @@ class _StockTabState extends State<_StockTab> {
                         Text(tr('${p['stock_qty'] ?? '—'}'), style: theme.textTheme.titleMedium?.copyWith(
                           color: (num.tryParse('${p['stock_qty']}') ?? 1) <= 0 ? cs.error : null,
                         )),
-                        IconButton(icon: const Icon(NxI.pencilSimple), onPressed: () => _move(p)),
+                        IconButton(tooltip: tr('แก้ไข'), icon: const Icon(NxI.pencilSimple), onPressed: () => _move(p)),
                       ],
                     ),
                   ),
@@ -469,7 +510,7 @@ class _StockTabState extends State<_StockTab> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(tr('${v['stock_qty'] ?? '—'}')),
-                          IconButton(
+                          IconButton(tooltip: tr('แก้ไข'), 
                             icon: const Icon(NxI.pencilSimple, size: 18),
                             onPressed: () => _move(p, variant: Map<String, dynamic>.from(v)),
                           ),

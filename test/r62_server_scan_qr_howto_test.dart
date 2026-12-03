@@ -63,21 +63,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('fake-scan-ok')));
     await tester.pumpAndSettle();
-    expect(checked, ['moainext.moai-crm.com']);
+    expect(checked, ['https://moainext.moai-crm.com']);
     expect(find.text('LOGIN-PAGE'), findsOneWidget);
   });
 
-  testWidgets('scan: not a MOAI NEXT server → dialog, and the box can be cleared', (tester) async {
+  testWidgets('scan: not a MOAI NEXT server → shown as a web link (open / copy / rescan)', (tester) async {
     await _pumpServer(tester);
     await tester.tap(find.text('สแกน'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('fake-scan-bad')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('server-scan-invalid')), findsOneWidget);
-    expect(find.text('QR นี้ไม่ใช่ระบบ MOAI NEXT'), findsOneWidget);
-    // The scanned text is shown in the dialog (and was put into the box).
-    expect(find.descendant(of: find.byKey(const ValueKey('server-scan-invalid')), matching: find.text('https://example.com/menu')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('server-scan-clear')));
+    // Only the address part is checked.
+    expect(checked, ['https://example.com']);
+    expect(find.byKey(const ValueKey('scan-link-sheet')), findsOneWidget);
+    expect(find.text('ลิงก์เว็บ'), findsOneWidget);
+    expect(find.text('https://example.com/menu'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-link-open')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('scan-link-rescan')));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const ValueKey('server-url')), 200, scrollable: find.byType(Scrollable).first);
     expect(tester.widget<TextField>(find.byKey(const ValueKey('server-url'))).controller!.text, isEmpty);

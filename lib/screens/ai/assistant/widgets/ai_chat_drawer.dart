@@ -10,6 +10,7 @@ import '../../../../widgets/nx_icons.dart';
 import '../../../../widgets/nx_skeleton.dart';
 import '../ai_assistant_controller.dart';
 import 'ai_style.dart';
+import '../../../../widgets/nx_icon_button_style.dart';
 
 /// History: search, shortcuts, 📁 folders, 📌 pinned, recent chats by day,
 /// archived at the bottom. Swipe a chat → pin / more; long-press → menu;
@@ -149,6 +150,7 @@ class _AiChatDrawerState extends State<AiChatDrawer> {
               ),
               const SizedBox(width: 8),
               IconButton.filledTonal(
+                style: nxFilledIconStyle(context, tonal: true),
                 key: const ValueKey('ai-drawer-new-chat'),
                 tooltip: tr('แชทใหม่'),
                 onPressed: widget.onNewChat,
@@ -287,7 +289,7 @@ class _AiChatDrawerState extends State<AiChatDrawer> {
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                     child: FilledButton.icon(
                       key: const ValueKey('ai-move-many'),
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48),),
                       onPressed: () {
                         final ids = {..._selected};
                         setState(() {

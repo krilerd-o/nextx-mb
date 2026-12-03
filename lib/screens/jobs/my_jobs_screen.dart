@@ -248,7 +248,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                 decoration: InputDecoration(
                   hintText: tr('ค้นหาเลขงาน / ลูกค้า / สถานที่'),
                   prefixIcon: const Icon(NxI.magnifyingGlass, size: 18),
-                  suffixIcon: IconButton(
+                  suffixIcon: IconButton(tooltip: tr('ล้าง'), 
                     icon: const Icon(NxI.x, size: 18),
                     onPressed: () => setState(() {
                       _q = '';

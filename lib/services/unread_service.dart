@@ -25,15 +25,33 @@ int parseUnreadSummary(Map<String, dynamic> summary) {
 class UnreadNotifications extends ChangeNotifier {
   UnreadNotifications._() {
     _sub = RealtimeService.instance.on('notification').listen((_) => bump());
+    // Missed events while the socket was down: re-read the real count.
+    _reconnect = RealtimeService.instance.on(RealtimeService.connectedEvent).listen((_) => refreshIfBound());
   }
   static final UnreadNotifications instance = UnreadNotifications._();
 
   // ignore: unused_field
   late final StreamSubscription<RealtimeEvent> _sub;
+  // ignore: unused_field
+  late final StreamSubscription<RealtimeEvent> _reconnect;
   int _count = 0;
   ApiClient? _api;
 
   int get count => _count;
+
+  /// A chat room / customer conversation was opened: its bell rows are read
+  /// now (like the web), then the badge shows the server's count again.
+  Future<void> markReadByLink(ApiClient api, List<String> paths, String id) async {
+    var changed = 0;
+    for (final p in paths) {
+      try {
+        changed += await api.markNotificationsReadByLink(p, linkId: id);
+      } catch (e) {
+        debugPrint('[unread] read-by-link $p: $e');
+      }
+    }
+    if (changed > 0 || _count > 0) await refresh(api);
+  }
 
   void _set(int v) {
     final next = v < 0 ? 0 : v;
@@ -133,3 +151,68 @@ class PendingApprovals extends ChangeNotifier {
     notifyListeners();
   }
 }
+
+
+/// Unread customer messages in Omni Chat (menu row + bottom tab badge). Server count from
+/// `GET /api/menu-counts` (`social-platform`), refreshed when a customer chat changes.
+class OmniUnread extends ChangeNotifier {
+  OmniUnread._() {
+    _subs = [
+      RealtimeService.instance.on('social:conversation_updated').listen((_) => _soon()),
+      RealtimeService.instance.on('notification').listen((_) => _soon()),
+    ];
+  }
+  static final OmniUnread instance = OmniUnread._();
+
+  // ignore: unused_field
+  late final List<StreamSubscription<RealtimeEvent>> _subs;
+  int _count = 0;
+  ApiClient? _api;
+  Timer? _debounce;
+
+  int get count => _count;
+
+  void _soon() {
+    if (_api == null) return; // not signed in / no Omni Chat yet
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 1500), () {
+      final api = _api;
+      if (api != null) refresh(api);
+    });
+  }
+
+  @visibleForTesting
+  void reset() {
+    _debounce?.cancel();
+    _api = null;
+    _count = 0;
+  }
+
+  /// Re-read soon (a chat was opened / marked read).
+  void refreshSoon() => _soon();
+
+  Future<void> refresh(ApiClient api) async {
+    _api = api;
+    try {
+      set(await api.getOmniUnreadCount());
+    } catch (e) {
+      debugPrint('[omni-unread] $e');
+    }
+  }
+
+  @visibleForTesting
+  void set(int v) {
+    final next = v < 0 ? 0 : v;
+    if (next == _count) return;
+    _count = next;
+    notifyListeners();
+  }
+}
+
+
+/// Live count shown on a menu row ([MenuItemDef.id]), or null when the row has none.
+({Listenable listenable, int Function() count})? menuItemCounter(String id) => switch (id) {
+      'approvals' => (listenable: PendingApprovals.instance, count: () => PendingApprovals.instance.count),
+      'omni-chat' => (listenable: OmniUnread.instance, count: () => OmniUnread.instance.count),
+      _ => null,
+    };

@@ -1,4 +1,5 @@
 
+import 'profile_drawer/profile_drawer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,7 +12,6 @@ import '../core/navigation/app_routes.dart';
 import 'nx_back_handler.dart' show NxShellTabScope;
 import 'nx_avatar.dart' show nxSizedImage;
 import 'nx_icons.dart';
-import '../screens/spaces/space_switcher.dart' show showSpaceSwitcher;
 import 'nx_notif_morph.dart';
 import 'nx_chrome.dart';
 import 'nx_scroll_scaffold.dart' show NxFloatingHeaderScope;
@@ -365,8 +365,7 @@ class _HubBar extends StatelessWidget {
   }
 }
 
-/// Signed-in user's photo (or initials). Tap = profile hub; long-press =
-/// Space switcher. Also used on Home's hero ([ring] = white outline on a photo).
+/// Signed-in user's photo (or initials). Tap = the profile drawer. Also used on Home's hero ([ring] = white outline on a photo).
 class NxHubAvatar extends StatelessWidget {
   const NxHubAvatar({super.key, this.size = NxAppHeader.controlSize, this.ring = false});
 
@@ -383,11 +382,11 @@ class NxHubAvatar extends StatelessWidget {
     // Same picture as the web (server imagename), else the copy on this phone.
     final image = config?.profileAvatarImage;
     return GestureDetector(
-      // Tap = profile hub (profile + all settings); long-press = Space switcher.
-      onTap: () => GoRouter.maybeOf(context)?.push(AppRoutes.profile),
+      // Tap / long-press = profile drawer (Businesses, package, profile, menus).
+      onTap: () => showProfileDrawer(context),
       onLongPress: () {
         HapticFeedback.mediumImpact();
-        showSpaceSwitcher(context);
+        showProfileDrawer(context);
       },
       child: Container(
         width: size,

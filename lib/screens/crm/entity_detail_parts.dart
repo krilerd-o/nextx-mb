@@ -19,8 +19,11 @@ import '../../core/i18n.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../../core/thai_time.dart';
 import '../../core/entity_display.dart';
+import '../../widgets/fields/field_ui_type.dart';
+import '../../widgets/nx_app_header.dart';
 import '../../core/history_events.dart';
 import '../../widgets/nx_overlay_panel.dart';
+import '../../widgets/nx_action_snack.dart';
 
 export 'entity_comments_panel.dart';
 
@@ -85,11 +88,221 @@ class EntityStatusStepper extends StatelessWidget {
   }
 }
 
-/// Call / mail / map / copy-number shortcuts from whatever contact fields exist.
-class EntityQuickActions extends StatelessWidget {
-  const EntityQuickActions({super.key, required this.row, this.onDuplicate});
+/// Module name + icon + tint for the record head ("ผู้มุ่งหวัง · LD-0041").
+({String label, IconData icon, Color color}) entityModuleStyle(String module) => switch (module) {
+      'lead' => (label: 'ผู้มุ่งหวัง', icon: NxI.userPlus, color: const Color(0xFFF97316)),
+      'contact' => (label: 'ผู้ติดต่อ', icon: NxI.userCircle, color: const Color(0xFF0EA5E9)),
+      'account' => (label: 'บัญชีลูกค้า', icon: NxI.buildings, color: const Color(0xFF6366F1)),
+      'deal' => (label: 'ดีล', icon: NxI.handshake, color: const Color(0xFF14B8A6)),
+      'quotation' => (label: 'ใบเสนอราคา', icon: NxI.receipt, color: const Color(0xFFF59E0B)),
+      'case' => (label: 'เคส', icon: NxI.headset, color: const Color(0xFFEF4444)),
+      'job' => (label: 'ใบสั่งงาน', icon: NxI.wrench, color: const Color(0xFF0EA5E9)),
+      'inspection' => (label: 'ใบตรวจรับ', icon: NxI.listChecks, color: const Color(0xFF8B5CF6)),
+      'activity' => (label: 'กิจกรรม', icon: NxI.calendarBlank, color: const Color(0xFFF97316)),
+      'service_contract' => (label: 'สัญญาบริการ', icon: NxI.note, color: const Color(0xFF8B5CF6)),
+      'asset' => (label: 'ทรัพย์สิน', icon: NxI.package, color: const Color(0xFF64748B)),
+      'product' => (label: 'สินค้า', icon: NxI.package, color: const Color(0xFFEC4899)),
+      'service' => (label: 'บริการ', icon: NxI.wrench, color: const Color(0xFF0D9488)),
+      _ => (label: '', icon: NxI.fileText, color: const Color(0xFF64748B)),
+    };
+
+/// Record number shown in the head (LD-0041, QT-2026-0141 …), if the row has one.
+String? entityRecordNo(Map<String, dynamic> row, String module) {
+  for (final k in ['${module}_no', '${module}_number', '${module}no', 'record_no', 'doc_no', 'code']) {
+    final v = row[k]?.toString().trim() ?? '';
+    if (v.isNotEmpty && v != 'null') return v;
+  }
+  return null;
+}
+
+/// Record head like a profile page: centred avatar, name, kind · number,
+/// people line, a row of square action tiles, the description card and the
+/// module's main button. Scrolling up folds it into the top bar.
+class EntityDetailHead extends StatelessWidget {
+  const EntityDetailHead({
+    super.key,
+    required this.module,
+    required this.row,
+    required this.title,
+    this.avatar,
+    this.people,
+    this.lines = const [],
+    this.status,
+    this.tags = const [],
+    this.onTags,
+    this.about,
+    this.onShare,
+    this.onAsk,
+    this.cta,
+    this.quickActions = true,
+  });
+
+  /// Call / mail / map / share tiles under the head (off when a dock has them).
+  final bool quickActions;
+
+  final String module;
   final Map<String, dynamic> row;
-  final VoidCallback? onDuplicate;
+  final String title;
+
+  /// The avatar (the host animates it while scrolling).
+  final Widget? avatar;
+  final String? people;
+
+  /// More short lines under the people line (activity: when · where).
+  final List<(IconData, String)> lines;
+
+  /// Status label when no stepper shows it.
+  final String? status;
+  final List<String> tags;
+  final VoidCallback? onTags;
+
+  /// Description / notes shown in a card (3 lines, "เพิ่มเติม" opens it all).
+  final String? about;
+  final VoidCallback? onShare;
+  final VoidCallback? onAsk;
+
+  /// The module's one main action (lead: แปลงเป็นลูกค้า), full width.
+  final Widget? cta;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final kind = entityKindLine(row, module);
+    final quick = EntityQuickActions(row: row, onShare: onShare, onAsk: onAsk);
+    return Column(
+      key: const ValueKey('detail-head'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (avatar != null) ...[Center(child: avatar!), const SizedBox(height: 12)],
+        Text(
+          tr(title),
+          key: const ValueKey('detail-head-title'),
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.2),
+        ),
+        if (kind.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(kind, key: const ValueKey('detail-head-kind'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ),
+        if (people != null && people!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(tr(people!), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          ),
+        for (final (icon, text) in lines)
+          if (text.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 15, color: cs.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Flexible(child: Text(tr(text), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
+              ]),
+            ),
+        if ((status != null && status!.isNotEmpty) || tags.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (status != null && status!.isNotEmpty) _Pill(text: status!, color: cs.primary, key: const ValueKey('detail-head-status')),
+              for (final t in tags)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onTags,
+                  child: _Pill(text: '#$t', color: cs.onSurfaceVariant, outline: true),
+                ),
+            ],
+          ),
+        ],
+        if (quickActions && quick.hasAny) ...[const SizedBox(height: 16), quick],
+        if (about != null && about!.trim().isNotEmpty) ...[const SizedBox(height: 10), _AboutCard(text: about!)],
+        if (cta != null) ...[const SizedBox(height: 10), cta!],
+      ],
+    );
+  }
+}
+
+/// "ผู้มุ่งหวัง · LD-0041" — the head's second line and the folded top bar subtitle.
+String entityKindLine(Map<String, dynamic> row, String module) {
+  final style = entityModuleStyle(module);
+  return [if (style.label.isNotEmpty) tr(style.label), ?entityRecordNo(row, module)].join(' · ');
+}
+
+class _AboutCard extends StatefulWidget {
+  const _AboutCard({required this.text});
+  final String text;
+
+  @override
+  State<_AboutCard> createState() => _AboutCardState();
+}
+
+class _AboutCardState extends State<_AboutCard> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final text = stripTags(widget.text.replaceAll(RegExp(r'<br\s*/?>|</p>', caseSensitive: false), '\n'));
+    return NxSurfaceCard(
+      key: const ValueKey('detail-about'),
+      radius: 18,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: InkWell(
+        onTap: () => setState(() => _open = !_open),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          LayoutBuilder(builder: (context, box) {
+            final style = theme.textTheme.bodyMedium;
+            final tp = TextPainter(text: TextSpan(text: text, style: style), maxLines: 3, textDirection: TextDirection.ltr)..layout(maxWidth: box.maxWidth);
+            final long = tp.didExceedMaxLines;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(text, maxLines: _open ? null : 3, overflow: _open ? null : TextOverflow.ellipsis, style: style),
+              if (long)
+                Text(tr(_open ? 'ย่อ' : 'เพิ่มเติม'), key: const ValueKey('detail-about-more'), style: theme.textTheme.labelLarge?.copyWith(color: cs.primary)),
+            ]);
+          }),
+          const SizedBox(height: 4),
+          Text(tr('รายละเอียด'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+        ]),
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({super.key, required this.text, required this.color, this.outline = false});
+  final String text;
+  final Color color;
+  final bool outline;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: outline ? null : color.withValues(alpha: 0.12),
+        border: outline ? Border.all(color: theme.colorScheme.outlineVariant) : null,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(tr(text), style: theme.textTheme.labelSmall?.copyWith(color: outline ? theme.colorScheme.onSurfaceVariant : color, fontWeight: FontWeight.w600)),
+    );
+  }
+}
+
+/// Square action tiles under the head (like a profile page): โทร / อีเมล /
+/// แผนที่ only for data the record has, then แชร์ and ถามไอแซค — at most four.
+class EntityQuickActions extends StatelessWidget {
+  const EntityQuickActions({super.key, required this.row, this.onShare, this.onAsk});
+  final Map<String, dynamic> row;
+  final VoidCallback? onShare;
+  final VoidCallback? onAsk;
 
   static String? _first(Map<String, dynamic> row, List<String> keys) {
     for (final k in keys) {
@@ -99,54 +312,70 @@ class EntityQuickActions extends StatelessWidget {
     return null;
   }
 
+  String? get _phone => _first(row, const ['mobile_1st', 'mobile', 'phone', 'phone_1st', 'contact_mobile', 'account_mobile', 'tel']);
+  String? get _email => _first(row, const ['email_1st', 'email', 'email1', 'contact_email', 'account_email']);
+  String? get _map => _first(row, const ['lead_locationmap', 'locationmap', 'location', 'address_line1']);
+
+  bool get hasAny => _items.isNotEmpty;
+
+  List<(String, IconData, String, VoidCallback)> get _items {
+    final phone = _phone;
+    final email = _email;
+    final map = _map;
+    return [
+      if (phone != null) ('call', NxI.phoneCall, 'โทร', () => launchUrl(Uri(scheme: 'tel', path: phone))),
+      if (email != null) ('mail', NxI.envelope, 'อีเมล', () => launchUrl(Uri(scheme: 'mailto', path: email))),
+      if (map != null)
+        (
+          'map',
+          NxI.mapPin,
+          'แผนที่',
+          () => launchUrl(
+                map.startsWith('http') ? Uri.parse(map) : Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': map}),
+                mode: LaunchMode.externalApplication,
+              )
+        ),
+      if (onShare != null) ('share', NxI.shareNetwork, 'แชร์', onShare!),
+      if (onAsk != null) ('ask', NxI.sparkle, 'ถามไอแซค', onAsk!),
+    ].take(4).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final phone = _first(row, const ['mobile_1st', 'mobile', 'phone', 'phone_1st', 'contact_mobile', 'account_mobile', 'tel']);
-    final email = _first(row, const ['email_1st', 'email', 'contact_email', 'account_email']);
-    final map = _first(row, const ['lead_locationmap', 'locationmap', 'location', 'address_line1']);
-    final items = <(IconData, String, VoidCallback?)>[
-      (NxI.phoneCall, 'โทร', phone == null ? null : () => launchUrl(Uri(scheme: 'tel', path: phone))),
-      (NxI.envelope, 'อีเมล', email == null ? null : () => launchUrl(Uri(scheme: 'mailto', path: email))),
-      (
-        NxI.mapPin,
-        'แผนที่',
-        map == null
-            ? null
-            : () => launchUrl(
-                  map.startsWith('http') ? Uri.parse(map) : Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': map}),
-                  mode: LaunchMode.externalApplication,
-                )
-      ),
-      (NxI.copySimple, 'ทำซ้ำ', onDuplicate),
-    ];
-    final cs = Theme.of(context).colorScheme;
+    final items = _items;
+    if (items.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     return Row(
+      key: const ValueKey('detail-quick'),
       children: [
-        for (final (icon, label, onTap) in items)
+        for (final (i, (id, icon, label, onTap)) in items.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
           Expanded(
-            child: InkWell(
+            child: Material(
+              // Dark: a light lift so the tiles stand off the page (surface tones match the background).
+              color: dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.07), cs.surface) : cs.surface,
               borderRadius: BorderRadius.circular(16),
-              onTap: onTap,
-              child: Opacity(
-                opacity: onTap == null ? 0.38 : 1,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.10), shape: BoxShape.circle),
-                        child: Icon(icon, size: 20, color: cs.primary),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(tr(label), style: Theme.of(context).textTheme.labelSmall),
-                    ],
-                  ),
+              // A soft lift so the tiles read as buttons, like the app's other buttons.
+              elevation: dark ? 1 : 1.5,
+              shadowColor: Colors.black.withValues(alpha: dark ? 0.6 : 0.12),
+              child: InkWell(
+                key: ValueKey('quick-$id'),
+                borderRadius: BorderRadius.circular(16),
+                onTap: onTap,
+                child: SizedBox(
+                  height: 62,
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(icon, size: 21, color: cs.primary),
+                    const SizedBox(height: 4),
+                    Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  ]),
                 ),
               ),
             ),
           ),
+        ],
       ],
     );
   }
@@ -158,6 +387,53 @@ List<Map<String, dynamic>> commentAttachments(Map<String, dynamic> c) {
   final raw = c['attachments'];
   if (raw is! List) return const [];
   return [for (final a in raw) if (a is Map) Map<String, dynamic>.from(a)];
+}
+
+/// One step of deleting comment photos (see [planCommentPhotoDelete]).
+class CommentPhotoDeleteStep {
+  const CommentPhotoDeleteStep.update(this.commentId, this.body, this.keep) : delete = false;
+  const CommentPhotoDeleteStep.delete(this.commentId)
+      : delete = true,
+        body = '',
+        keep = const [];
+  final Object commentId;
+  final bool delete;
+  final String body;
+  final List<Map<String, dynamic>> keep;
+}
+
+/// Same rule as the web: a comment keeps its text and the other files; one
+/// left with nothing (no text, no files) is deleted, or — if people replied to
+/// it — keeps the thread with [removedNote] (the server refuses an empty comment).
+/// [key] matches a photo to the comment's attachment.
+List<CommentPhotoDeleteStep> planCommentPhotoDelete(
+  List<Map<String, dynamic>> comments,
+  List<Map<String, dynamic>> photos, {
+  required String removedNote,
+  required String Function(Map<String, dynamic> a) key,
+}) {
+  final byComment = <String, Set<String>>{};
+  for (final p in photos) {
+    final cid = p['_comment_id']?.toString();
+    if (cid == null || cid.isEmpty) continue;
+    (byComment[cid] ??= {}).add(key(p));
+  }
+  final steps = <CommentPhotoDeleteStep>[];
+  for (final e in byComment.entries) {
+    final c = comments.firstWhere((c) => '${c['id']}' == e.key, orElse: () => const {});
+    if (c.isEmpty) continue;
+    final keep = [for (final a in commentAttachments(c)) if (!e.value.contains(key(a))) a];
+    final body = '${c['body'] ?? c['comment'] ?? ''}';
+    final hasText = body.replaceAll(RegExp(r'<[^>]*>'), '').replaceAll('&nbsp;', ' ').trim().isNotEmpty;
+    if (hasText || keep.isNotEmpty) {
+      steps.add(CommentPhotoDeleteStep.update(c['id'] as Object, body, keep));
+    } else if (comments.any((r) => '${r['parent_id'] ?? ''}' == e.key)) {
+      steps.add(CommentPhotoDeleteStep.update(c['id'] as Object, removedNote, const []));
+    } else {
+      steps.add(CommentPhotoDeleteStep.delete(c['id'] as Object));
+    }
+  }
+  return steps;
 }
 
 /// Groups flat comments into threads: top-level (newest first) with replies (oldest first).
@@ -373,13 +649,11 @@ class PendingEntityDeletes extends ChangeNotifier {
     notifyListeners();
     var undone = false;
     messenger.hideCurrentSnackBar();
-    final ctrl = messenger.showSnackBar(SnackBar(
+    final ctrl = messenger.showSnackBar(nxActionSnackBar(
       duration: window,
-      behavior: SnackBarBehavior.floating,
-      content: Text(tr('ลบ $label แล้ว')),
-      // Actions make snackbars persist by default; these must time out.
-      persist: false,
-      action: SnackBarAction(label: tr('เลิกทำ'), onPressed: () => undone = true),
+      text: tr('ลบ $label แล้ว'),
+      actionLabel: 'เลิกทำ',
+      onAction: () => undone = true,
     ));
     ctrl.closed.then((_) async {
       if (!undone) {
@@ -605,4 +879,79 @@ List<({String value, String label})> _draftFirst(String m, List<({String value, 
     return v == 'draft' || o.label.contains('ร่าง') || o.label.toLowerCase().contains('draft');
   }
   return [...options.where(isDraft), ...options.where((o) => !isDraft(o))];
+}
+
+
+/// Round module icon for records without a photo of their own (activity …).
+class EntityIconAvatar extends StatelessWidget {
+  const EntityIconAvatar({super.key, required this.module, this.size = 72, this.icon});
+  final String module;
+  final double size;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = entityModuleStyle(module);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: style.color.withValues(alpha: dark ? 0.24 : 0.14), shape: BoxShape.circle),
+      child: Icon(icon ?? style.icon, size: size * 0.44, color: dark ? Color.lerp(style.color, Colors.white, 0.35) : style.color),
+    );
+  }
+}
+
+/// The record's own picture (contact photo, company logo, product image), as a
+/// server path or URL; null when it has none.
+String? entityPhotoPath(Map<String, dynamic> row, {List<Map<String, dynamic>> fields = const []}) {
+  String? pick(dynamic v) {
+    if (v == null) return null;
+    if (v is List) return v.isEmpty ? null : pick(v.first);
+    if (v is Map) return pick(v['url'] ?? v['path'] ?? v['file_url']);
+    var s = '$v'.trim();
+    if (s.startsWith('[') || s.startsWith('{')) {
+      final m = RegExp(r'"(?:url|path|file_url)"\s*:\s*"([^"]+)"').firstMatch(s);
+      s = m?.group(1) ?? '';
+    }
+    if (s.isEmpty || s == 'null') return null;
+    if (!RegExp(r'\.(png|jpe?g|webp|gif|heic)(\?|$)', caseSensitive: false).hasMatch(s) && !s.startsWith('http')) return null;
+    return s;
+  }
+
+  for (final k in const ['imagename', 'image', 'photo', 'photo_url', 'avatar_url', 'image_url', 'logo', 'logo_url', 'profile_image', 'product_image']) {
+    final p = pick(row[k]);
+    if (p != null) return p;
+  }
+  for (final f in fields) {
+    if (resolveFieldUiType(f) != FieldUiType.image) continue;
+    final p = pick(row[fieldName(f)]);
+    if (p != null) return p;
+  }
+  return null;
+}
+
+/// A server path ("uploads/…", "/uploads/…") or URL → absolute URL.
+String entityPhotoUrl(String path, String Function(String) absolute) {
+  if (path.startsWith('http')) return path;
+  final p = path.startsWith('/') ? path : (path.startsWith('uploads/') ? '/$path' : '/uploads/$path');
+  return absolute(p);
+}
+
+/// Top bar that shows the record name only after the head has scrolled away
+/// (like a profile page); always shown when the page has no scroll (wide).
+class EntityFoldingHeader extends StatelessWidget implements PreferredSizeWidget {
+  const EntityFoldingHeader({super.key, required this.scroll, required this.builder, this.foldAt = 150});
+  final ScrollController scroll;
+  final NxAppHeader Function(bool folded) builder;
+  final double foldAt;
+
+  @override
+  Size get preferredSize => builder(false).preferredSize;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: scroll,
+        builder: (context, _) => builder(!scroll.hasClients || scroll.positions.length != 1 || scroll.offset > foldAt),
+      );
 }

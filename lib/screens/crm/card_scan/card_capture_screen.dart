@@ -9,6 +9,8 @@ import '../../../core/i18n.dart';
 import '../../../widgets/nx_icons.dart';
 import 'card_ocr.dart';
 import 'card_scan_models.dart';
+import '../../../widgets/nx_icon_button_style.dart';
+import '../../../services/api_exceptions.dart';
 
 /// Full-screen camera with a business-card frame: shoot the front, then
 /// optionally the back; or pick from the gallery. Returns the prepared JPEGs.
@@ -86,7 +88,7 @@ class _CardCaptureScreenState extends State<CardCaptureScreen> with WidgetsBindi
       final jpeg = await prepareCardJpeg(await x.readAsBytes(), cropToCard: true);
       await _got(jpeg);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('ถ่ายไม่สำเร็จ: $e'))));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('ถ่ายไม่สำเร็จ')} — ${tr(formatApiError(e))}')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -255,6 +257,7 @@ class _CardCaptureScreenState extends State<CardCaptureScreen> with WidgetsBindi
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: IconButton.filledTonal(
+                        style: nxFilledIconStyle(context, tonal: true),
                         key: const ValueKey('card-gallery'),
                         tooltip: tr('เลือกจากคลังภาพ'),
                         iconSize: 26,

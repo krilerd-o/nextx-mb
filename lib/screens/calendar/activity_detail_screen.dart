@@ -32,6 +32,10 @@ import '../../core/i18n.dart';
 import '../../core/recent_records.dart';
 import '../../widgets/nx_refresh.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../widgets/nx_record_dock.dart';
+import '../journey/record_photos_screen.dart';
+import '../crm/record_files_screen.dart';
+import '../../widgets/app_bottom_sheet.dart' show showAppBottomSheet;
 
 class ActivityDetailScreen extends StatefulWidget {
   const ActivityDetailScreen({super.key, required this.row, this.initialTab, this.focusCommentId});
@@ -53,7 +57,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   bool _busy = false;
   Object? _error;
   late Map<String, dynamic> _row = Map<String, dynamic>.from(widget.row);
-  late int _tab = switch (widget.initialTab) { 'comments' => 1, 'files' => 2, 'history' => 3, _ => 0 };
+  late int _tab = switch (widget.initialTab) { 'comments' || 'files' => 1, 'history' => 2, _ => 0 };
   List<Map<String, dynamic>> _comments = [];
 
   /// Comments tab composer (sticky at the bottom while the tab is open).
@@ -79,7 +83,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     _commentsCtl = entityCommentsController(context, module: 'activity', id: _id, onChanged: _reloadComments);
     _loadVisit();
     _loadRecord();
-    if (_tab == 3) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadTimeline(); });
+    if (_tab == 2) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadTimeline(); });
   }
 
   @override
@@ -212,7 +216,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     final api = context.read<AppConfig>().apiClient;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final atts = await api.uploadCommentAttachments(files);
+      final atts = await api.uploadCommentAttachments(files, module: 'activity', recordId: _id);
       await api.postEntityComment('activity', _id, '', attachments: atts);
       await _loadRecord();
     } catch (e) {
@@ -310,7 +314,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       final n = await _flow().retryPending();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('อัปโหลด $n รูปแล้ว'))));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(e.toString()))));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
     } finally {
       await _loadVisit();
       if (mounted) setState(() => _busy = false);
@@ -464,11 +468,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         _visit?['checked_out'] == true ||
         (_visit?['checkoutdate']?.toString().isNotEmpty ?? false);
     final photos = extractMapList(_visit?['photos']);
+    final dock = _tab == 0 && context.select((AppConfig c) => c.isLoggedIn) ? NxRecordDock(items: _dockItems(photos, checkedIn: checkedIn, checkedOut: checkedOut), prefsKey: 'activity') : null;
     return NxScrollScaffold(
       insetBody: false,
       bottomNavigationBar: _tab == 1 && context.select((AppConfig c) => c.isLoggedIn) ? NxCommentComposer(controller: _commentsCtl, sticky: true) : null,
-      header: NxAppHeader(
-        title: entityTitle(row, module: 'activity'),
+      header: EntityFoldingHeader(
+        scroll: _scroll,
+        builder: (folded) => NxAppHeader(
+        title: folded ? entityTitle(row, module: 'activity') : '',
+        subtitle: folded ? (_tab == 1 ? '${_comments.length} ${tr('คอมเม้นท์')}' : _whenRange(row)) : '',
         actions: [
           IconButton(
             tooltip: tr('แก้ไข'),
@@ -500,13 +508,17 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           NxHeaderMenuItem(label: 'ลบ', icon: NxI.trash, onTap: _delete),
         ],
       ),
+      ),
       body: Builder(
-        builder: (context) => Stack(children: [
+        builder: (context) => NxRecordDockHost(
+          dock: dock,
+          recordKey: _id,
+          child: Stack(children: [
           NxRefresh(
           onRefresh: () => Future.wait([_loadRecord(), _loadVisit()]),
           child: NxSwipeTabs(
             index: _tab,
-            count: 4,
+            count: 3,
             onChanged: _setTab,
             child: ListView(
           controller: _scroll,
@@ -515,58 +527,56 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             16,
             8 + NxScrollScaffold.topInset(context),
             16,
-            32,
+            dock == null ? 32 : NxRecordDock.reserveOf(context) + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
-            NxSurfaceCard(
-              radius: 26,
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tr(entityTitle(row, module: 'activity')),
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _line(
-                    context,
-                    NxI.calendarBlank,
-                    _whenRange(row),
-                  ),
-                  if ((row['location']?.toString() ?? '').isNotEmpty)
-                    _line(context, NxI.mapPin, row['location'].toString()),
-                  if ((row['status']?.toString() ?? '').isNotEmpty)
-                    _line(context, NxI.flag, activityStatusLabel(row['status'].toString())),
-                ],
-              ),
-            ),
-            if ('${row['approval_state'] ?? ''}' == 'pending') ...[
-              const SizedBox(height: 12),
-              _approvalCard(context, row),
-            ],
-            if ((row['description']?.toString() ?? '').trim().isNotEmpty) ...[
-              const SizedBox(height: 12),
-              NxSurfaceCard(
-                padding: const EdgeInsets.all(16),
-                child: NxHtmlView(html: row['description'].toString()),
-              ),
-            ],
-            if (_tab == 0) ...[
-              const SizedBox(height: 12),
-              ActivityOutcomeNotes(
-                activityId: _id,
-                row: row,
-                onSaved: (field, value) {
-                  if (mounted) setState(() => _row = {..._row, field: value});
+            // Same profile-style head as every record page.
+            EntityDetailHead(
+              module: 'activity',
+              row: row,
+              title: entityTitle(row, module: 'activity'),
+              avatar: AnimatedBuilder(
+                animation: _scroll,
+                builder: (context, child) {
+                  if (!_scroll.hasClients) return child!;
+                  final t = (_scroll.offset / 120).clamp(0.0, 1.0);
+                  return Opacity(opacity: 1 - t * 0.9, child: Transform.scale(scale: 1 - 0.45 * t, child: child));
                 },
-                onFollowUp: _followUp,
+                child: const EntityIconAvatar(module: 'activity'),
               ),
-            ],
+              lines: [
+                (NxI.calendarBlank, _whenRange(row)),
+                if ((row['location']?.toString() ?? '').isNotEmpty) (NxI.mapPin, row['location'].toString()),
+              ],
+              status: (row['status']?.toString() ?? '').isNotEmpty ? activityStatusLabel(row['status'].toString()) : null,
+              onShare: _export,
+            ),
+            const SizedBox(height: 6),
             const SizedBox(height: 14),
             KeyedSubtree(key: _tabsAnchor, child: _tabBar()),
+            // ภาพรวม: approval, description and outcome sit with the visit, not above every tab.
+            if (_tab == 0) ...[
+              if ('${row['approval_state'] ?? ''}' == 'pending') ...[
+                const SizedBox(height: 12),
+                _approvalCard(context, row),
+              ],
+              if ((row['description']?.toString() ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                NxSurfaceCard(
+                  padding: const EdgeInsets.all(16),
+                  child: NxHtmlView(html: row['description'].toString()),
+                ),
+              ],
+                const SizedBox(height: 12),
+                ActivityOutcomeNotes(
+                  activityId: _id,
+                  row: row,
+                  onSaved: (field, value) {
+                    if (mounted) setState(() => _row = {..._row, field: value});
+                  },
+                  onFollowUp: _followUp,
+                ),
+            ],
             if (_tab == 1) ...[
               const SizedBox(height: 14),
               EntityCommentsPanel(
@@ -576,13 +586,10 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 onChanged: _reloadComments,
                 controller: context.select((AppConfig c) => c.isLoggedIn) ? _commentsCtl : null,
                 focusCommentId: widget.focusCommentId,
+                onAddFile: _quickAttach,
               ),
             ],
             if (_tab == 2) ...[
-              const SizedBox(height: 14),
-              EntityFilesPanel(comments: _comments, onAdd: _quickAttach),
-            ],
-            if (_tab == 3) ...[
               const SizedBox(height: 14),
               EntityHistoryPanel(events: _timeline, loading: _timelineLoading),
             ],
@@ -799,40 +806,108 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             child: _tabBar(),
           ),
         ]),
+        ),
       ),
     );
   }
+
+  /// Visit photos as attachment maps (the photo page reads url / mime).
+  List<Map<String, dynamic>> _photoItems(List<Map<String, dynamic>> photos) => [
+        for (final p in photos) {...p, 'url': visitPhotoUrl(p), 'mime': 'image/jpeg'},
+      ];
+
+  Future<void> _openPhotos(List<Map<String, dynamic>> photos) {
+    return nxPush<void>(
+      context,
+      RecordPhotosScreen(
+        title: 'รูปถ่ายการเข้าพบ',
+        photos: _photoItems(photos),
+        canEdit: true,
+        onAdd: _pickPhotos,
+        onDelete: _deletePhoto,
+        reload: () async {
+          await _loadVisit();
+          return _photoItems(extractMapList(_visit?['photos']));
+        },
+      ),
+    );
+  }
+
+  /// The floating command dock (ภาพรวม tab): photos, follow-up, PDF and the
+  /// visit's next step (check in / out).
+  List<NxDockItem> _dockItems(List<Map<String, dynamic>> photos, {required bool checkedIn, required bool checkedOut}) {
+    final next = '${_row['next_step'] ?? ''}'.trim();
+    return [
+      NxDockItem('photos', NxI.images, 'รูปภาพ', () => _openPhotos(photos), badge: photos.length),
+      NxDockItem('follow-up', NxI.calendarPlus, 'นัดต่อ', () => _followUp(next.isEmpty ? '${_row['subject'] ?? ''}' : next)),
+      NxDockItem('pdf', NxI.filePdf, 'เอกสาร PDF', () => openDocumentPreview(context, activityDocumentSource(_id, subject: '${_row['subject'] ?? ''}'))),
+      if (!checkedIn)
+        NxDockItem('check-in', NxI.signIn, 'เช็คอิน', () => _check(inn: true), primary: true)
+      else if (!checkedOut)
+        NxDockItem('check-out', NxI.signOut, 'เช็คเอาท์', () => _check(inn: false), primary: true)
+      else
+        NxDockItem('edit', NxI.pencilSimple, 'แก้ไข', _edit),
+      NxDockItem('share', NxI.shareNetwork, 'ส่งออก / แชร์', _export, moreOnly: true),
+      NxDockItem('rsvp', _rsvpIcons[_myRsvp] ?? NxI.calendarCheck, 'ตอบรับนัด', _pickRsvp, moreOnly: true),
+      NxDockItem('files', NxI.paperclip, 'ไฟล์', _openFiles, badge: [for (final c in _comments) ...commentAttachments(c)].length, moreOnly: true),
+      NxDockItem('attach', NxI.camera, 'แนบไฟล์', _quickAttach, moreOnly: true),
+      if (!(checkedIn && checkedOut)) NxDockItem('edit', NxI.pencilSimple, 'แก้ไข', _edit, moreOnly: true),
+      NxDockItem('duplicate', NxI.copySimple, 'ทำซ้ำ', _duplicate, moreOnly: true),
+      NxDockItem('delete', NxI.trash, 'ลบ', _delete, danger: true),
+    ];
+  }
+
+  /// RSVP from the dock: the three answers in a sheet.
+  Future<void> _pickRsvp() async {
+    final picked = await showAppBottomSheet<String>(
+      context: context,
+      title: tr('ตอบรับนัด'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final e in _rsvpLabels.entries)
+            ListTile(
+              key: ValueKey('dock-rsvp-${e.key}'),
+              leading: Icon(_rsvpIcons[e.key], color: _rsvpColors[e.key]),
+              title: Text(tr(e.value)),
+              trailing: _myRsvp == e.key ? Icon(NxI.check, color: _rsvpColors[e.key]) : null,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              onTap: () => Navigator.of(context).pop(e.key),
+            ),
+        ]),
+      ),
+    );
+    if (picked != null && mounted && picked != _myRsvp) await _rsvp(picked);
+  }
+
+  /// Every file of the visit (from its comments) on one page.
+  Future<void> _openFiles() => nxPush<void>(
+        context,
+        RecordFilesScreen(
+          title: '${_row['subject'] ?? tr('กิจกรรม')}',
+          files: () => _comments,
+          onAdd: () async {
+            await _quickAttach();
+            await _reloadComments();
+          },
+        ),
+      );
 
   final _scroll = ScrollController();
   final _tabsAnchor = GlobalKey();
 
   void _setTab(int i) {
     setState(() => _tab = i);
-    if (i == 3) _loadTimeline();
+    if (i == 2) _loadTimeline();
   }
 
   Widget _tabBar() => NxScrollTabs(
         keyPrefix: 'detail-tab-',
-        labels: const ['ภาพรวม', 'คอมเม้นท์', 'ไฟล์', 'ประวัติ'],
-        icons: const [NxI.sparkle, NxI.chatCircle, NxI.paperclip, NxI.clockCounterClockwise],
-        badges: [null, _comments.length, null, null],
+        labels: const ['ภาพรวม', 'คอมเม้นท์', 'ประวัติ'],
+        badges: [null, _comments.length, null],
         index: _tab,
         onChanged: _setTab,
       );
-
-  Widget _line(BuildContext context, IconData icon, String text) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 8),
-          Expanded(child: Text(tr(text), style: theme.textTheme.bodyMedium)),
-        ],
-      ),
-    );
-  }
 
   Widget _stepRow(
     BuildContext context, {

@@ -64,13 +64,11 @@ class NxCommentThreadView extends StatelessWidget {
         if (tree.isEmpty) {
           return Padding(
             key: ValueKey('${controller.keyPrefix}comments-empty'),
-            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 24),
-            child: Column(children: [
-              Icon(NxI.chatCircle, size: 36, color: cs.primary.withValues(alpha: 0.45)),
-              const SizedBox(height: 10),
-              Text(tr(emptyText), textAlign: TextAlign.center, style: theme.textTheme.titleSmall?.copyWith(color: cs.onSurfaceVariant)),
-              const SizedBox(height: 4),
-              Text(tr(emptyHint), textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(NxI.chatCircle, size: 18, color: cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Flexible(child: Text(tr(emptyText), style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
             ]),
           );
         }
@@ -94,24 +92,25 @@ class NxCommentThreadView extends StatelessWidget {
     final open = n <= kCommentCollapseAfter || controller.expanded.contains(root.id);
     final p = controller.keyPrefix;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           NxCommentTile(key: ValueKey('${p}comment-${root.id}'), node: root, rootId: root.id, controller: controller, nameOf: nameOf),
           if (n > 0)
             Padding(
-              padding: const EdgeInsets.only(left: 22),
+              padding: const EdgeInsets.only(left: 13),
               child: Container(
-                padding: const EdgeInsets.only(left: 14),
-                decoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7), width: 2))),
+                padding: const EdgeInsets.only(left: 12),
+                decoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5), width: 1.5))),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (open)
                       for (final r in all)
                         Padding(
-                          padding: EdgeInsets.only(top: 10, left: ((r.depth - 1).clamp(0, 3)) * 14.0),
+                          // One indent level; deeper answers show who they reply to as a quote.
+                          padding: const EdgeInsets.only(top: 8),
                           child: NxCommentTile(key: ValueKey('${p}comment-${r.id}'), node: r, rootId: root.id, controller: controller, nameOf: nameOf, parent: _parentOf(all, root, r)),
                         ),
                     if (n > kCommentCollapseAfter)
@@ -283,10 +282,11 @@ class _NxCommentTileState extends State<NxCommentTile> {
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(leading: const Icon(NxI.reply), title: Text(tr('ตอบกลับ')), onTap: () => Navigator.pop(ctx, 'reply')),
-          if (text.isNotEmpty) ListTile(leading: const Icon(NxI.copySimple), title: Text(tr('คัดลอกข้อความ')), onTap: () => Navigator.pop(ctx, 'copy')),
-          if (ctl.canEdit(c)) ListTile(leading: const Icon(NxI.pencilSimple), title: Text(tr('แก้ไข')), onTap: () => Navigator.pop(ctx, 'edit')),
+          if (text.isNotEmpty) ListTile(key: ValueKey('${p}comment-copy-${widget.node.id}'), leading: const Icon(NxI.copySimple), title: Text(tr('คัดลอกข้อความ')), onTap: () => Navigator.pop(ctx, 'copy')),
+          if (ctl.canEdit(c)) ListTile(key: ValueKey('${p}comment-edit-${widget.node.id}'), leading: const Icon(NxI.pencilSimple), title: Text(tr('แก้ไข')), onTap: () => Navigator.pop(ctx, 'edit')),
           if (ctl.canDelete(c))
             ListTile(
+              key: ValueKey('${p}comment-delete-${widget.node.id}'),
               leading: Icon(NxI.trash, color: Theme.of(ctx).colorScheme.error),
               title: Text(tr('ลบ'), style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
               onTap: () => Navigator.pop(ctx, 'delete'),
@@ -315,7 +315,7 @@ class _NxCommentTileState extends State<NxCommentTile> {
     final name = _name(c);
     final body = '${c['body'] ?? ''}';
     final files = nxCommentFiles(c);
-    final urls = commentUrls(body).take(2).toList();
+    final urls = commentUrls(body).take(1).toList();
     final highlighted = ctl.highlightId == widget.node.id;
     if (highlighted && !_revealed) {
       _revealed = true;
@@ -331,27 +331,21 @@ class _NxCommentTileState extends State<NxCommentTile> {
     final bubble = AnimatedContainer(
       key: ValueKey('${p}comment-bubble-${widget.node.id}'),
       duration: const Duration(milliseconds: 350),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 7, 12, 8),
       decoration: BoxDecoration(
-        color: highlighted ? cs.primary.withValues(alpha: 0.14) : cs.surfaceContainerHighest.withValues(alpha: theme.brightness == Brightness.dark ? 0.55 : 0.7),
+        color: highlighted ? cs.primary.withValues(alpha: 0.14) : (theme.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surface),
         borderRadius: const BorderRadius.only(
           topLeft: Radius.circular(4),
-          topRight: Radius.circular(18),
-          bottomLeft: Radius.circular(18),
-          bottomRight: Radius.circular(18),
+          topRight: Radius.circular(16),
+          bottomLeft: Radius.circular(16),
+          bottomRight: Radius.circular(16),
         ),
-        border: highlighted ? Border.all(color: cs.primary.withValues(alpha: 0.5)) : null,
+        border: Border.all(color: highlighted ? cs.primary.withValues(alpha: 0.5) : cs.outlineVariant.withValues(alpha: 0.45), width: highlighted ? 1 : 0.6),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            Flexible(
-              child: Text(tr(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
-            ),
-            const SizedBox(width: 6),
-            Text(tr(relativeTime(c['created_at'])), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-          ]),
+          Text(tr(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
           if (quote != null)
             Container(
               key: ValueKey('${p}comment-quote-${widget.node.id}'),
@@ -408,7 +402,7 @@ class _NxCommentTileState extends State<NxCommentTile> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        NxAvatar(label: name, size: reply ? 28 : 34),
+        NxAvatar(label: name, size: reply ? 22 : 28, imageUrl: nxUserPhotos['${c['user_id'] ?? ''}']),
         const SizedBox(width: 8),
         Expanded(
           child: Column(
@@ -421,7 +415,7 @@ class _NxCommentTileState extends State<NxCommentTile> {
                   child: NxAttachmentStrip(
                     key: ValueKey('${p}comment-files-${widget.node.id}'),
                     items: files,
-                    thumb: reply ? 72 : 88,
+                    thumb: 64,
                     onOpenFile: (a) => openCommentFile(context, a),
                     onFileActions: (a) => showCommentFileActions(context, a),
                   ),
@@ -432,11 +426,15 @@ class _NxCommentTileState extends State<NxCommentTile> {
                   child: NxLinkPreviewCard(url: u, fetch: ctl.api.linkPreview, compact: reply),
                 ),
               if (!editing)
+                // time · ตอบกลับ · ถูกใจ · ⋯ (แก้ไข / คัดลอก / ลบ live in the ⋯ menu and on long-press).
                 Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Row(
                     children: [
+                      Text(
+                        [tr(relativeTime(c['created_at'])), if (_edited) tr('แก้ไขแล้ว')].join(' · '),
+                        style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
                       _action(key: ValueKey('${p}comment-reply-${widget.node.id}'), label: 'ตอบกลับ', onTap: () => ctl.startReply({...c, '_root': widget.rootId})),
                       if (ctl.api.like != null)
                         _action(
@@ -446,8 +444,16 @@ class _NxCommentTileState extends State<NxCommentTile> {
                           color: liked ? const Color(0xFFE11D48) : null,
                           onTap: _like,
                         ),
-                      if (ctl.canEdit(c)) _action(key: ValueKey('${p}comment-edit-${widget.node.id}'), label: 'แก้ไข', onTap: _startEdit),
-                      if (ctl.canDelete(c)) _action(key: ValueKey('${p}comment-delete-${widget.node.id}'), label: 'ลบ', color: cs.error, onTap: _delete),
+                      const Spacer(),
+                      InkWell(
+                        key: ValueKey('${p}comment-more-${widget.node.id}'),
+                        onTap: _menu,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Icon(NxI.dotsThree, size: 18, color: cs.onSurfaceVariant),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -458,6 +464,14 @@ class _NxCommentTileState extends State<NxCommentTile> {
     );
   }
 
+  /// Changed after posting (server flag, or modified a minute+ after creation).
+  bool get _edited {
+    if (c['is_edited'] == true || c['edited'] == true) return true;
+    final a = DateTime.tryParse('${c['created_at'] ?? ''}');
+    final b = DateTime.tryParse('${c['updated_at'] ?? ''}');
+    return a != null && b != null && b.difference(a).inSeconds > 60;
+  }
+
   Widget _action({Key? key, IconData? icon, required String label, Color? color, required VoidCallback onTap}) {
     final cs = Theme.of(context).colorScheme;
     final fg = color ?? cs.onSurfaceVariant;
@@ -466,10 +480,10 @@ class _NxCommentTileState extends State<NxCommentTile> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 4)],
-          Text(tr(label), style: TextStyle(fontSize: 12.5, color: fg, fontWeight: FontWeight.w700)),
+          if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 3)],
+          Text(tr(label), style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w600)),
         ]),
       ),
     );
