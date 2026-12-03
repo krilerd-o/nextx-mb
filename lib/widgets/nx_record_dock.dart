@@ -75,7 +75,7 @@ class NxRecordDock extends StatefulWidget {
   /// How many slots (commands + "เพิ่มเติม", without the primary pill) fit in [width].
   static int slotsFor(double width, {bool bigText = false, bool pill = false, bool pillIconOnly = false}) {
     final pillW = !pill ? 0.0 : (pillIconOnly ? 54.0 : 124.0);
-    final min = bigText ? 80.0 : 56.0;
+    final min = bigText ? 80.0 : 60.0;
     final n = ((width - 12 - pillW) / min).floor();
     return n.clamp(3, bigText ? 4 : 6);
   }
