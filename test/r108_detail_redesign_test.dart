@@ -116,6 +116,7 @@ void main() {
     expect(find.byKey(const ValueKey('quick-call')), findsOneWidget);
     expect(find.byKey(const ValueKey('quick-mail')), findsOneWidget);
     expect(find.byKey(const ValueKey('quick-map')), findsNothing, reason: 'no street / map pin on the record');
+    expect(find.byKey(const ValueKey('quick-share')), findsOneWidget);
     expect(find.text('ทำซ้ำ'), findsNothing, reason: 'duplicate lives in the menu only');
     expect(find.byKey(const ValueKey('lead-convert-cta')), findsOneWidget);
     expect(find.text('แปลงลีด'), findsNothing, reason: 'no second convert button in the info tab');
@@ -126,9 +127,18 @@ void main() {
     expect(find.text('ไฟล์'), findsNothing);
   });
 
-  testWidgets('no contact data: no greyed shortcut buttons', (tester) async {
+  testWidgets('no contact data: no greyed shortcuts — share / ask Isaac tiles instead', (tester) async {
     await _open(tester, row: {..._lead(contact: false), 'city': ''});
-    expect(find.byKey(const ValueKey('detail-quick')), findsNothing);
+    expect(find.byKey(const ValueKey('quick-call')), findsNothing);
+    expect(find.byKey(const ValueKey('quick-mail')), findsNothing);
+    expect(find.byKey(const ValueKey('quick-share')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quick-ask')), findsOneWidget);
+  });
+
+  testWidgets('description sits in the head card, not again in the fields', (tester) async {
+    await _open(tester, row: {..._lead(), 'description': 'ต้องการเดโมสัปดาห์หน้า'});
+    expect(find.byKey(const ValueKey('detail-about')), findsOneWidget);
+    expect(find.byKey(const ValueKey('field-description')), findsNothing);
   });
 
   testWidgets('fields: grouped, status + system folded, empty behind a link', (tester) async {

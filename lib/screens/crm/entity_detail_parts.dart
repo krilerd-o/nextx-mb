@@ -113,31 +113,43 @@ String? entityRecordNo(Map<String, dynamic> row, String module) {
   return null;
 }
 
-/// Compact record head: module chip + number, title, people line, one
-/// status pill (when there is no stepper), tags, contact shortcuts and the
-/// module's main button. About a third of the old centred hero.
+/// Record head like a profile page: centred avatar, name, kind · number,
+/// people line, a row of square action tiles, the description card and the
+/// module's main button. Scrolling up folds it into the top bar.
 class EntityDetailHead extends StatelessWidget {
   const EntityDetailHead({
     super.key,
     required this.module,
     required this.row,
     required this.title,
+    this.avatar,
     this.people,
     this.status,
     this.tags = const [],
     this.onTags,
+    this.about,
+    this.onShare,
+    this.onAsk,
     this.cta,
   });
 
   final String module;
   final Map<String, dynamic> row;
   final String title;
+
+  /// The avatar (the host animates it while scrolling).
+  final Widget? avatar;
   final String? people;
 
   /// Status label when no stepper shows it.
   final String? status;
   final List<String> tags;
   final VoidCallback? onTags;
+
+  /// Description / notes shown in a card (3 lines, "เพิ่มเติม" opens it all).
+  final String? about;
+  final VoidCallback? onShare;
+  final VoidCallback? onAsk;
 
   /// The module's one main action (lead: แปลงเป็นลูกค้า), full width.
   final Widget? cta;
@@ -146,70 +158,98 @@ class EntityDetailHead extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final style = entityModuleStyle(module);
-    final no = entityRecordNo(row, module);
-    final kind = [if (style.label.isNotEmpty) tr(style.label), ?no].join(' · ');
-    final dark = theme.brightness == Brightness.dark;
-    final quick = EntityQuickActions(row: row);
-    return NxSurfaceCard(
+    final kind = entityKindLine(row, module);
+    final quick = EntityQuickActions(row: row, onShare: onShare, onAsk: onAsk);
+    return Column(
       key: const ValueKey('detail-head'),
-      radius: 22,
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (avatar != null) ...[Center(child: avatar!), const SizedBox(height: 12)],
+        Text(
+          tr(title),
+          key: const ValueKey('detail-head-title'),
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.2),
+        ),
+        if (kind.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(kind, key: const ValueKey('detail-head-kind'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ),
+        if (people != null && people!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(tr(people!), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          ),
+        if ((status != null && status!.isNotEmpty) || tags.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(color: style.color.withValues(alpha: dark ? 0.22 : 0.12), borderRadius: BorderRadius.circular(12)),
-                child: Icon(style.icon, size: 20, color: dark ? Color.lerp(style.color, Colors.white, 0.35) : style.color),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (kind.isNotEmpty)
-                      Text(kind, key: const ValueKey('detail-head-kind'), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, letterSpacing: 0.2)),
-                    Text(
-                      tr(title),
-                      key: const ValueKey('detail-head-title'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.25),
-                    ),
-                    if (people != null && people!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(tr(people!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                      ),
-                  ],
+              if (status != null && status!.isNotEmpty) _Pill(text: status!, color: cs.primary, key: const ValueKey('detail-head-status')),
+              for (final t in tags)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onTags,
+                  child: _Pill(text: '#$t', color: cs.onSurfaceVariant, outline: true),
                 ),
-              ),
             ],
           ),
-          if ((status != null && status!.isNotEmpty) || tags.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (status != null && status!.isNotEmpty) _Pill(text: status!, color: cs.primary, key: const ValueKey('detail-head-status')),
-                for (final t in tags)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: onTags,
-                    child: _Pill(text: '#$t', color: cs.onSurfaceVariant, outline: true),
-                  ),
-              ],
-            ),
-          ],
-          if (quick.hasAny) ...[const SizedBox(height: 12), quick],
-          if (cta != null) ...[const SizedBox(height: 12), cta!],
         ],
+        if (quick.hasAny) ...[const SizedBox(height: 16), quick],
+        if (about != null && about!.trim().isNotEmpty) ...[const SizedBox(height: 10), _AboutCard(text: about!)],
+        if (cta != null) ...[const SizedBox(height: 10), cta!],
+      ],
+    );
+  }
+}
+
+/// "ผู้มุ่งหวัง · LD-0041" — the head's second line and the folded top bar subtitle.
+String entityKindLine(Map<String, dynamic> row, String module) {
+  final style = entityModuleStyle(module);
+  return [if (style.label.isNotEmpty) tr(style.label), ?entityRecordNo(row, module)].join(' · ');
+}
+
+class _AboutCard extends StatefulWidget {
+  const _AboutCard({required this.text});
+  final String text;
+
+  @override
+  State<_AboutCard> createState() => _AboutCardState();
+}
+
+class _AboutCardState extends State<_AboutCard> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final text = stripTags(widget.text.replaceAll(RegExp(r'<br\s*/?>|</p>', caseSensitive: false), '\n'));
+    return NxSurfaceCard(
+      key: const ValueKey('detail-about'),
+      radius: 18,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: InkWell(
+        onTap: () => setState(() => _open = !_open),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          LayoutBuilder(builder: (context, box) {
+            final style = theme.textTheme.bodyMedium;
+            final tp = TextPainter(text: TextSpan(text: text, style: style), maxLines: 3, textDirection: TextDirection.ltr)..layout(maxWidth: box.maxWidth);
+            final long = tp.didExceedMaxLines;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(text, maxLines: _open ? null : 3, overflow: _open ? null : TextOverflow.ellipsis, style: style),
+              if (long)
+                Text(tr(_open ? 'ย่อ' : 'เพิ่มเติม'), key: const ValueKey('detail-about-more'), style: theme.textTheme.labelLarge?.copyWith(color: cs.primary)),
+            ]);
+          }),
+          const SizedBox(height: 4),
+          Text(tr('รายละเอียด'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+        ]),
       ),
     );
   }
@@ -236,11 +276,13 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// Call / mail / map shortcuts — only for contact data the record has
-/// (nothing at all when it has none: no greyed-out buttons).
+/// Square action tiles under the head (like a profile page): โทร / อีเมล /
+/// แผนที่ only for data the record has, then แชร์ and ถามไอแซค — at most four.
 class EntityQuickActions extends StatelessWidget {
-  const EntityQuickActions({super.key, required this.row});
+  const EntityQuickActions({super.key, required this.row, this.onShare, this.onAsk});
   final Map<String, dynamic> row;
+  final VoidCallback? onShare;
+  final VoidCallback? onAsk;
 
   static String? _first(Map<String, dynamic> row, List<String> keys) {
     for (final k in keys) {
@@ -254,14 +296,13 @@ class EntityQuickActions extends StatelessWidget {
   String? get _email => _first(row, const ['email_1st', 'email', 'email1', 'contact_email', 'account_email']);
   String? get _map => _first(row, const ['lead_locationmap', 'locationmap', 'location', 'address_line1']);
 
-  bool get hasAny => _phone != null || _email != null || _map != null;
+  bool get hasAny => _items.isNotEmpty;
 
-  @override
-  Widget build(BuildContext context) {
+  List<(String, IconData, String, VoidCallback)> get _items {
     final phone = _phone;
     final email = _email;
     final map = _map;
-    final items = <(String, IconData, String, VoidCallback)>[
+    return [
       if (phone != null) ('call', NxI.phoneCall, 'โทร', () => launchUrl(Uri(scheme: 'tel', path: phone))),
       if (email != null) ('mail', NxI.envelope, 'อีเมล', () => launchUrl(Uri(scheme: 'mailto', path: email))),
       if (map != null)
@@ -274,9 +315,18 @@ class EntityQuickActions extends StatelessWidget {
                 mode: LaunchMode.externalApplication,
               )
         ),
-    ];
+      if (onShare != null) ('share', NxI.shareNetwork, 'แชร์', onShare!),
+      if (onAsk != null) ('ask', NxI.sparkle, 'ถามไอแซค', onAsk!),
+    ].take(4).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
     if (items.isEmpty) return const SizedBox.shrink();
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     return Row(
       key: const ValueKey('detail-quick'),
       children: [
@@ -284,18 +334,18 @@ class EntityQuickActions extends StatelessWidget {
           if (i > 0) const SizedBox(width: 8),
           Expanded(
             child: Material(
-              color: cs.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
+              color: dark ? cs.surfaceContainerHigh : cs.surface,
+              borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 key: ValueKey('quick-$id'),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
                 onTap: onTap,
                 child: SizedBox(
-                  height: 38,
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(icon, size: 17, color: cs.primary),
-                    const SizedBox(width: 6),
-                    Flexible(child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w600))),
+                  height: 62,
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(icon, size: 21, color: cs.primary),
+                    const SizedBox(height: 4),
+                    Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600)),
                   ]),
                 ),
               ),

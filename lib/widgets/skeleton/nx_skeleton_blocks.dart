@@ -448,46 +448,36 @@ class NxSkeletonChevronBar extends StatelessWidget {
 
 // ───────────────────────────── detail ─────────────────────────────
 
-/// A record's head card (compact, left-aligned): module chip, kind line,
-/// title, people line, contact pills and (when [cta]) the lead's convert button.
+/// A record's head (profile style): centred avatar, name, kind line, people
+/// line, square action tiles and (when [cta]) the lead's convert button.
 class NxSkeletonHero extends StatelessWidget {
-  const NxSkeletonHero({super.key, this.actions = 3, this.cta = false});
+  const NxSkeletonHero({super.key, this.avatar = 72, this.actions = 4, this.cta = false});
+  final double avatar;
   final int actions;
   final bool cta;
 
   @override
   Widget build(BuildContext context) {
     return NxSkeleton(
-      child: NxSkeletonCard(
-        radius: 22,
-        margin: EdgeInsets.zero,
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            NxBone(width: 40, height: 40, radius: 12),
-            SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                NxBone(width: 110, height: 10),
-                SizedBox(height: 6),
-                NxBone(width: 180, height: 20, radius: 8),
-                SizedBox(height: 6),
-                NxBone(width: 140, height: 12),
-              ]),
-            ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Center(child: NxBone.circle(avatar)),
+        const SizedBox(height: 12),
+        const Center(child: NxBone(width: 180, height: 22, radius: 10)),
+        const SizedBox(height: 8),
+        const Center(child: NxBone(width: 110, height: 11)),
+        const SizedBox(height: 6),
+        const Center(child: NxBone(width: 140, height: 13)),
+        if (actions > 0) ...[
+          const SizedBox(height: 16),
+          Row(children: [
+            for (var i = 0; i < actions; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              const Expanded(child: NxBone(height: 62, radius: 16)),
+            ],
           ]),
-          if (actions > 0) ...[
-            const SizedBox(height: 12),
-            Row(children: [
-              for (var i = 0; i < actions; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                const Expanded(child: NxBone(height: 38, radius: 12)),
-              ],
-            ]),
-          ],
-          if (cta) ...[const SizedBox(height: 12), const NxBone(height: 44, radius: 14)],
-        ]),
-      ),
+        ],
+        if (cta) ...[const SizedBox(height: 10), const NxBone(height: 44, radius: 14)],
+      ]),
     );
   }
 }

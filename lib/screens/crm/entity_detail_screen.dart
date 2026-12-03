@@ -23,6 +23,8 @@ import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_hero_cta.dart';
 import '../../widgets/fields/nx_field_chrome.dart';
 import '../../widgets/nx_icons.dart';
+import '../../core/effects.dart';
+import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../../widgets/nx_surface_card.dart';
 import '../deep_link_loaders.dart';
@@ -832,6 +834,22 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
             row: _row,
             title: title,
             people: people,
+            // Like a profile page: the avatar shrinks and fades into the top bar as you scroll.
+            avatar: AnimatedBuilder(
+              animation: _heroScroll,
+              builder: (context, child) {
+                if (!Effects.animate(context) || !_heroScroll.hasClients) return child!;
+                final t = (_heroScroll.offset / 120).clamp(0.0, 1.0);
+                return Opacity(
+                  opacity: 1 - t * 0.9,
+                  child: Transform.translate(offset: Offset(0, 18 * t), child: Transform.scale(scale: 1 - 0.45 * t, child: child)),
+                );
+              },
+              child: Hero(tag: 'entity-${widget.module}-$_id', child: NxAvatar(label: title, size: 72)),
+            ),
+            about: _aboutKey == null ? null : '${_row[_aboutKey]}',
+            onShare: loggedIn ? _shareLink : null,
+            onAsk: loggedIn ? () => context.push(AppRoutes.aiAsk(module: widget.module, id: _id, title: title)) : null,
             status: status != null && statusOptions.isEmpty && !_journey && !reserveBar && widget.module != 'case' ? statusValueLabel(status, module: widget.module) : null,
             tags: [for (final t in _tags) t['name']?.toString() ?? ''],
             onTags: canEdit && _catalog.isNotEmpty ? _pickTags : null,
@@ -1011,8 +1029,12 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       insetBody: false,
       // Comments tab: the composer stays at the bottom and rises with the keyboard.
       bottomNavigationBar: loggedIn && !_loading && _tabsResolved() == 'comments' ? NxCommentComposer(controller: _commentsCtl, sticky: true) : null,
-      header: NxAppHeader(
-        title: title,
+      header: _FoldingHeader(
+        scroll: _heroScroll,
+        // Folded (head scrolled away): name + kind / tab line in the top bar.
+        builder: (folded) => NxAppHeader(
+        title: folded ? title : '',
+        subtitle: folded ? _barSubtitle() : '',
         automaticallyImplyLeading: !widget.embedded,
         actions: [
           // The เอกสาร tab already holds the document; the icon is only for pages without it.
@@ -1050,6 +1072,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                 if (perms.canDelete) NxHeaderMenuItem(label: 'ลบ', icon: NxI.trash, onTap: _confirmDelete),
               ]
             : null,
+      ),
       ),
       body: LayoutBuilder(
         builder: (context, box) {
@@ -1387,6 +1410,22 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
 
   bool _showSystem = false;
 
+  /// Long description shown in the head card (and left out of the field groups).
+  String? get _aboutKey {
+    for (final k in ['description', '${widget.module}_description', 'notes']) {
+      if (_hasValue(_row[k]) && '${_row[k]}'.trim().isNotEmpty) return k;
+    }
+    return null;
+  }
+
+  /// Top bar line once the head has scrolled away (changes with the tab).
+  String _barSubtitle() => switch (_tabsResolved()) {
+        'comments' => '${_comments.length} ${tr('คอมเม้นท์')}',
+        'history' => tr('ประวัติ'),
+        'activities' => tr('กิจกรรม'),
+        _ => entityKindLine(_row, widget.module),
+      };
+
   /// System fields (creator, created / modified time, numbers the server sets).
   static final _systemField = RegExp(r'^(created|modified|updated|date_entered|date_modified|createdtime|modifiedtime|modifiedby|smcreatorid|creator|created_by|updated_by|deleted|last_|rollup_)');
 
@@ -1438,6 +1477,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     final groups = <String, List<String>>{};
     var hiddenEmpty = 0;
     for (final k in all) {
+      if (k == _aboutKey) continue;
       if (k == statusKey || _systemField.hasMatch(k) || kSkipCreateColumns.contains(k)) {
         if (_hasValue(_row[k])) system.add(k);
         continue;
@@ -1784,4 +1824,20 @@ class _FieldEditSheetState extends State<_FieldEditSheet> {
       ],
     );
   }
+}
+
+/// Header that shows the record name only after the head has scrolled away.
+class _FoldingHeader extends StatelessWidget implements PreferredSizeWidget {
+  const _FoldingHeader({required this.scroll, required this.builder});
+  final ScrollController scroll;
+  final NxAppHeader Function(bool folded) builder;
+
+  @override
+  Size get preferredSize => builder(false).preferredSize;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: scroll,
+        builder: (context, _) => builder(!scroll.hasClients || scroll.positions.length != 1 || scroll.offset > 150),
+      );
 }
