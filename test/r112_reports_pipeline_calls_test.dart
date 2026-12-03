@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +11,8 @@ import 'package:nextx_mobile/core/navigation/notification_deep_link.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/services/api_client.dart';
 import 'package:nextx_mobile/screens/crm/call_log_screen.dart';
+import 'package:nextx_mobile/screens/dashboard/home_widgets.dart';
+import 'package:nextx_mobile/screens/dashboard/mobile_dashboard_screen.dart';
 import 'package:nextx_mobile/screens/crm/deal_pipeline_screen.dart';
 import 'package:nextx_mobile/screens/crm/entity_bulk_tools.dart';
 import 'package:nextx_mobile/screens/reports/dashboard_screen.dart';
@@ -310,5 +313,46 @@ void main() {
       await _settle(tester);
       expect(_body(a, 'POST /api/entity/lead/bulk-update')['budget'], 12500);
     });
+  });
+
+  group('design follow-ups', () {
+    testWidgets('pipeline without a stage picklist shows stage names in Thai', (tester) async {
+      await _pump(tester, const DealPipelineScreen(), {
+        'GET /api/entity/deal': {
+          'list': [
+            {'id': 1, 'deal_name': 'แอร์ตึก A', 'deal_stage': 'Qualification', 'amount': 1000},
+          ],
+          'meta': {'total': 1},
+        },
+      });
+      expect(find.text('คัดกรอง'), findsOneWidget);
+      expect(find.text('Qualification'), findsNothing);
+    });
+
+    test('the ทางลัด widget is offered to people who only have report menus', () {
+      const s = SessionState(accessToken: 't', userId: '7', businessId: '3', menusLoaded: true, menuKeys: ['sales-dash-forecast']);
+      expect(homeWidgetAllowed(s, 'quick'), isTrue);
+    });
+
+    for (final (keys, shown) in [(['sales-dash-forecast'], true), (['lead'], false)]) {
+      testWidgets('Home รายงาน shortcut with menus $keys', (tester) async {
+        tester.view.physicalSize = const Size(430, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        SharedPreferences.setMockInitialValues({});
+        FlutterSecureStorage.setMockInitialValues({});
+        final config = AppConfig();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        config.debugOverrideSession(SessionState(accessToken: 't', userId: '7', businessId: '3', menusLoaded: true, menuKeys: ['attendance', ...keys]));
+        config.apiClient.debugSetHttpAdapter(FakeNextxAdapter({}));
+        await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: const MaterialApp(home: Scaffold(body: MobileDashboardScreen()))));
+        for (var i = 0; i < 12; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        expect(find.text('ลงเวลา'), findsWidgets);
+        expect(find.text('รายงาน'), shown ? findsOneWidget : findsNothing);
+      });
+    }
   });
 }

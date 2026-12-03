@@ -38,6 +38,7 @@ import 'home_edit_mode.dart';
 import 'home_hero.dart';
 import 'home_isaac.dart';
 import 'home_isaac_shortcuts.dart';
+import '../reports/reports_hub_screen.dart' show reportsHubVisible;
 import 'home_ongoing_card.dart';
 import 'home_widgets.dart';
 import 'widget_gallery_sheet.dart';
@@ -853,6 +854,9 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
         const _QuickAction(NxI.calendarBlank, 'ปฏิทิน', AppRoutes.calendar),
       if (MenuAccess.allow(session, MenuAccess.job))
         const _QuickAction(NxI.wrench, 'งานบริการ', AppRoutes.jobs),
+      // Reports hub: sales / service dashboards and saved reports (same menus as the web).
+      if (reportsHubVisible(session))
+        const _QuickAction(NxI.chartBar, 'รายงาน', AppRoutes.reports),
       if (MenuAccess.allow(session, MenuAccess.mailbox))
         const _QuickAction(NxI.envelope, 'เมล', AppRoutes.mail),
       if (aiAllowed) const _QuickAction(NxI.robot, 'AI', AppRoutes.aiChat),

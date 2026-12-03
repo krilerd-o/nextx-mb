@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/status_labels.dart' show statusValueLabel;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -85,9 +86,16 @@ class _DealPipelineScreenState extends State<DealPipelineScreen> {
 
   /// Stage columns: the business's picklist order, else the standard pipeline.
   List<({String value, String label, String? color})> get _stages {
+    // A label that is just the stored value ("Qualification") reads in the app's language.
+    String label(String value, String raw) {
+      if (raw.isNotEmpty && raw != value) return raw;
+      final l = statusValueLabel(value, module: 'deal', field: 'deal_stage');
+      return l.isEmpty ? value : l;
+    }
+
     final opts = EntityRecordActions.statusOptions('deal', 'deal_stage', _picklists);
-    if (opts.isNotEmpty) return opts;
-    return [for (final s in [...kDealPipeline, kDealClosedLost]) (value: s, label: s, color: null)];
+    if (opts.isNotEmpty) return [for (final o in opts) (value: o.value, label: label(o.value, o.label), color: o.color)];
+    return [for (final s in [...kDealPipeline, kDealClosedLost]) (value: s, label: label(s, ''), color: null)];
   }
 
   String _stageOf(Map<String, dynamic> r) => '${r['deal_stage'] ?? kDealDefaultStage}';
