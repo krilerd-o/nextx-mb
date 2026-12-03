@@ -15,6 +15,7 @@ import '../../../core/i18n.dart';
 import '../../../services/location_service.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_emoji_picker.dart';
+import '../../../core/app_theme.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
 import 'chat_attachments.dart' show ChatTicker;
@@ -56,6 +57,7 @@ class ChatComposer extends StatefulWidget {
     this.hintText,
     this.extraAttach = const [],
     this.showLocation = true,
+    this.accent,
   });
 
   final TextEditingController controller;
@@ -88,6 +90,9 @@ class ChatComposer extends StatefulWidget {
   final List<ChatAttachExtra> extraAttach;
 
   final bool showLocation;
+
+  /// Tints the input (e.g. amber for internal notes).
+  final Color? accent;
 
   @override
   State<ChatComposer> createState() => _ChatComposerState();
@@ -439,7 +444,7 @@ class _ChatComposerState extends State<ChatComposer> {
       SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 8, 8),
+          padding: const EdgeInsets.fromLTRB(4, 6, 8, 8),
           child: _recording
               ? Row(key: const ValueKey('chat-recording'), children: [
                   IconButton(tooltip: tr('ยกเลิก'), icon: Icon(NxI.trash, color: cs.error), onPressed: () => _stopVoice(send: false)),
@@ -476,46 +481,61 @@ class _ChatComposerState extends State<ChatComposer> {
                   IconButton(
                     key: const ValueKey('chat-plus'),
                     tooltip: tr('แนบ'),
+                    visualDensity: VisualDensity.compact,
                     onPressed: widget.sending || editing != null ? null : _plus,
-                    icon: Icon(NxI.plus, color: cs.primary),
+                    icon: Icon(NxI.plus, color: cs.accentInk),
                   ),
                   Expanded(
-                    child: TextField(
-                      key: const ValueKey('chat-input'),
-                      controller: _c,
-                      focusNode: _focus,
-                      minLines: 1,
-                      maxLines: 6,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: tr(widget.hintText ?? 'พิมพ์ข้อความ…'),
-                        hintMaxLines: 1,
-                        filled: true,
-                        fillColor: cs.surfaceContainerHighest,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                        suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                          ...widget.extraTools,
-                          if (widget.formatting) IconButton(
-                            key: const ValueKey('chat-format'),
-                            tooltip: tr('จัดรูปแบบ'),
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(NxI.textT, size: 20, color: _showFormat ? cs.primary : cs.onSurfaceVariant),
-                            onPressed: () => setState(() => _showFormat = !_showFormat),
+                    child: Builder(builder: (context) {
+                      final dark = theme.brightness == Brightness.dark;
+                      final accent = widget.accent;
+                      final fill = accent != null
+                          ? Color.alphaBlend(accent.withValues(alpha: dark ? 0.14 : 0.10), dark ? cs.surfaceContainerHighest : cs.surface)
+                          : (dark ? cs.surfaceContainerHighest : cs.surface);
+                      final line = accent?.withValues(alpha: 0.55) ?? cs.outlineVariant.withValues(alpha: dark ? 0.0 : 0.9);
+                      final pill = BorderRadius.circular(22);
+                      // Tools step aside while typing so the text gets the room.
+                      final tools = [
+                        if (!hasText) ...widget.extraTools,
+                        if (widget.formatting) IconButton(
+                          key: const ValueKey('chat-format'),
+                          tooltip: tr('จัดรูปแบบ'),
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(NxI.textT, size: 20, color: _showFormat ? cs.accentInk : cs.onSurfaceVariant),
+                          onPressed: () => setState(() => _showFormat = !_showFormat),
+                        ),
+                        IconButton(
+                          key: const ValueKey('chat-emoji'),
+                          tooltip: tr('อิโมจิ'),
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(NxI.smiley, size: 20, color: cs.onSurfaceVariant),
+                          onPressed: _emoji,
+                        ),
+                      ];
+                      return TextField(
+                        key: const ValueKey('chat-input'),
+                        controller: _c,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 6,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          hintText: tr(widget.hintText ?? 'พิมพ์ข้อความ…'),
+                          hintMaxLines: 1,
+                          filled: true,
+                          fillColor: fill,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.fromLTRB(16, 11, 4, 11),
+                          border: OutlineInputBorder(borderRadius: pill, borderSide: BorderSide(color: line)),
+                          enabledBorder: OutlineInputBorder(borderRadius: pill, borderSide: BorderSide(color: line)),
+                          focusedBorder: OutlineInputBorder(borderRadius: pill, borderSide: BorderSide(color: accent ?? cs.primary.withValues(alpha: dark ? 0.0 : 0.45), width: 1.2)),
+                          suffixIcon: Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: tools),
                           ),
-                          IconButton(
-                            key: const ValueKey('chat-emoji'),
-                            tooltip: tr('อิโมจิ'),
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(NxI.smiley, size: 20, color: cs.onSurfaceVariant),
-                            onPressed: _emoji,
-                          ),
-                        ]),
-                      ),
-                    ),
+                        ),
+                      );
+                    }),
                   ),
                   const SizedBox(width: 4),
                   AnimatedSwitcher(

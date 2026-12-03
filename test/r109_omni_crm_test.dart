@@ -360,7 +360,7 @@ void main() {
 
     testWidgets('assignee: chip opens the picker; pick a teammate', (tester) async {
       final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _single));
-      expect(find.textContaining('ผู้รับผิดชอบ · คุณซี'), findsOneWidget);
+      expect(find.text('คุณซี'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const ValueKey('omni-strip-assignee')));
       await _settle(tester, 3);
       await tester.tap(find.byKey(const ValueKey('omni-strip-assignee')));
@@ -371,7 +371,7 @@ void main() {
       await _settle(tester, 10);
       final patch = _json(a.calls.lastWhere((c) => c.method == 'PATCH'));
       expect(patch['assigned_user_id'], 4);
-      expect(find.textContaining('ผู้รับผิดชอบ · กานต์'), findsOneWidget);
+      expect(find.text('กานต์'), findsOneWidget);
       await _settle(tester, 50);
     });
 
@@ -392,6 +392,9 @@ void main() {
       await _settle(tester, 4);
       expect(find.byKey(const ValueKey('omni-case-501')), findsNothing);
       expect(find.byKey(const ValueKey('omni-case-503')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-cases-account-menu')));
+      await tester.tap(find.byKey(const ValueKey('omni-cases-account-menu')));
+      await _settle(tester, 8);
       await tester.tap(find.byKey(const ValueKey('omni-cases-unlink')));
       await _settle(tester, 10);
       expect(_json(a.calls.lastWhere((c) => c.method == 'PATCH')), {'crm_related_module': null, 'crm_related_id': null, 'crm_related_label': null});
@@ -403,7 +406,7 @@ void main() {
       await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group));
       await tester.tap(find.byKey(const ValueKey('omni-conv-more')));
       await _settle(tester, 8);
-      for (final k in ['suggest', 'cases', 'person', 'assign', 'pin', 'mute', 'crm', 'refresh']) {
+      for (final k in ['search', 'suggest', 'cases', 'person', 'assign', 'pin', 'mute', 'refresh']) {
         expect(find.byKey(ValueKey('omni-more-$k')), findsOneWidget, reason: k);
       }
       await tester.tap(find.byKey(const ValueKey('omni-more-assign')));
@@ -475,7 +478,7 @@ void main() {
           'sync_meta': {'roster_count': 5, 'sender_count': 2},
         },
       });
-      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-header')));
       await _settle(tester, 14);
       await tester.scrollUntilVisible(find.byKey(const ValueKey('omni-members-stats')), 200, scrollable: find.byType(Scrollable).last);
       await _settle(tester, 3);
@@ -537,6 +540,9 @@ void main() {
       await _settle(tester, 3);
       await tester.tap(find.byKey(const ValueKey('omni-strip-cases')));
       await _settle(tester, 12);
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-cases-account-menu')));
+      await tester.tap(find.byKey(const ValueKey('omni-cases-account-menu')));
+      await _settle(tester, 8);
       await tester.tap(find.byKey(const ValueKey('omni-cases-change')));
       await _settle(tester, 14);
       expect(a.calls.lastWhere((c) => c.method == 'GET' && c.path == '/api/entity/account').queryParameters['q'], 'สมชาย');
@@ -580,7 +586,7 @@ void main() {
       await _settle(tester, 8);
       expect(find.byKey(const ValueKey('omni-more-store')), findsOneWidget);
       expect(find.byKey(const ValueKey('omni-more-orders')), findsOneWidget);
-      expect(find.text('รูปภาพในแชท (1)'), findsOneWidget);
+      expect(find.text('รูปภาพ 1'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('omni-more-images')));
       await _settle(tester, 10);
       expect(find.byKey(const ValueKey('omni-gallery')), findsOneWidget);

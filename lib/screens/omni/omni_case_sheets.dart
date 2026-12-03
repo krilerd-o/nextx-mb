@@ -157,6 +157,7 @@ class _SuggestSheetState extends State<_SuggestSheet> {
   static const _scopeKey = 'omni_case_suggest_scope';
   OmniSuggestScope _scope = const OmniSuggestScope();
   final _extra = TextEditingController();
+  var _showOpts = false;
   OmniCaseSuggestResult? _result;
   bool _loading = false;
   Object? _error;
@@ -281,11 +282,19 @@ class _SuggestSheetState extends State<_SuggestSheet> {
           title: 'AI แนะนำเคส',
           subtitle: r == null ? tr('ไอแซคอ่านแชทแล้วแยกเรื่องที่ควรเปิดเคส') : '${tr('อ่าน')} ${r.analyzed} ${tr('ข้อความ')} · $waiting ${tr('เรื่องรอเปิด')}',
           actions: [
+            IconButton(
+              key: const ValueKey('omni-suggest-more'),
+              tooltip: tr('บริบทและตัวเลือกเพิ่มเติม'),
+              isSelected: _showOpts,
+              onPressed: () => setState(() => _showOpts = !_showOpts),
+              icon: Icon(NxI.slidersHorizontal, color: _showOpts ? cs.accentInk : null),
+            ),
             IconButton(key: const ValueKey('omni-suggest-refresh'), tooltip: tr('วิเคราะห์อีกครั้ง'), onPressed: _loading ? null : _run, icon: const Icon(NxI.arrowsClockwise)),
           ],
         ),
         SizedBox(
           height: 40,
+          width: double.infinity,
           child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(children: [
             for (final (k, l) in kOmniSuggestRanges)
               Padding(
@@ -294,21 +303,25 @@ class _SuggestSheetState extends State<_SuggestSheet> {
                   key: ValueKey('omni-suggest-range-$k'),
                   label: Text(k == 'custom' && _scope.range == 'custom' && _scope.since != null ? '${_scope.since!.day}/${_scope.since!.month} – ${(_scope.until ?? _scope.since!).day}/${(_scope.until ?? _scope.since!).month}' : tr(l)),
                   avatar: k == 'custom' ? const Icon(NxI.calendarBlank, size: 16) : null,
+                  showCheckmark: false,
+                  visualDensity: VisualDensity.compact,
                   selected: _scope.range == k,
                   onSelected: _loading ? null : (_) => _pickRange(k),
                 ),
               ),
           ])),
         ),
-        Theme(
-          data: theme.copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            key: const ValueKey('omni-suggest-more'),
-            tilePadding: const EdgeInsets.symmetric(horizontal: 20),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            leading: const Icon(NxI.slidersHorizontal, size: 20),
-            title: Text(tr('บริบทและตัวเลือกเพิ่มเติม'), style: theme.textTheme.bodyMedium),
-            children: [
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          alignment: Alignment.topCenter,
+          child: !_showOpts
+              ? const SizedBox(width: double.infinity)
+              : Container(
+                  key: const ValueKey('omni-suggest-options'),
+                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                  decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(16), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6))),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
               TextField(
                 key: const ValueKey('omni-suggest-extra'),
                 controller: _extra,
@@ -346,9 +359,10 @@ class _SuggestSheetState extends State<_SuggestSheet> {
                   label: Text(tr('วิเคราะห์ตามตัวเลือกนี้')),
                 ),
               ),
-            ],
-          ),
+            ]),
+                ),
         ),
+        const SizedBox(height: 6),
         if (_stale)
           Container(
             key: const ValueKey('omni-suggest-stale'),
@@ -489,6 +503,7 @@ class _SuggestSheetState extends State<_SuggestSheet> {
                     )
                   : FilledButton.icon(
                       key: ValueKey('omni-suggest-open-${s.key}'),
+                      style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, elevation: 0, shadowColor: Colors.transparent),
                       onPressed: () => _open(s),
                       icon: const Icon(NxI.plus, size: 18),
                       label: Text(tr('เปิดเคส')),
@@ -671,7 +686,7 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             child: Row(children: [
               Expanded(child: Text(tr('เคสของลูกค้ารายนี้'), style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant))),
-              if (_canCases) FilledButton.tonalIcon(key: const ValueKey('omni-cases-new'), onPressed: _newCase, icon: const Icon(NxI.plus, size: 18), label: Text(tr('เคสใหม่'))),
+              if (_canCases) FilledButton.tonalIcon(key: const ValueKey('omni-cases-new'), style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, elevation: 0, shadowColor: Colors.transparent), onPressed: _newCase, icon: const Icon(NxI.plus, size: 18), label: Text(tr('เคสใหม่'))),
             ]),
           ),
           SizedBox(
@@ -770,42 +785,43 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
       elevation: 0,
       color: cs.primaryContainer.withValues(alpha: 0.45),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 6, 8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('omni-cases-open-account'),
+        onTap: () => context.push(AppRoutes.crmRecord('account', _c.crmId!)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+          child: Row(children: [
             CircleAvatar(radius: 20, backgroundColor: cs.primary, child: Icon(NxI.buildings, color: cs.onPrimary, size: 20)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(name, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                if (meta.isNotEmpty) Text(meta, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                if (meta.isNotEmpty) Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ]),
             ),
-          ]),
-          const SizedBox(height: 6),
-          Wrap(spacing: 4, children: [
-            TextButton.icon(
-              key: const ValueKey('omni-cases-open-account'),
-              onPressed: () => context.push(AppRoutes.crmRecord('account', _c.crmId!)),
-              icon: const Icon(NxI.arrowSquareOut, size: 16),
-              label: Text(tr('เปิด Account')),
-            ),
-            TextButton.icon(
-              key: const ValueKey('omni-cases-change'),
-              onPressed: _busy ? null : _link,
-              icon: const Icon(NxI.arrowsLeftRight, size: 16),
-              label: Text(tr('เปลี่ยน')),
-            ),
-            TextButton.icon(
-              key: const ValueKey('omni-cases-unlink'),
-              style: TextButton.styleFrom(foregroundColor: cs.error),
-              onPressed: _busy ? null : () => _patch({'crm_related_module': null, 'crm_related_id': null, 'crm_related_label': null}, 'เลิกผูกแล้ว'),
-              icon: const Icon(NxI.unlink, size: 16),
-              label: Text(tr('เลิกผูก')),
+            PopupMenuButton<String>(
+              key: const ValueKey('omni-cases-account-menu'),
+              tooltip: tr('เพิ่มเติม'),
+              enabled: !_busy,
+              icon: Icon(NxI.dotsThreeVertical, color: cs.onSurfaceVariant),
+              onSelected: (v) {
+                if (v == 'open') context.push(AppRoutes.crmRecord('account', _c.crmId!));
+                if (v == 'change') _link();
+                if (v == 'unlink') _patch({'crm_related_module': null, 'crm_related_id': null, 'crm_related_label': null}, 'เลิกผูกแล้ว');
+              },
+              itemBuilder: (ctx) => [
+                PopupMenuItem(value: 'open', child: Row(children: [const Icon(NxI.arrowSquareOut, size: 18), const SizedBox(width: 10), Text(tr('เปิด Account'))])),
+                PopupMenuItem(key: const ValueKey('omni-cases-change'), value: 'change', child: Row(children: [const Icon(NxI.arrowsLeftRight, size: 18), const SizedBox(width: 10), Text(tr('เปลี่ยน Account'))])),
+                PopupMenuItem(
+                  key: const ValueKey('omni-cases-unlink'),
+                  value: 'unlink',
+                  child: Row(children: [Icon(NxI.unlink, size: 18, color: cs.error), const SizedBox(width: 10), Text(tr('เลิกผูก'), style: TextStyle(color: cs.error))]),
+                ),
+              ],
             ),
           ]),
-        ]),
+        ),
       ),
     );
   }

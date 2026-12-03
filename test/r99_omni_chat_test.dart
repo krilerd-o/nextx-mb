@@ -385,7 +385,7 @@ void main() {
 
     testWidgets('info sheet: pin and assign; unknown platforms are read only', (tester) async {
       final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
-      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-header')));
       await _settle(tester, 8);
       await _tapIn(tester, 'omni-info-pin');
       await _settle(tester, 6);
@@ -588,7 +588,7 @@ void main() {
     testWidgets('bot provider choice while the chatbot is on', (tester) async {
       final bot = _conv(11, name: 'สมชาย', bot: true);
       final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: bot), extra: {'GET /api/social/conversations/11': bot});
-      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-header')));
       await _settle(tester, 10);
       await tester.scrollUntilVisible(find.byKey(const ValueKey('omni-bot-provider-kati')), 120, scrollable: find.byType(Scrollable).last);
       await _settle(tester, 3);
@@ -692,6 +692,8 @@ void main() {
         'POST /api/social/conversations/11/notes': {'message': {'id': 102, 'direction': 'note', 'message_type': 'note', 'content': '@สมศรี ใจดี ช่วยดูหน่อย', 'sent_at': _iso(Duration.zero)}},
       });
       expect(find.byKey(const ValueKey('omni-note-101')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-strip-status')));
+      await _settle(tester, 6);
       await tester.tap(find.byKey(const ValueKey('omni-strip-close')));
       await _settle(tester, 8);
       await tester.tap(find.byKey(const ValueKey('omni-close-skip')));
@@ -719,7 +721,7 @@ void main() {
       final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: {..._convs[0], 'labels': ['VIP']}), extra: {
         'GET /api/social/settings': {'settings': {'labels': [{'name': 'VIP', 'color': '#F59E0B'}, {'name': 'สนใจ', 'color': '#10B981'}]}},
       });
-      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-header')));
       await _settle(tester, 10);
       await tester.tap(find.byKey(const ValueKey('omni-info-label-สนใจ')));
       await _settle(tester, 6);
@@ -797,6 +799,8 @@ void main() {
       final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]), extra: {
         'GET /api/social/settings': {'settings': {'close_reasons': ['ขายได้', 'ราคาสูง']}},
       });
+      await tester.tap(find.byKey(const ValueKey('omni-strip-status')));
+      await _settle(tester, 6);
       await tester.tap(find.byKey(const ValueKey('omni-strip-close')));
       await _settle(tester, 8);
       await tester.tap(find.byKey(const ValueKey('omni-close-reason-ราคาสูง')));
@@ -850,7 +854,7 @@ void main() {
 
     testWidgets('mute this chat from customer info', (tester) async {
       final (a, _) = await _pump(tester, OmniConversationScreen(conversationId: '11', initial: _convs[0]));
-      await tester.tap(find.byKey(const ValueKey('omni-conv-info')));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-header')));
       await _settle(tester, 10);
       await _tapIn(tester, 'omni-info-mute');
       await _settle(tester, 6);
