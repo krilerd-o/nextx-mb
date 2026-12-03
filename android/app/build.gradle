@@ -117,4 +117,11 @@ gradle.taskGraph.whenReady { graph ->
             "or set NX_ALLOW_DEBUG_SIGNING=1 for an internal debug-signed APK."
         )
     }
+    // A store build without Firebase config starts with push notifications silently off.
+    if (!releaseTasks.isEmpty() && !file("google-services.json").exists() && System.getenv("NX_ALLOW_NO_PUSH") != "1") {
+        throw new GradleException(
+            "android/app/google-services.json not found — push notifications would be off in this build. " +
+            "Add it (see docs/PUSH_SETUP.md), or set NX_ALLOW_NO_PUSH=1 for an internal build without push."
+        )
+    }
 }

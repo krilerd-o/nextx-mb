@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_config.dart';
 import '../../core/nx_page_route.dart';
@@ -19,6 +18,7 @@ import '../../widgets/nx_split_view.dart';
 import '../../core/nx_breakpoint.dart';
 import '../../widgets/nx_icons.dart';
 import '../../core/i18n.dart';
+import '../../core/nx_launch.dart';
 
 class CallLogScreen extends StatefulWidget {
   const CallLogScreen({super.key});
@@ -173,10 +173,7 @@ class _CallLogResultScreenState extends State<CallLogResultScreen> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: () async {
-                          final uri = Uri(scheme: 'tel', path: phone);
-                          if (await canLaunchUrl(uri)) {
-                            await launchUrl(uri);
-                          }
+                          await nxLaunch(context, Uri(scheme: 'tel', path: phone));
                         },
                         icon: const Icon(NxI.phone),
                         label: Text(tr('โทร $phone')),

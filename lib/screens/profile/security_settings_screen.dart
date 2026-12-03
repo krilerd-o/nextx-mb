@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -74,7 +75,8 @@ class SecuritySettingsScreen extends StatelessWidget {
             ],
           ),
         ),
-        SettingsAppear(
+        // Debug tools (push token, 2FA stub) — never in store builds.
+        if (!kReleaseMode) SettingsAppear(
           index: i++,
           child: SettingsGroup(
             title: 'ขั้นสูง',

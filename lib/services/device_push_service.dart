@@ -418,7 +418,7 @@ class DevicePushService {
     final token = await messaging.getToken().timeout(limit);
     if (token != null && token.isNotEmpty) {
       await saveToken(token);
-      debugPrint('[push] FCM token $token');
+      if (kDebugMode) debugPrint('[push] FCM token $token');
     }
   }
 }

@@ -280,7 +280,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Firebase reads GoogleService-Info.plist from the app bundle (push token on iOS).\n# CI writes the file from a secret; it is git-ignored, so copy it only when present\n# (a plain Resources entry would break every build without the secret).\nSRC=\"${PROJECT_DIR}/Runner/GoogleService-Info.plist\"\nDST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nif [ -f \"$SRC\" ]; then\n  cp -f \"$SRC\" \"$DST\"\n  echo \"Bundled GoogleService-Info.plist\"\nelse\n  rm -f \"$DST\"\n  echo \"warning: Runner/GoogleService-Info.plist not found - push notifications are off in this build.\"\nfi\n";
+			shellScript = "# Firebase reads GoogleService-Info.plist from the app bundle (push token on iOS).\n# CI writes the file from a secret; it is git-ignored, so copy it only when present\n# (a plain Resources entry would break every build without the secret).\nSRC=\"${PROJECT_DIR}/Runner/GoogleService-Info.plist\"\nDST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nif [ -f \"$SRC\" ]; then\n  cp -f \"$SRC\" \"$DST\"\n  echo \"Bundled GoogleService-Info.plist\"\nelse\n  rm -f \"$DST\"\n  if [ \"$CONFIGURATION\" = \"Release\" ] && [ \"$NX_ALLOW_NO_PUSH\" != \"1\" ]; then\n    echo \"error: Runner/GoogleService-Info.plist not found - a store build would ship with push off (set NX_ALLOW_NO_PUSH=1 for an internal build).\"\n    exit 1\n  fi\n  echo \"warning: Runner/GoogleService-Info.plist not found - push notifications are off in this build.\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
