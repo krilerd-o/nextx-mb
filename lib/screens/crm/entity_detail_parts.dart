@@ -353,6 +353,9 @@ class EntityQuickActions extends StatelessWidget {
               // Dark: a light lift so the tiles stand off the page (surface tones match the background).
               color: dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.07), cs.surface) : cs.surface,
               borderRadius: BorderRadius.circular(16),
+              // A soft lift so the tiles read as buttons, like the app's other buttons.
+              elevation: dark ? 1 : 1.5,
+              shadowColor: Colors.black.withValues(alpha: dark ? 0.6 : 0.12),
               child: InkWell(
                 key: ValueKey('quick-$id'),
                 borderRadius: BorderRadius.circular(16),
