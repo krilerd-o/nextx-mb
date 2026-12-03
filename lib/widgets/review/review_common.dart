@@ -91,6 +91,64 @@ class ReviewPill extends StatelessWidget {
   }
 }
 
+/// "เกินกำหนด" — a follow-up still open after its due date.
+class ReviewOverduePill extends StatelessWidget {
+  const ReviewOverduePill({super.key});
+
+  @override
+  Widget build(BuildContext context) => ReviewPill(icon: NxI.clockCountdown, label: tr('เกินกำหนด'), color: kReviewBad);
+}
+
+/// List-card chip `★ 4` (red / orange tint at ≤ 2; a small "เกินกำหนด" dot
+/// when the follow-up is overdue).
+class ReviewScoreChip extends StatelessWidget {
+  const ReviewScoreChip({super.key, required this.score, this.overdue = false});
+  final int score;
+  final bool overdue;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final low = score <= 2;
+    final c = low ? (score <= 1 ? kReviewBad : const Color(0xFFEA580C)) : cs.onSurface;
+    final chip = Container(
+      padding: const EdgeInsets.fromLTRB(7, 3, 8, 3),
+      decoration: BoxDecoration(
+        color: low ? c.withValues(alpha: 0.13) : cs.surfaceContainerHighest.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(NxI.starFill, size: 12, color: low ? c : kNxStarColor),
+        const SizedBox(width: 3),
+        Text('$score', style: theme.textTheme.labelSmall?.copyWith(color: c, fontWeight: FontWeight.w800)),
+      ]),
+    );
+    return Semantics(
+      label: '${tr('คะแนนรีวิว')} $score/5${overdue ? ' · ${tr('เกินกำหนด')}' : ''}',
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        chip,
+        if (overdue) ...[
+          const SizedBox(width: 4),
+          Tooltip(
+            message: tr('ติดตามเกินกำหนด'),
+            child: Container(
+              key: const ValueKey('review-score-overdue'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              decoration: BoxDecoration(color: kReviewBad, borderRadius: BorderRadius.circular(99)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(NxI.clockCountdown, size: 11, color: Colors.white),
+                const SizedBox(width: 3),
+                Text(tr('เกินกำหนด'), style: theme.textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 10)),
+              ]),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
+}
+
 /// Aspect score chip: `ความตรงเวลา ★4`.
 class ReviewAspectChip extends StatelessWidget {
   const ReviewAspectChip({super.key, required this.label, required this.score});

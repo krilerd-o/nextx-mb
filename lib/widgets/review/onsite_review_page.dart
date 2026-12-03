@@ -10,12 +10,18 @@ import 'nx_star_rating.dart';
 import 'review_common.dart';
 
 /// What blocks sending an on-site score: no stars, or no comment while the
-/// score is below the business' `comment_required_below`. null = OK.
-String? onsiteReviewError({required int score, required String comment, required int commentRequiredBelow}) {
+/// score is below the business' `comment_required_below` (6 = always
+/// required). A switched-off comment box ([commentEnabled] false) is never
+/// required. null = OK.
+String? onsiteReviewError({required int score, required String comment, required int commentRequiredBelow, bool commentEnabled = true}) {
   if (score < 1) return 'กรุณาเลือกคะแนน';
-  if (score < commentRequiredBelow && comment.trim().isEmpty) return 'กรุณาบอกเหตุผลเพิ่มเติม';
+  if (!commentEnabled || commentRequiredBelow <= 0 || comment.trim().isNotEmpty) return null;
+  if (commentRequiredBelow > 5) return 'กรุณากรอกความคิดเห็น';
+  if (score < commentRequiredBelow) return 'กรุณาบอกเหตุผลเพิ่มเติม';
   return null;
 }
+
+const _commentErrors = {'กรุณากรอกความคิดเห็น', 'กรุณาบอกเหตุผลเพิ่มเติม'};
 
 /// Full-screen page the customer scores on the staff's phone ("ให้ลูกค้าให้
 /// คะแนนตอนนี้" / after signing). Returns the saved review, or null.
@@ -55,7 +61,9 @@ class _OnsiteReviewPageState extends State<OnsiteReviewPage> {
   ServiceReview? _done;
 
   ReviewConfig get _cfg => widget.data.config;
-  bool get _commentRequired => _score > 0 && _score < _cfg.commentRequiredBelow;
+  bool get _commentRequired => _cfg.commentAlways || _cfg.commentRequiredFor(_score);
+
+  String? _error() => onsiteReviewError(score: _score, comment: _comment.text, commentRequiredBelow: _cfg.commentRequiredBelow, commentEnabled: _cfg.comment);
 
   @override
   void dispose() {
@@ -77,7 +85,7 @@ class _OnsiteReviewPageState extends State<OnsiteReviewPage> {
       _tried = true;
       _serverError = null;
     });
-    final err = onsiteReviewError(score: _score, comment: _comment.text, commentRequiredBelow: _cfg.commentRequiredBelow);
+    final err = _error();
     if (err != null) {
       HapticFeedback.heavyImpact();
       return;
@@ -87,10 +95,10 @@ class _OnsiteReviewPageState extends State<OnsiteReviewPage> {
       'overall_score': _score,
       'aspects': Map<String, int>.of(_aspects),
       'tags': _tags.toList(),
-      'comment': _comment.text.trim(),
+      'comment': _cfg.comment ? _comment.text.trim() : '',
       if (_cfg.nps && _nps != null) 'nps': _nps,
-      'contact_request': _contact,
-      'reviewer_name': _name.text.trim(),
+      'contact_request': _cfg.contactRequest && _contact,
+      if (_cfg.reviewerName) 'reviewer_name': _name.text.trim(),
       'channel': widget.channel,
     };
     try {
@@ -104,10 +112,10 @@ class _OnsiteReviewPageState extends State<OnsiteReviewPage> {
               overallScore: _score,
               aspects: Map<String, int>.of(_aspects),
               tags: _tags.toList(),
-              comment: _comment.text,
+              comment: _cfg.comment ? _comment.text : '',
               nps: _cfg.nps ? _nps : null,
-              contactRequest: _contact,
-              reviewerName: _name.text,
+              contactRequest: _cfg.contactRequest && _contact,
+              reviewerName: _cfg.reviewerName ? _name.text : null,
               channel: widget.channel,
             );
       }
@@ -174,7 +182,9 @@ class _OnsiteReviewPageState extends State<OnsiteReviewPage> {
   }
 
   Widget _form(ThemeData theme, ColorScheme cs, String head) {
-    final err = _tried ? onsiteReviewError(score: _score, comment: _comment.text, commentRequiredBelow: _cfg.commentRequiredBelow) : null;
+    final err = _tried ? _error() : null;
+    final required = _commentRequired;
+    final commentTitle = _cfg.commentLabel.isNotEmpty ? _cfg.commentLabel : tr(required ? 'บอกเราเพิ่มเติม' : 'ความคิดเห็นเพิ่มเติม');
     final tags = _score > 0 ? _cfg.tagsFor(_score) : const <String>[];
     final label = theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: cs.onSurface);
     return Column(children: [
@@ -229,22 +239,24 @@ class _OnsiteReviewPageState extends State<OnsiteReviewPage> {
                   ),
               ]),
             ],
-            const SizedBox(height: 20),
-            Text(_commentRequired ? tr('บอกเราเพิ่มเติม (จำเป็น)') : tr('ความคิดเห็นเพิ่มเติม'), style: label),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('onsite-comment'),
-              controller: _comment,
-              minLines: 3,
-              maxLines: 6,
-              onChanged: (_) {
-                if (_tried) setState(() {});
-              },
-              decoration: InputDecoration(
-                hintText: tr('เล่าให้เราฟังสักนิด…'),
-                errorText: err == 'กรุณาบอกเหตุผลเพิ่มเติม' ? tr(err!) : null,
+            if (_cfg.comment) ...[
+              const SizedBox(height: 20),
+              Text(required ? '$commentTitle (${tr('จำเป็น')})' : commentTitle, key: const ValueKey('onsite-comment-label'), style: label),
+              const SizedBox(height: 8),
+              TextField(
+                key: const ValueKey('onsite-comment'),
+                controller: _comment,
+                minLines: 3,
+                maxLines: 6,
+                onChanged: (_) {
+                  if (_tried) setState(() {});
+                },
+                decoration: InputDecoration(
+                  hintText: tr('เล่าให้เราฟังสักนิด…'),
+                  errorText: _commentErrors.contains(err) ? tr(err!) : null,
+                ),
               ),
-            ),
+            ],
             if (_cfg.nps) ...[
               const SizedBox(height: 20),
               Text(tr('คุณจะแนะนำเราให้คนรู้จักไหม? (0–10)'), style: label),
@@ -261,21 +273,25 @@ class _OnsiteReviewPageState extends State<OnsiteReviewPage> {
                   ),
               ]),
             ],
-            const SizedBox(height: 14),
-            CheckboxListTile(
-              key: const ValueKey('onsite-contact'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _contact,
-              onChanged: (v) => setState(() => _contact = v ?? false),
-              title: Text(tr('ขอให้ติดต่อกลับ')),
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              key: const ValueKey('onsite-name'),
-              controller: _name,
-              decoration: InputDecoration(labelText: tr('ชื่อลูกค้า')),
-            ),
+            if (_cfg.contactRequest) ...[
+              const SizedBox(height: 14),
+              CheckboxListTile(
+                key: const ValueKey('onsite-contact'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _contact,
+                onChanged: (v) => setState(() => _contact = v ?? false),
+                title: Text(tr('ขอให้ติดต่อกลับ')),
+              ),
+            ],
+            if (_cfg.reviewerName) ...[
+              SizedBox(height: _cfg.contactRequest ? 6 : 20),
+              TextField(
+                key: const ValueKey('onsite-name'),
+                controller: _name,
+                decoration: InputDecoration(labelText: tr('ชื่อลูกค้า')),
+              ),
+            ],
             if (_serverError != null) ...[
               const SizedBox(height: 12),
               Text(_serverError!, key: const ValueKey('onsite-server-error'), style: theme.textTheme.bodyMedium?.copyWith(color: cs.error)),
@@ -285,13 +301,25 @@ class _OnsiteReviewPageState extends State<OnsiteReviewPage> {
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-        child: FilledButton.icon(
-          key: const ValueKey('onsite-submit'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-          onPressed: _busy ? null : _send,
-          icon: _busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(NxI.paperPlaneTilt),
-          label: Text(tr('ส่งคะแนน')),
-        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          FilledButton.icon(
+            key: const ValueKey('onsite-submit'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+            onPressed: _busy ? null : _send,
+            icon: _busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(NxI.paperPlaneTilt),
+            label: Text(tr('ส่งคะแนน')),
+          ),
+          if (_cfg.privacyText.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _cfg.privacyText,
+                key: const ValueKey('onsite-privacy'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+        ]),
       ),
     ]);
   }

@@ -6,7 +6,9 @@ import 'package:provider/provider.dart';
 import '../../core/app_config.dart';
 import '../../core/app_version.dart';
 import '../../core/i18n.dart';
+import '../../core/menu_access.dart';
 import '../../core/navigation/app_routes.dart';
+import '../../core/navigation/route_access.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/ui_font.dart';
 import '../../services/api_client.dart';
@@ -19,6 +21,7 @@ import '../hub/package_picker_screen.dart' show kPackageHints;
 import '../spaces/add_space_sheet.dart';
 import '../spaces/space_switcher.dart';
 import '../../widgets/nx_workspace_switcher.dart' show showWorkspaceSwitcherSheet;
+import '../../widgets/review/review_stats_cards.dart';
 import 'my_signatures_screen.dart';
 import 'notification_prefs_screen.dart';
 import 'profile_manage_screen.dart';
@@ -148,6 +151,9 @@ class _ProfileHubScreenState extends State<ProfileHubScreen> {
       ],
       children: [
         SettingsAppear(index: i++, child: _Hero(onPhoto: () => _photo(config))),
+
+        // ── คะแนนของฉัน: technicians / agents who have been reviewed.
+        const _MyReviewScore(),
 
         // ── โปรไฟล์: manage my profile (info, phone, close account, edit).
         SettingsAppear(
@@ -524,6 +530,42 @@ class _Hero extends StatelessWidget {
         // Language right here: TH | EN (จัดการโปรไฟล์ lives in its own section below).
         _LanguageToggle(code: context.select((AppConfig c) => c.uiLocaleCode), onChanged: context.read<AppConfig>().setUiLocaleCode),
       ]),
+    );
+  }
+}
+
+/// "คะแนนของฉัน" (`GET /api/service-review/me`) — only for users with the
+/// case or job menu and at least one submitted review; hidden on any error.
+/// Tap opens the review queue when the user may open it.
+class _MyReviewScore extends StatefulWidget {
+  const _MyReviewScore();
+
+  @override
+  State<_MyReviewScore> createState() => _MyReviewScoreState();
+}
+
+class _MyReviewScoreState extends State<_MyReviewScore> {
+  Map<String, dynamic>? _stats;
+
+  @override
+  void initState() {
+    super.initState();
+    final config = context.read<AppConfig>();
+    final s = config.session;
+    if (!config.isLoggedIn || (s.menusLoaded && !MenuAccess.any(s, const [MenuAccess.caseKey, MenuAccess.job]))) return;
+    config.apiClient.getMyReviewStats().then((v) {
+      if (mounted) setState(() => _stats = v);
+    }, onError: (_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!MyReviewScoreCard.hasData(_stats)) return const SizedBox.shrink();
+    final session = context.watch<AppConfig>().session;
+    final canOpen = accessRedirectFor(session, AppRoutes.serviceReview) == null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: MyReviewScoreCard(stats: _stats!, onTap: canOpen ? () => context.push(AppRoutes.serviceReview) : null),
     );
   }
 }

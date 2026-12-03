@@ -14,6 +14,7 @@ class NxEntityRow extends StatelessWidget {
     this.meta,
     this.onTap,
     this.onLongPress,
+    this.accessory,
   });
 
   final String title;
@@ -21,6 +22,9 @@ class NxEntityRow extends StatelessWidget {
   final String? meta;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+
+  /// Small extra under the subtitle (e.g. the review score chip).
+  final Widget? accessory;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +59,10 @@ class NxEntityRow extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (accessory != null) ...[
+                  const SizedBox(height: 4),
+                  accessory!,
+                ],
               ],
             ),
           ),
@@ -79,6 +87,7 @@ class NxEntityRow extends StatelessWidget {
     String? module,
     VoidCallback? onTap,
     VoidCallback? onLongPress,
+    Widget? accessory,
   }) {
     return NxEntityRow(
       title: entityTitle(row, module: module),
@@ -86,6 +95,7 @@ class NxEntityRow extends StatelessWidget {
       meta: entityWhen(row) ?? entityStatus(row),
       onTap: onTap,
       onLongPress: onLongPress,
+      accessory: accessory,
     );
   }
 }

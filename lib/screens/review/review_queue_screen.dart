@@ -16,13 +16,15 @@ import '../../widgets/nx_surface_card.dart';
 import '../../widgets/review/follow_up_sheet.dart';
 import '../../widgets/review/nx_star_rating.dart';
 import '../../widgets/review/review_common.dart';
+import '../../widgets/review/review_stats_cards.dart';
 import '../deep_link_loaders.dart';
 
 /// Tabs of the review queue: (view, label).
-const kReviewQueueViews = [('follow_up', 'รอติดตาม'), ('qa_pending', 'รอตรวจ'), ('qa_fix', 'ต้องแก้ไข')];
+const kReviewQueueViews = [('follow_up', 'รอติดตาม'), ('overdue', 'เกินกำหนด'), ('qa_pending', 'รอตรวจ'), ('qa_fix', 'ต้องแก้ไข')];
 
 /// "รีวิวบริการ": low scores to follow up, jobs waiting for QA and jobs QA
-/// sent back — tap a row to open the case / job. "คะแนนของฉัน" on top.
+/// sent back — tap a row to open the case / job. The team overview
+/// (supervisors) and "คะแนนของฉัน" on top of the first tab.
 class ReviewQueueScreen extends StatelessWidget {
   const ReviewQueueScreen({super.key, this.initialView});
   final String? initialView;
@@ -39,6 +41,8 @@ class ReviewQueueScreen extends StatelessWidget {
         headerBottom: TabBar(
           key: const ValueKey('review-queue-tabs'),
           dividerColor: Colors.transparent,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [for (final v in kReviewQueueViews) Tab(text: tr(v.$2))],
         ),
         body: TabBarView(children: [
@@ -67,6 +71,9 @@ class _ReviewQueueListState extends State<ReviewQueueList> {
   Object? _error;
   Map<String, dynamic>? _me;
 
+  /// Team overview; null when hidden (no review menu → 403, or failed).
+  ReviewSummaryStats? _summary;
+
   @override
   void initState() {
     super.initState();
@@ -93,11 +100,11 @@ class _ReviewQueueListState extends State<ReviewQueueList> {
       final page = next ? _page + 1 : 1;
       final r = await api.getReviewQueue(view: widget.view, page: page);
       if (widget.showMine && !next) {
-        try {
-          _me = await api.getMyReviewStats();
-        } catch (_) {
-          _me = null;
-        }
+        Future<T?> quiet<T>(Future<T> f) => f.then<T?>((v) => v).catchError((Object _) => null);
+        final me = quiet(api.getMyReviewStats());
+        final summary = quiet(api.getReviewSummary());
+        _me = await me;
+        _summary = await summary;
       }
       if (!mounted) return;
       setState(() {
@@ -135,7 +142,11 @@ class _ReviewQueueListState extends State<ReviewQueueList> {
       return NxErrorRetry(error: _error!, onRetry: _load);
     }
     final children = <Widget>[
-      if (widget.showMine && _me != null) ...[_MyStatsCard(stats: _me!), const SizedBox(height: 12)],
+      if (widget.showMine && _summary != null) ...[
+        ReviewTeamSummaryCard(stats: _summary!, onOverdue: () => DefaultTabController.maybeOf(context)?.animateTo(kReviewQueueViews.indexWhere((v) => v.$1 == 'overdue'))),
+        const SizedBox(height: 12),
+      ],
+      if (widget.showMine && MyReviewScoreCard.hasData(_me)) ...[MyReviewScoreCard(stats: _me!), const SizedBox(height: 12)],
       if (_items.isEmpty)
         Padding(
           key: const ValueKey('review-queue-empty'),
@@ -146,6 +157,7 @@ class _ReviewQueueListState extends State<ReviewQueueList> {
             Text(tr(switch (widget.view) {
               'qa_pending' => 'ไม่มีงานรอตรวจ',
               'qa_fix' => 'ไม่มีงานที่ต้องแก้ไข',
+              'overdue' => 'ไม่มีการติดตามที่เกินกำหนด',
               _ => 'ไม่มีรีวิวที่ต้องติดตาม',
             }), style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
           ]),
@@ -189,7 +201,7 @@ class ReviewQueueTile extends StatelessWidget {
     final r = review;
     final title = [r.recordNo, r.recordName].where((s) => s.isNotEmpty).join(' · ');
     final when = reviewDate(r.submittedAt ?? r.createdAt);
-    final qa = view != 'follow_up';
+    final qa = view.startsWith('qa');
     return NxSurfaceCard(
       key: ValueKey('review-queue-${r.id}'),
       onTap: onTap,
@@ -223,6 +235,7 @@ class ReviewQueueTile extends StatelessWidget {
           Expanded(
             child: Wrap(spacing: 6, runSpacing: 6, children: [
               if (!qa && r.followUpStatus != null) ReviewPill(label: followUpStatusLabel(r.followUpStatus), color: followUpStatusColor(r.followUpStatus, cs)),
+              if (!qa && r.followUpOverdue) ReviewOverduePill(key: ValueKey('review-queue-overdue-${r.id}')),
               if (r.contactRequest) ReviewPill(icon: NxI.phoneCall, label: tr('ขอให้ติดต่อกลับ'), color: kReviewInfo),
               if (qa)
                 ReviewPill(
@@ -240,40 +253,6 @@ class ReviewQueueTile extends StatelessWidget {
               onPressed: onFollowUp,
               child: Text(tr('ติดตาม')),
             ),
-        ]),
-      ]),
-    );
-  }
-}
-
-class _MyStatsCard extends StatelessWidget {
-  const _MyStatsCard({required this.stats});
-  final Map<String, dynamic> stats;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    num n(Object? v) => v is num ? v : num.tryParse('${v ?? ''}') ?? 0;
-    final avg = n(stats['avg_score']);
-    Widget cell(String label, String value, {Color? color}) => Expanded(
-          child: Column(children: [
-            Text(value, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: color ?? cs.onSurface)),
-            const SizedBox(height: 2),
-            Text(tr(label), textAlign: TextAlign.center, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-          ]),
-        );
-    return NxSurfaceCard(
-      key: const ValueKey('review-my-stats'),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        ReviewCardHeader(title: tr('คะแนนของฉัน'), trailing: NxStarRating(value: avg.round(), size: 16)),
-        const SizedBox(height: 10),
-        Row(children: [
-          cell('คะแนนเฉลี่ย', avg == 0 ? '-' : avg.toStringAsFixed(1)),
-          cell('รีวิวทั้งหมด', '${n(stats['submitted']).toInt()}'),
-          cell('ความพึงพอใจ', '${n(stats['csat_percent']).round()}%', color: kReviewGood),
-          cell('คะแนนต่ำ', '${n(stats['low_count']).toInt()}', color: n(stats['low_count']) > 0 ? kReviewBad : null),
         ]),
       ]),
     );

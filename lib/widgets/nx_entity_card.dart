@@ -18,6 +18,7 @@ class NxEntityCard extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.margin = const EdgeInsets.only(bottom: 12),
+    this.accessory,
   });
 
   final Map<String, dynamic> row;
@@ -27,6 +28,9 @@ class NxEntityCard extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final EdgeInsets margin;
+
+  /// Small extra under the status badge (e.g. the review score chip).
+  final Widget? accessory;
 
   static const _palette = [
     Color(0xFF6366F1), Color(0xFF0EA5E9), Color(0xFF10B981), Color(0xFFF59E0B),
@@ -121,19 +125,26 @@ class NxEntityCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (badge.isNotEmpty) ...[
+              if (badge.isNotEmpty || accessory != null) ...[
                 const SizedBox(width: 8),
-                () {
-                  final c = _badgeColor(cs, layout.badge!, badgeRaw);
-                  return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
-                    child: Text(
-                      badge,
-                      style: theme.textTheme.labelMedium?.copyWith(color: c, fontWeight: FontWeight.w700),
-                    ),
-                  );
-                }(),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+                  if (badge.isNotEmpty)
+                    () {
+                      final c = _badgeColor(cs, layout.badge!, badgeRaw);
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+                        child: Text(
+                          badge,
+                          style: theme.textTheme.labelMedium?.copyWith(color: c, fontWeight: FontWeight.w700),
+                        ),
+                      );
+                    }(),
+                  if (accessory != null) ...[
+                    if (badge.isNotEmpty) const SizedBox(height: 6),
+                    accessory!,
+                  ],
+                ]),
               ],
             ],
           ),

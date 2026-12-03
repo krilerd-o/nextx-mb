@@ -6288,6 +6288,18 @@ const Map<String, String> enStrings = {
   'ส่งแล้วทาง': 'Sent via',
   'ช่วยให้คะแนนบริการของเรา': 'Please rate our service',
   'บันทึกการติดตาม': 'Follow-up note',
+  'เกินกำหนด': 'Overdue',
+  'ไม่มีการติดตามที่เกินกำหนด': 'No overdue follow-ups',
+  'สร้างเคสติดตาม': 'Create follow-up case',
+  'กรุณากรอกความคิดเห็น': 'Please write a comment',
+  'บอกเราเพิ่มเติม': 'Tell us more',
+  'ติดตามเกินกำหนด': 'Follow-up overdue',
+  'ภาพรวมรีวิวของทีม': 'Team review overview',
+  'อัตราตอบกลับ': 'Response rate',
+  'คะแนนรีวิว': 'Review score',
+  'ครบกำหนดติดตาม': 'Follow up by',
+  'จำเป็น': 'required',
+  'รีวิว': 'Reviews',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7129,4 +7141,5 @@ const Map<String, String> enHistory = {
   '{} ดาว': '{} stars',
   '{} จาก {} ดาว': '{} of {} stars',
   '{} รอบ': '{} rounds',
+  'สร้างเคสติดตาม {} แล้ว': 'Follow-up case {} created',
 };

@@ -187,6 +187,8 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     // Opened straight on the history tab (deep link / "ดูประวัติ"): load it now,
     // since only switching tabs loads it otherwise.
     if (_tabId == 'history') WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadTimeline(); });
+    // Review notifications (`?section=review`): jump to the review card.
+    if (widget.initialTab == 'review') WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToReviewWhenReady());
     _probeJourney();
     if (widget.module == 'case') _loadFollow();
     if (context.read<AppConfig>().isLoggedIn) {
@@ -262,6 +264,22 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     final ctx = _jobSections[id]?.currentContext ?? (id == 'ops' ? _jobSections['activities']?.currentContext : null);
     if (ctx == null || !mounted) return;
     Scrollable.ensureVisible(ctx, alignment: 0.06, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
+  }
+
+  /// Scroll to the review card once the record (and the card) is laid out:
+  /// retries for a few seconds, then once more after the card loaded its data.
+  void _scrollToReviewWhenReady([int attempt = 0]) {
+    if (!mounted || attempt > 14) return;
+    final ctx = _jobSections['review']?.currentContext ?? _dockAnchors['review']?.currentContext;
+    if (ctx == null || _loading) {
+      Future<void>.delayed(const Duration(milliseconds: 350), () => _scrollToReviewWhenReady(attempt + 1));
+      return;
+    }
+    Scrollable.ensureVisible(ctx, alignment: 0.06, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      final c = _jobSections['review']?.currentContext ?? _dockAnchors['review']?.currentContext;
+      if (mounted && c != null && c.mounted) Scrollable.ensureVisible(c, alignment: 0.06, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+    });
   }
 
   void _onJourney() {

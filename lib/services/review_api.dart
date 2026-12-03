@@ -64,7 +64,31 @@ extension ReviewApi on ApiClient {
     })));
   }
 
-  /// [view] `follow_up` | `qa_pending` | `qa_fix`.
+  /// Open a new case for the complaint, linked to the review (needs the case
+  /// menu: 403 otherwise). The review's follow-up note gets "สร้างเคสติดตาม …".
+  Future<ReviewFollowUpCase> createReviewFollowUpCase(Object reviewId) async =>
+      ReviewFollowUpCase.fromJson(_dataMap(await _send('POST', '/api/service-review/$reviewId/follow-up-case')));
+
+  /// Latest customer score per record of a list page (`ids` ≤ 500): record id →
+  /// score. A record without a review is missing from the map.
+  Future<Map<String, ReviewScoreBrief>> getReviewScores(String module, List<String> ids) async {
+    final clean = [for (final i in ids) if (i.trim().isNotEmpty) i.trim()];
+    if (clean.isEmpty) return const {};
+    final out = <String, ReviewScoreBrief>{};
+    for (var i = 0; i < clean.length; i += 500) {
+      final chunk = clean.sublist(i, i + 500 > clean.length ? clean.length : i + 500);
+      final d = _dataMap(await _send('GET', '/api/service-review/scores/${Uri.encodeComponent(module)}', query: {'ids': chunk.join(',')}));
+      for (final e in d.entries) {
+        final m = asStringKeyedMap(e.value);
+        if (m == null) continue;
+        final b = ReviewScoreBrief.fromJson(m);
+        if (b.score != null) out[e.key] = b;
+      }
+    }
+    return out;
+  }
+
+  /// [view] `follow_up` | `overdue` | `qa_pending` | `qa_fix`.
   Future<ReviewQueuePage> getReviewQueue({required String view, String? module, int page = 1, int limit = 30}) async {
     final d = _dataMap(await _send('GET', '/api/service-review', query: {
       'view': view,
@@ -75,7 +99,8 @@ extension ReviewApi on ApiClient {
     return ReviewQueuePage.fromJson(d);
   }
 
-  Future<Map<String, dynamic>> getReviewSummary() async => _dataMap(await _send('GET', '/api/service-review/summary'));
+  /// Team overview (needs the review menu: 403 otherwise).
+  Future<ReviewSummaryStats> getReviewSummary() async => ReviewSummaryStats.fromJson(_dataMap(await _send('GET', '/api/service-review/summary')));
 
   /// My own score: `{avg_score, submitted, csat_percent, low_count}`.
   Future<Map<String, dynamic>> getMyReviewStats() async => _dataMap(await _send('GET', '/api/service-review/me'));
@@ -157,6 +182,8 @@ class ServiceReview {
     this.followUpStatus,
     this.followUpNote = '',
     this.followUpByName = '',
+    this.followUpDueAt,
+    this.followUpOverdue = false,
     this.checklist = const [],
     this.qaResult,
     this.qaScore,
@@ -200,6 +227,8 @@ class ServiceReview {
       followUpStatus: fu.isEmpty ? null : fu,
       followUpNote: _rvStr(m['follow_up_note']),
       followUpByName: _rvStr(m['follow_up_by_name']),
+      followUpDueAt: _rvOpt(m['follow_up_due_at']),
+      followUpOverdue: _rvBool(m['follow_up_overdue']),
       checklist: m['checklist'] is List ? [for (final c in m['checklist'] as List) ReviewCheck.fromJson(c)] : const [],
       qaResult: qa.isEmpty ? null : qa,
       qaScore: _rvNum(m['qa_score']),
@@ -237,6 +266,12 @@ class ServiceReview {
   final String? followUpStatus;
   final String followUpNote;
   final String followUpByName;
+
+  /// When the follow-up should be finished (ISO) — null = no deadline.
+  final String? followUpDueAt;
+
+  /// Still open after [followUpDueAt].
+  final bool followUpOverdue;
   final List<ReviewCheck> checklist;
 
   /// `pass` | `fix` | null.
@@ -272,6 +307,11 @@ class ReviewConfig {
     this.tagsBad = const [],
     this.nps = false,
     this.commentRequiredBelow = 3,
+    this.comment = true,
+    this.commentLabel = '',
+    this.contactRequest = true,
+    this.reviewerName = true,
+    this.privacyText = '',
     this.thanksText = '',
     this.googleReviewUrl = '',
     this.enabled = true,
@@ -286,6 +326,30 @@ class ReviewConfig {
     if (m == null) return const ReviewConfig();
     final ch = asStringKeyedMap(m['channels']);
     final qa = asStringKeyedMap(m['qa']) ?? const <String, dynamic>{};
+    // Round 2 question switches: the flat keys win; `questions.*` is the
+    // fallback; a missing key (older backend) means "on".
+    final qs = asStringKeyedMap(m['questions']) ?? const <String, dynamic>{};
+    bool on(String flat, String q) {
+      if (m.containsKey(flat) && m[flat] != null) return _rvBool(m[flat], true);
+      final x = asStringKeyedMap(qs[q]);
+      return x == null ? true : _rvBool(x['enabled'], true);
+    }
+
+    final qc = asStringKeyedMap(qs['comment']);
+    final comment = on('comment', 'comment');
+    int below() {
+      final flat = _rvInt(m['comment_required_below']);
+      if (flat != null) return flat.clamp(0, 6);
+      if (qc != null) {
+        final mode = _rvStr(qc['mode']).toLowerCase();
+        if (mode == 'always') return 6;
+        if (mode == 'below') return (_rvInt(qc['below']) ?? 3).clamp(0, 5);
+        if (mode.isNotEmpty) return 0;
+      }
+      return 3;
+    }
+
+    final label = _rvStr(m['comment_label']);
     return ReviewConfig(
       aspects: [
         if (m['aspects'] is List)
@@ -295,7 +359,12 @@ class ReviewConfig {
       tagsGood: _rvStrings(m['tags_good']),
       tagsBad: _rvStrings(m['tags_bad']),
       nps: _rvBool(m['nps']),
-      commentRequiredBelow: _rvInt(m['comment_required_below']) ?? 3,
+      commentRequiredBelow: comment ? below() : 0,
+      comment: comment,
+      commentLabel: label.isNotEmpty ? label : (qc == null ? '' : _rvStr(qc['label'])),
+      contactRequest: on('contact_request', 'contact_request'),
+      reviewerName: on('reviewer_name', 'reviewer_name'),
+      privacyText: _rvStr(m['privacy_text']),
       thanksText: _rvStr(m['thanks_text']),
       googleReviewUrl: _rvStr(m['google_review_url']),
       enabled: _rvBool(m['enabled'], true),
@@ -312,8 +381,30 @@ class ReviewConfig {
   final List<String> tagsBad;
   final bool nps;
 
-  /// A comment is required when the score is below this.
+  /// A comment is required when the score is below this: 0 = optional,
+  /// 1–5 = below that many stars, 6 = always.
   final int commentRequiredBelow;
+
+  /// The comment box is asked at all (false → hidden, never required).
+  final bool comment;
+
+  /// Business' own title of the comment box ('' = the default).
+  final String commentLabel;
+
+  /// "ขอให้ติดต่อกลับ" toggle is asked.
+  final bool contactRequest;
+
+  /// Reviewer name field is asked.
+  final bool reviewerName;
+
+  /// Small print under the submit button ('' = none).
+  final String privacyText;
+
+  /// A comment is required for [score] (1–5).
+  bool commentRequiredFor(int score) => comment && commentRequiredBelow > 0 && score > 0 && score < commentRequiredBelow;
+
+  /// The comment is always required (whatever the score).
+  bool get commentAlways => comment && commentRequiredBelow > 5;
   final String thanksText;
   final String googleReviewUrl;
   final bool enabled;
@@ -443,4 +534,100 @@ class ReviewQueuePage {
   final int total;
   final int page;
   final int limit;
+}
+
+/// `GET /api/service-review/scores/:module` entry: a list card's stars.
+class ReviewScoreBrief {
+  const ReviewScoreBrief({this.score, this.followUpStatus, this.followUpOverdue = false, this.submittedAt});
+
+  factory ReviewScoreBrief.fromJson(Map<String, dynamic> m) {
+    final fu = _rvStr(m['follow_up_status']).toLowerCase();
+    return ReviewScoreBrief(
+      score: _rvInt(m['score'] ?? m['overall_score']),
+      followUpStatus: fu.isEmpty ? null : fu,
+      followUpOverdue: _rvBool(m['follow_up_overdue']),
+      submittedAt: _rvOpt(m['submitted_at']),
+    );
+  }
+
+  /// From a list row's own `review_score` / `review_follow_up` (entity list
+  /// API since round 2; `review_follow_up` = `overdue` | follow-up status).
+  /// null when the row carries no review columns or no score.
+  static ReviewScoreBrief? fromRow(Map<String, dynamic> row) {
+    final s = _rvInt(row['review_score']);
+    if (s == null) return null;
+    final fu = _rvStr(row['review_follow_up']).toLowerCase();
+    final overdue = fu == 'overdue';
+    return ReviewScoreBrief(score: s, followUpOverdue: overdue, followUpStatus: overdue ? 'open' : (fu.isEmpty ? null : fu));
+  }
+
+  final int? score;
+  final String? followUpStatus;
+  final bool followUpOverdue;
+  final String? submittedAt;
+}
+
+/// `POST /api/service-review/:id/follow-up-case`.
+class ReviewFollowUpCase {
+  const ReviewFollowUpCase({required this.caseId, this.caseNo = '', this.review});
+
+  factory ReviewFollowUpCase.fromJson(Map<String, dynamic> m) {
+    final rv = asStringKeyedMap(m['review']);
+    return ReviewFollowUpCase(caseId: _rvStr(m['case_id']), caseNo: _rvStr(m['case_no']), review: rv == null || rv.isEmpty ? null : ServiceReview.fromJson(rv));
+  }
+
+  final String caseId;
+  final String caseNo;
+  final ServiceReview? review;
+}
+
+/// `GET /api/service-review/summary` (the bits the app shows).
+class ReviewSummaryStats {
+  const ReviewSummaryStats({
+    this.requested = 0,
+    this.submitted = 0,
+    this.responseRate,
+    this.avgScore,
+    this.csatPercent,
+    this.nps,
+    this.lowCount = 0,
+    this.followUpOpen = 0,
+    this.followUpOverdue = 0,
+    this.showNps = true,
+    this.showAspects = true,
+  });
+
+  factory ReviewSummaryStats.fromJson(Map<String, dynamic> m) {
+    final q = asStringKeyedMap(m['questions']);
+    final npsRaw = m['nps'];
+    // `nps` is a number, or `{score, …}` on some backends.
+    final npsMap = asStringKeyedMap(npsRaw);
+    return ReviewSummaryStats(
+      requested: _rvInt(m['requested']) ?? 0,
+      submitted: _rvInt(m['submitted']) ?? 0,
+      responseRate: _rvNum(m['response_rate']),
+      avgScore: _rvNum(m['avg_score']),
+      csatPercent: _rvNum(m['csat_percent']),
+      nps: npsMap != null ? _rvNum(npsMap['score'] ?? npsMap['nps']) : _rvNum(npsRaw),
+      lowCount: _rvInt(m['low_count']) ?? 0,
+      followUpOpen: _rvInt(m['follow_up_open']) ?? 0,
+      followUpOverdue: _rvInt(m['follow_up_overdue']) ?? 0,
+      showNps: q == null ? true : _rvBool(q['nps'], true),
+      showAspects: q == null ? true : _rvBool(q['aspects'], true),
+    );
+  }
+
+  final int requested;
+  final int submitted;
+  final num? responseRate;
+  final num? avgScore;
+  final num? csatPercent;
+  final num? nps;
+  final int lowCount;
+  final int followUpOpen;
+  final int followUpOverdue;
+
+  /// Some module asks the NPS question (else the NPS stat is hidden).
+  final bool showNps;
+  final bool showAspects;
 }
