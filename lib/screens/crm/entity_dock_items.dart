@@ -81,7 +81,7 @@ extension _EntityDock on _EntityDetailScreenState {
             ),
           );
     final photosItem = NxDockItem('photos', NxI.images, 'รูปภาพ', () => _openPhotos(canEdit), badge: photos);
-    final activity = canEdit ? NxDockItem('activity', NxI.calendarPlus, 'สร้างกิจกรรม', () => _createLinkedActivity()) : null;
+    final activity = canEdit ? NxDockItem('activity', NxI.calendarPlus, 'นัดหมาย', () => _createLinkedActivity()) : null;
     final edit = canEdit ? NxDockItem('edit', NxI.pencilSimple, 'แก้ไข', () => _openEdit(context)) : null;
     final pdf = NxDockItem('pdf', NxI.filePdf, 'เอกสาร PDF', () => openRecordDocument(context, m, {..._row, 'id': _id}));
     final related = NxDockItem('related', NxI.arrowsLeftRight, 'รายการที่เกี่ยวข้อง', () => _dockScroll('related'), moreOnly: true);
@@ -176,7 +176,7 @@ extension _EntityDock on _EntityDetailScreenState {
         return [
           NxDockItem('document', NxI.fileText, 'เอกสาร', () => _hasDocumentTab ? _goTab('document') : openRecordDocument(context, m, {..._row, 'id': _id})),
           if (canEdit) NxDockItem('email', NxI.envelope, 'ส่งอีเมล', () => _journey ? _journeyAction('send_email') : showDocEmailSheet(context, kind: 'quotation', id: _id, docNo: _row['quotation_no']?.toString())),
-          NxDockItem('lines', NxI.listChecks, 'รายการสินค้า', () => _journey ? _goTab('lines') : _dockScroll('lines')),
+          NxDockItem('lines', NxI.listChecks, 'รายการ', () => _journey ? _goTab('lines') : _dockScroll('lines')),
           ?(primary ?? edit),
           if (_journey) ...[
             NxDockItem('public-link', NxI.link, 'ลิงก์ลูกค้า', () => _journeyAction('public_link'), moreOnly: true),
@@ -226,7 +226,7 @@ extension _EntityDock on _EntityDetailScreenState {
         final next = nextDealStage(_row['deal_stage']);
         final open = canEdit && !isClosedDealStage(_row['deal_stage']);
         return [
-          if (canEdit) NxDockItem('quote', NxI.receipt, 'สร้างใบเสนอราคา', () => createDealQuotationFlow(context, _id, _openFromOps)),
+          if (canEdit) NxDockItem('quote', NxI.receipt, 'ใบเสนอราคา', () => createDealQuotationFlow(context, _id, _openFromOps)),
           NxDockItem('lines', NxI.listChecks, 'สินค้า', () => _dockScroll('lines')),
           ?activity,
           if (open && next != null)

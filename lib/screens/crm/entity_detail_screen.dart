@@ -868,7 +868,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
             ),
             about: _aboutKey == null ? null : '${_row[_aboutKey]}',
             // Phone: the record dock carries call / mail / map / share.
-            quickActions: _wide || dockItems.isEmpty,
+            quickActions: _wide || !loggedIn,
             onShare: loggedIn ? _shareLink : null,
             onAsk: loggedIn ? () => context.push(AppRoutes.aiAsk(module: widget.module, id: _id, title: title)) : null,
             status: status != null && statusOptions.isEmpty && !_journey && !reserveBar && widget.module != 'case' ? statusValueLabel(status, module: widget.module) : null,

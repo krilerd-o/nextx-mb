@@ -263,18 +263,27 @@ class _Thumb extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return LayoutBuilder(builder: (context, box) {
       final px = (box.maxWidth * MediaQuery.devicePixelRatioOf(context)).round();
-      return Material(
+      // Placeholder while the thumbnail loads (or when it cannot).
+      final placeholder = ColoredBox(
         color: cs.surfaceContainerHighest,
+        child: Center(child: Icon(NxI.image, size: 22, color: cs.onSurfaceVariant.withValues(alpha: 0.45))),
+      );
+      return ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Image(
-            image: ResizeImage(CachedNetworkImageProvider(url), width: px.clamp(64, 600)),
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => Icon(NxI.image, color: cs.onSurfaceVariant),
+        child: Material(
+          color: Colors.transparent,
+          child: Ink(
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: Image(
+                image: ResizeImage(CachedNetworkImageProvider(url), width: px.clamp(64, 600)),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                frameBuilder: (_, child, frame, sync) => frame == null && !sync ? placeholder : child,
+                errorBuilder: (_, _, _) => placeholder,
+              ),
+            ),
           ),
         ),
       );
