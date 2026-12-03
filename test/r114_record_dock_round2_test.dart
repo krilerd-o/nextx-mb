@@ -9,7 +9,6 @@ import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/service_journey.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/screens/crm/entity_detail_screen.dart';
-import 'package:nextx_mobile/screens/journey/record_photos_screen.dart';
 import 'package:nextx_mobile/widgets/nx_icons.dart';
 import 'package:nextx_mobile/widgets/nx_record_dock.dart';
 import 'package:nextx_mobile/screens/calendar/activity_detail_screen.dart';
