@@ -92,6 +92,7 @@ class EntityOpsSection extends StatelessWidget {
     required this.onOpen,
     this.canEdit = true,
     this.journey = false,
+    this.anchors = const {},
   });
 
   final String module;
@@ -99,6 +100,14 @@ class EntityOpsSection extends StatelessWidget {
   final Map<String, dynamic> row;
   final OpenEntityFn onOpen;
   final bool canEdit;
+
+  /// Scroll targets for the record dock: 'lines', 'deal-contacts', 'manday', 'related'.
+  final Map<String, GlobalKey> anchors;
+
+  Widget _a(String id, Widget child) {
+    final k = anchors[id];
+    return k == null ? child : KeyedSubtree(key: k, child: child);
+  }
 
   /// Service Journey page: lines / approval / job tools live in their own tabs.
   final bool journey;
@@ -110,16 +119,16 @@ class EntityOpsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (module == 'quotation' && !journey) ...[
-          QuotationLinesPanel(id: id, canEdit: canEdit),
+          _a('lines', QuotationLinesPanel(id: id, canEdit: canEdit)),
           const SizedBox(height: 12),
           QuotationConvertBar(id: id, onOpen: onOpen),
           const SizedBox(height: 12),
           QuotationMailApprovalBar(id: id, onOpen: onOpen),
         ],
         if (module == 'deal') ...[
-          DealLinesPanel(id: id, canEdit: canEdit),
+          _a('lines', DealLinesPanel(id: id, canEdit: canEdit)),
           const SizedBox(height: 12),
-          DealContactsPanel(id: id, onOpen: onOpen, canEdit: canEdit),
+          _a('deal-contacts', DealContactsPanel(id: id, onOpen: onOpen, canEdit: canEdit)),
           const SizedBox(height: 12),
           DealQuoteBar(id: id, onOpen: onOpen),
           const SizedBox(height: 12),
@@ -159,7 +168,7 @@ class EntityOpsSection extends StatelessWidget {
             onOpen: onOpen,
           ),
           const SizedBox(height: 12),
-          ContractMandayPanel(id: id, canEdit: canEdit),
+          _a('manday', ContractMandayPanel(id: id, canEdit: canEdit)),
           ContractExtrasPanel(id: id, row: row, canEdit: canEdit),
         ],
         if (module == 'case') ...[
@@ -172,14 +181,14 @@ class EntityOpsSection extends StatelessWidget {
           const SizedBox(height: 12),
           CreateActivityFromCaseBar(id: id, onOpen: onOpen),
           const SizedBox(height: 12),
-          CaseMandayPanel(id: id, row: row, canEdit: canEdit),
+          _a('manday', CaseMandayPanel(id: id, row: row, canEdit: canEdit)),
           if (canEdit) CaseWorkspacePanel(caseId: id, row: row),
         ],
         if (module == 'account') ...[
           const SizedBox(height: 12),
-          AccountMandayPanel(id: id, canEdit: canEdit),
+          _a('manday', AccountMandayPanel(id: id, canEdit: canEdit)),
         ],
-        _RelatedHubPanel(
+        _a('related', _RelatedHubPanel(
           module: module,
           id: id,
           onOpen: onOpen,
@@ -188,7 +197,7 @@ class EntityOpsSection extends StatelessWidget {
             for (final spec in _relatedByParent[module] ?? const <_RelatedSpec>[])
               if (MenuAccess.allow(session, EntityModules.menuKeyOf(spec.module))) spec,
           ],
-        ),
+        )),
       ],
     );
   }
@@ -671,20 +680,23 @@ class DealQuoteBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return NxHeroCta(
       label: 'สร้างใบเสนอราคาจากดีล',
-      onPressed: () async {
-        try {
-          final data = await context.read<AppConfig>().apiClient.createDealQuotation(id);
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('สร้างใบเสนอราคาแล้ว'))));
-          final nextId = pickRecordId(data, const ['quotation_id', 'id']);
-          if (nextId.isNotEmpty) onOpen('quotation', nextId, row: data);
-        } catch (e) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-          }
-        }
-      },
+      onPressed: () => createDealQuotationFlow(context, id, onOpen),
     );
+  }
+}
+
+/// Deal → new quotation (the server copies the deal's lines), then open it.
+Future<void> createDealQuotationFlow(BuildContext context, String id, OpenEntityFn onOpen) async {
+  try {
+    final data = await context.read<AppConfig>().apiClient.createDealQuotation(id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('สร้างใบเสนอราคาแล้ว'))));
+    final nextId = pickRecordId(data, const ['quotation_id', 'id']);
+    if (nextId.isNotEmpty) onOpen('quotation', nextId, row: data);
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    }
   }
 }
 
@@ -1295,42 +1307,45 @@ class AssetGenerateJobsBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return NxHeroCta(
       label: 'สร้างใบสั่งงานจากสินทรัพย์',
-      onPressed: () async {
-        try {
-          final data = await context.read<AppConfig>().apiClient.generateJobsFromAsset(id);
-          if (!context.mounted) return;
-          final created = extractMapList(data['created'] ?? data);
-          final count = data['count'] ?? created.length;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('สร้างใบสั่งงาน $count รายการ'))));
-          if (created.isEmpty) return;
-          await showNxLiftSheet<void>(
-            context: context,
-            builder: (ctx, scroll) {
-              return ListView(
-                controller: scroll,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                children: [
-                  Text(tr('งานที่สร้าง'), style: Theme.of(ctx).textTheme.titleMedium),
-                  for (final job in created)
-                    DenseCardTile(
-                      title: entityTitle(job, module: 'job'),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        final jobId = pickRecordId(job, const ['job_id', 'id']);
-                        if (jobId.isNotEmpty) onOpen('job', jobId, row: job);
-                      },
-                    ),
-                ],
-              );
-            },
-          );
-        } catch (e) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-          }
-        }
+      onPressed: () => generateAssetJobsFlow(context, id, onOpen),
+    );
+  }
+}
+
+/// Asset → jobs for the due PM / calibration rounds, then a sheet to open them.
+Future<void> generateAssetJobsFlow(BuildContext context, String id, OpenEntityFn onOpen) async {
+  try {
+    final data = await context.read<AppConfig>().apiClient.generateJobsFromAsset(id);
+    if (!context.mounted) return;
+    final created = extractMapList(data['created'] ?? data);
+    final count = data['count'] ?? created.length;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('สร้างใบสั่งงาน $count รายการ'))));
+    if (created.isEmpty) return;
+    await showNxLiftSheet<void>(
+      context: context,
+      builder: (ctx, scroll) {
+        return ListView(
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          children: [
+            Text(tr('งานที่สร้าง'), style: Theme.of(ctx).textTheme.titleMedium),
+            for (final job in created)
+              DenseCardTile(
+                title: entityTitle(job, module: 'job'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  final jobId = pickRecordId(job, const ['job_id', 'id']);
+                  if (jobId.isNotEmpty) onOpen('job', jobId, row: job);
+                },
+              ),
+          ],
+        );
       },
     );
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    }
   }
 }
 
@@ -1357,16 +1372,19 @@ class CreateJobFromParentBar extends StatelessWidget {
       key: ValueKey('create-job-from-$parentModule'),
       child: NxHeroCta(
         label: label,
-        onPressed: () async {
-          final data = await openDocForm(context, module: 'job', parent: (module: parentModule, row: parent));
-          if (data == null || !context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('$labelแล้ว'))));
-          final jobId = pickRecordId(data, const ['job_id', 'id']);
-          if (jobId.isNotEmpty) onOpen('job', jobId, row: data);
-        },
+        onPressed: () => createJobFromParentFlow(context, label: label, parentModule: parentModule, parent: parent, onOpen: onOpen),
       ),
     );
   }
+}
+
+/// The job form pre-filled from a case / contract; opens the new job.
+Future<void> createJobFromParentFlow(BuildContext context, {required String label, required String parentModule, required Map<String, dynamic> parent, required OpenEntityFn onOpen}) async {
+  final data = await openDocForm(context, module: 'job', parent: (module: parentModule, row: parent));
+  if (data == null || !context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('$labelแล้ว'))));
+  final jobId = pickRecordId(data, const ['job_id', 'id']);
+  if (jobId.isNotEmpty) onOpen('job', jobId, row: data);
 }
 
 class ContractMandayPanel extends StatefulWidget {

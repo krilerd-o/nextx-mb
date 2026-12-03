@@ -26,6 +26,7 @@ import '../../widgets/comments/nx_comments_controller.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_html_view.dart';
 import '../../widgets/nx_attachments.dart';
+import '../../widgets/nx_record_dock.dart';
 import '../../widgets/nx_confirm_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_skeleton.dart';
@@ -955,6 +956,40 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     );
   }
 
+  final _checklistKey = GlobalKey();
+
+  void _scrollTo(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = key.currentContext;
+      if (ctx == null || !mounted) return;
+      Scrollable.ensureVisible(ctx, alignment: 0.06, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
+    });
+  }
+
+  /// The floating command dock: files, sub-tasks, checklist, comments; the
+  /// rest of the ⋯ menu under "เพิ่มเติม".
+  List<NxDockItem> _dockItems() {
+    return [
+      NxDockItem('file', NxI.paperclip, 'ไฟล์', _addAttachment, badge: _attachments.length),
+      if (!_isEpic && !_isChild) NxDockItem('subtask', NxI.subtask, 'งานย่อย', _addSubtaskForm),
+      if (!_isEpic)
+        NxDockItem('checklist', NxI.listChecks, 'เช็กลิสต์', () {
+          setState(() => _reveal.add('checklist'));
+          _scrollTo(_checklistKey);
+        }),
+      NxDockItem('comments', NxI.chatCircle, 'ความคิดเห็น', () => _scrollTo(_activity)),
+      NxDockItem('link', NxI.link, 'ลิงก์งาน', _addLink, moreOnly: true),
+      NxDockItem('watch', NxI.eye, 'ผู้ติดตาม', _addWatcher, moreOnly: true),
+      NxDockItem('edit-all', NxI.pencilSimple, 'แก้ไขทั้งหมด', _editAll, moreOnly: true),
+      NxDockItem('duplicate', NxI.copySimple, 'ทำซ้ำ', _duplicate, moreOnly: true),
+      NxDockItem('move', NxI.arrowsLeftRight, 'ย้ายไปบอร์ดอื่น', _moveBoard, moreOnly: true),
+      NxDockItem('copy-key', NxI.hash, 'คัดลอกรหัส', _copyKey, moreOnly: true),
+      NxDockItem('share', NxI.shareNetwork, 'แชร์ลิงก์', () => Share.share(wsShareText(_item, _webUrl, boardCode: _code)), moreOnly: true),
+      NxDockItem('ask', NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: 'workspace_item', id: _id, title: '${wsKey(_item, boardCode: _code)} ${_item['title'] ?? ''}'.trim())), moreOnly: true),
+      NxDockItem('delete', NxI.trash, _isEpic ? 'ลบ Epic' : 'ลบงาน', _delete, danger: true),
+    ];
+  }
+
   // ── build
   @override
   Widget build(BuildContext context) {
@@ -969,6 +1004,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final children = _children;
 
     final pickedRows = [for (final c in children) if (_picked.contains('${c['id']}')) c];
+    // Floating commands (hidden while sub-tasks are picked: the bulk dock shows then).
+    final dock = _online && _picked.isEmpty ? NxRecordDock(items: _dockItems()) : null;
     final scaffold = NxScrollScaffold(
       bottomNavigationBar: _online && !_isEpic && _picked.isEmpty ? _timeBar(context) : null,
       // Board in the header; the key shows once, in the path below.
@@ -986,14 +1023,16 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           ],
         ],
       ),
-      body: NxRefresh(
+      body: NxRecordDockHost(
+        dock: dock,
+        child: NxRefresh(
         onRefresh: () async {
           // Pull-to-refresh skips the 60 s board cache.
           await _load(fresh: true);
           await _activity.currentState?.reload();
         },
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(0, 12, 0, 40),
+          padding: EdgeInsets.fromLTRB(0, 12, 0, dock == null ? 40 : NxRecordDock.reserve),
           // Everything gets the page gutter except the full-width status stepper.
           children: [
             for (final c in <Widget>[
@@ -1110,6 +1149,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               if (_online && !_isEpic)
                 // Kept alive (it loads its own items) but out of sight while empty.
                 Visibility(
+                  key: _checklistKey,
                   visible: _checklistCount > 0 || _reveal.contains('checklist'),
                   maintainState: true,
                   child: SmartChecklistSection(
@@ -1152,6 +1192,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             if (_picked.isNotEmpty) const SizedBox(height: 90),
           ],
         ),
+      ),
       ),
     );
     if (pickedRows.isEmpty) return scaffold;

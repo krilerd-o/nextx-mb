@@ -32,6 +32,8 @@ import '../../core/i18n.dart';
 import '../../core/recent_records.dart';
 import '../../widgets/nx_refresh.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../widgets/nx_record_dock.dart';
+import '../journey/record_photos_screen.dart';
 
 class ActivityDetailScreen extends StatefulWidget {
   const ActivityDetailScreen({super.key, required this.row, this.initialTab, this.focusCommentId});
@@ -464,6 +466,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         _visit?['checked_out'] == true ||
         (_visit?['checkoutdate']?.toString().isNotEmpty ?? false);
     final photos = extractMapList(_visit?['photos']);
+    final dock = _tab == 0 && context.select((AppConfig c) => c.isLoggedIn) ? NxRecordDock(items: _dockItems(photos, checkedIn: checkedIn, checkedOut: checkedOut)) : null;
     return NxScrollScaffold(
       insetBody: false,
       bottomNavigationBar: _tab == 1 && context.select((AppConfig c) => c.isLoggedIn) ? NxCommentComposer(controller: _commentsCtl, sticky: true) : null,
@@ -505,7 +508,9 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       ),
       ),
       body: Builder(
-        builder: (context) => Stack(children: [
+        builder: (context) => NxRecordDockHost(
+          dock: dock,
+          child: Stack(children: [
           NxRefresh(
           onRefresh: () => Future.wait([_loadRecord(), _loadVisit()]),
           child: NxSwipeTabs(
@@ -519,7 +524,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             16,
             8 + NxScrollScaffold.topInset(context),
             16,
-            32,
+            dock == null ? 32 : NxRecordDock.reserve + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             // Same profile-style head as every record page.
@@ -798,8 +803,53 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             child: _tabBar(),
           ),
         ]),
+        ),
       ),
     );
+  }
+
+  /// Visit photos as attachment maps (the photo page reads url / mime).
+  List<Map<String, dynamic>> _photoItems(List<Map<String, dynamic>> photos) => [
+        for (final p in photos) {...p, 'url': visitPhotoUrl(p), 'mime': 'image/jpeg'},
+      ];
+
+  Future<void> _openPhotos(List<Map<String, dynamic>> photos) {
+    return nxPush<void>(
+      context,
+      RecordPhotosScreen(
+        title: 'รูปถ่ายการเข้าพบ',
+        photos: _photoItems(photos),
+        canEdit: true,
+        onAdd: _pickPhotos,
+        onDelete: _deletePhoto,
+        reload: () async {
+          await _loadVisit();
+          return _photoItems(extractMapList(_visit?['photos']));
+        },
+      ),
+    );
+  }
+
+  /// The floating command dock (ภาพรวม tab): photos, follow-up, PDF and the
+  /// visit's next step (check in / out).
+  List<NxDockItem> _dockItems(List<Map<String, dynamic>> photos, {required bool checkedIn, required bool checkedOut}) {
+    final next = '${_row['next_step'] ?? ''}'.trim();
+    return [
+      NxDockItem('photos', NxI.images, 'รูปภาพ', () => _openPhotos(photos), badge: photos.length),
+      NxDockItem('follow-up', NxI.calendarPlus, 'นัดต่อ', () => _followUp(next.isEmpty ? '${_row['subject'] ?? ''}' : next)),
+      NxDockItem('pdf', NxI.filePdf, 'เอกสาร PDF', () => openDocumentPreview(context, activityDocumentSource(_id, subject: '${_row['subject'] ?? ''}'))),
+      if (!checkedIn)
+        NxDockItem('check-in', NxI.signIn, 'เช็คอิน', () => _check(inn: true), primary: true)
+      else if (!checkedOut)
+        NxDockItem('check-out', NxI.signOut, 'เช็คเอาท์', () => _check(inn: false), primary: true)
+      else
+        NxDockItem('edit', NxI.pencilSimple, 'แก้ไข', _edit),
+      NxDockItem('share', NxI.shareNetwork, 'ส่งออก / แชร์', _export, moreOnly: true),
+      NxDockItem('attach', NxI.paperclip, 'แนบไฟล์', _quickAttach, moreOnly: true),
+      if (!(checkedIn && checkedOut)) NxDockItem('edit', NxI.pencilSimple, 'แก้ไข', _edit, moreOnly: true),
+      NxDockItem('duplicate', NxI.copySimple, 'ทำซ้ำ', _duplicate, moreOnly: true),
+      NxDockItem('delete', NxI.trash, 'ลบ', _delete, danger: true),
+    ];
   }
 
   final _scroll = ScrollController();

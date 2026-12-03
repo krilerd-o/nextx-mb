@@ -203,16 +203,21 @@ class JobSummaryTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        JourneyPhotosSection(
-          module: 'job',
-          id: '${row['id']}',
-          photos: photos,
-          onChanged: onReload,
-          compact: true,
-          canEdit: canEdit && status != 'Cancelled',
+        _anchor(
+          'photos',
+          JourneyPhotosSection(
+            module: 'job',
+            id: '${row['id']}',
+            photos: photos,
+            onChanged: onReload,
+            compact: true,
+            canEdit: canEdit && status != 'Cancelled',
+          ),
         ),
         const SizedBox(height: 12),
-        JourneySection(
+        _anchor(
+          'report',
+          JourneySection(
           key: const ValueKey('job-report-section'),
           title: tr('บันทึกรายงานงาน'),
           icon: NxI.clipboardText,
@@ -231,6 +236,7 @@ class JobSummaryTab extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
         const SizedBox(height: 12),
         _anchor(

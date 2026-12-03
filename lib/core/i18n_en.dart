@@ -6172,6 +6172,23 @@ const Map<String, String> enStrings = {
   'กำลังส่งออก…': 'Exporting…',
   'ส่งออก CSV (Excel)': 'Export CSV (Excel)',
   'ที่เหลือไม่มีสิทธิ์หรือฟิลด์นี้ถูกล็อก': 'the rest have no permission or the field is locked',
+  'รูปถ่ายการเข้าพบ': 'Visit photos',
+  'นัดต่อ': 'Follow-up',
+  'เอกสาร PDF': 'PDF document',
+  'รูปภาพงาน': 'Job photos',
+  'รายการที่เกี่ยวข้อง': 'Related records',
+  'เทียบเวอร์ชัน': 'Compare versions',
+  'สถานะอนุมัติ': 'Approval status',
+  'แมนเดย์': 'Man-days',
+  'ผู้ติดต่อในดีล': 'Deal contacts',
+  'ไปป์ไลน์': 'Pipeline',
+  'รูป / ไฟล์': 'Photos / files',
+  'สร้างงานตามรอบ': 'Generate due jobs',
+  'คำนวณรอบใหม่': 'Recompute cycles',
+  'รูปจะถูกลบออกจากรายการนี้ และกู้คืนไม่ได้': 'The photo will be removed from this record and cannot be restored',
+  'กดปุ่มด้านล่างเพื่อถ่ายหรือเลือกรูป': 'Use the buttons below to take or pick photos',
+  'ความคิดเห็น': 'Comments',
+  'คำสั่งทั้งหมด': 'All commands',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

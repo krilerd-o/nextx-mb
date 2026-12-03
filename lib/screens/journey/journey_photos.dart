@@ -21,6 +21,88 @@ Future<List<XFile>> Function(PhotoSource source)? debugJourneyPick;
 @visibleForTesting
 PhotoUploader? debugJourneyUploader;
 
+/// A photo upload batch for a record (job evidence photos; other records get
+/// the photos as one comment when the batch finishes).
+PhotoBatch newJourneyPhotoBatch(BuildContext context, {required String module, required String id, required bool withLocation, required void Function(PhotoBatch b) onFinished}) {
+  final api = context.read<AppConfig>().apiClient;
+  return PhotoBatch(
+    PhotoTarget(module, id),
+    withLocation: withLocation,
+    uploader: debugJourneyUploader ?? defaultPhotoUploader(api),
+    onFinished: onFinished,
+  );
+}
+
+/// After a batch: non-job records get one comment with every uploaded photo.
+/// Returns the message to show (null when nothing was sent).
+Future<String?> finishJourneyPhotoBatch(ApiClient api, PhotoBatch b, {required String module, required String id}) async {
+  if (module != 'job' && module != 'activity' && b.commentAttachments.isNotEmpty) {
+    try {
+      await api.postEntityComment(module, id, tr('รูปถ่าย ${b.commentAttachments.length} รูป'), attachments: List.of(b.commentAttachments));
+      b.commentAttachments.clear();
+    } catch (_) {}
+  }
+  final v = b.value;
+  if (v.uploaded > 0) HapticFeedback.mediumImpact();
+  if (v.uploaded == 0 && v.failed == 0) return null;
+  return v.failed == 0 ? tr('อัปโหลด ${v.uploaded} รูปแล้ว') : tr('อัปโหลดสำเร็จ ${v.uploaded} รูป ค้าง ${v.failed} รูป — แตะลองใหม่');
+}
+
+/// Camera · Fast Take · gallery → ask about the location tag → upload in a
+/// batch from [newBatch] (the caller listens to it for progress).
+Future<void> takeJourneyPhotos(BuildContext context, PhotoSource source, {required String title, required PhotoBatch Function(bool withLocation) newBatch}) async {
+  if (source == PhotoSource.gallery) {
+    final files = debugJourneyPick != null
+        ? await debugJourneyPick!(source)
+        : await ImagePicker().pickMultiImage(imageQuality: 90, maxWidth: 2560, requestFullMetadata: false);
+    if (files.isEmpty || !context.mounted) return;
+    final mode = await askPhotoTagMode(context, source: source, count: files.length);
+    if (mode == null || !context.mounted) return;
+    newBatch(mode == PhotoTagMode.withLocation)
+      ..addAll(files)
+      ..close();
+    return;
+  }
+  final mode = await askPhotoTagMode(context, source: source);
+  if (mode == null || !context.mounted) return;
+  final b = newBatch(mode == PhotoTagMode.withLocation);
+  if (debugJourneyPick != null) {
+    b
+      ..addAll(await debugJourneyPick!(source), fresh: true)
+      ..close();
+    return;
+  }
+  if (source == PhotoSource.camera) {
+    final shot = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 90, maxWidth: 2560, requestFullMetadata: false);
+    if (shot != null) b.add(shot);
+    b.close();
+    return;
+  }
+  b.shooting = true;
+  if (!context.mounted) return;
+  await Navigator.of(context, rootNavigator: true).push<List<XFile>>(
+    MaterialPageRoute(fullscreenDialog: true, builder: (_) => FastTakeScreen(onShot: b.add, title: title)),
+  );
+  b.close();
+}
+
+/// Remove one job photo (`PUT /jobs/:id/photos {remove}`).
+Future<bool> deleteJobPhoto(BuildContext context, String jobId, Map<String, dynamic> photo) async {
+  final id = '${photo['id'] ?? ''}';
+  if (id.isEmpty) return false;
+  final api = context.read<AppConfig>().apiClient;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    await api.editJobPhotos(jobId, remove: [id]);
+    HapticFeedback.mediumImpact();
+    messenger?.showSnackBar(SnackBar(content: Text(tr('ลบรูปแล้ว'))));
+    return true;
+  } catch (e) {
+    messenger?.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    return false;
+  }
+}
+
 /// Photos card for a record page (job evidence photos / quotation attachments):
 /// camera · Fast Take · gallery, then resize + watermark + upload in the
 /// background with a live progress bar; failures can be retried.
@@ -70,90 +152,28 @@ class _JourneyPhotosSectionState extends State<JourneyPhotosSection> {
   }
 
   PhotoBatch _newBatch(bool withLocation) {
-    final api = context.read<AppConfig>().apiClient;
-    final target = PhotoTarget(widget.module, widget.id);
+    final b = newJourneyPhotoBatch(context, module: widget.module, id: widget.id, withLocation: withLocation, onFinished: _finished);
     _batch?.removeListener(_tick);
-    final b = PhotoBatch(
-      target,
-      withLocation: withLocation,
-      uploader: debugJourneyUploader ?? defaultPhotoUploader(api),
-      onFinished: (b) => _finished(api, b),
-    )..addListener(_tick);
+    b.addListener(_tick);
     _batch = b;
     return b;
   }
 
-  Future<void> _finished(ApiClient api, PhotoBatch b) async {
-    // Non-job records: post one comment with every uploaded photo.
-    if (widget.module != 'job' && widget.module != 'activity' && b.commentAttachments.isNotEmpty) {
-      try {
-        await api.postEntityComment(widget.module, widget.id, tr('รูปถ่าย ${b.commentAttachments.length} รูป'), attachments: List.of(b.commentAttachments));
-        b.commentAttachments.clear();
-      } catch (_) {}
-    }
-    final v = b.value;
-    if (v.uploaded > 0) HapticFeedback.mediumImpact();
+  Future<void> _finished(PhotoBatch b) async {
+    final text = await finishJourneyPhotoBatch(context.read<AppConfig>().apiClient, b, module: widget.module, id: widget.id);
     widget.onChanged();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      content: Text(v.failed == 0 ? tr('อัปโหลด ${v.uploaded} รูปแล้ว') : tr('อัปโหลดสำเร็จ ${v.uploaded} รูป ค้าง ${v.failed} รูป — แตะลองใหม่')),
-    ));
+    if (!mounted || text == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(text)));
   }
 
-  Future<void> _take(PhotoSource source) async {
-    if (source == PhotoSource.gallery) {
-      final files = debugJourneyPick != null
-          ? await debugJourneyPick!(source)
-          : await ImagePicker().pickMultiImage(imageQuality: 90, maxWidth: 2560, requestFullMetadata: false);
-      if (files.isEmpty || !mounted) return;
-      final mode = await askPhotoTagMode(context, source: source, count: files.length);
-      if (mode == null || !mounted) return;
-      _newBatch(mode == PhotoTagMode.withLocation)
-        ..addAll(files)
-        ..close();
-      return;
-    }
-    final mode = await askPhotoTagMode(context, source: source);
-    if (mode == null || !mounted) return;
-    final b = _newBatch(mode == PhotoTagMode.withLocation);
-    if (debugJourneyPick != null) {
-      b
-        ..addAll(await debugJourneyPick!(source), fresh: true)
-        ..close();
-      return;
-    }
-    if (source == PhotoSource.camera) {
-      final shot = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 90, maxWidth: 2560, requestFullMetadata: false);
-      if (shot != null) b.add(shot);
-      b.close();
-      return;
-    }
-    b.shooting = true;
-    if (!mounted) return;
-    await Navigator.of(context, rootNavigator: true).push<List<XFile>>(
-      MaterialPageRoute(fullscreenDialog: true, builder: (_) => FastTakeScreen(onShot: b.add, title: widget.title)),
-    );
-    b.close();
-  }
+  Future<void> _take(PhotoSource source) => takeJourneyPhotos(context, source, title: widget.title, newBatch: _newBatch);
 
   /// Remove one job photo (`PUT /jobs/:id/photos {remove}` — atomic, does not
   /// touch uploads still in flight).
   Future<bool> _delete(Map<String, dynamic> photo) async {
-    final id = '${photo['id'] ?? ''}';
-    if (id.isEmpty) return false;
-    final api = context.read<AppConfig>().apiClient;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    try {
-      await api.editJobPhotos(widget.id, remove: [id]);
-      HapticFeedback.mediumImpact();
-      widget.onChanged();
-      messenger?.showSnackBar(SnackBar(content: Text(tr('ลบรูปแล้ว'))));
-      return true;
-    } catch (e) {
-      messenger?.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-      return false;
-    }
+    final ok = await deleteJobPhoto(context, widget.id, photo);
+    if (ok) widget.onChanged();
+    return ok;
   }
 
   @override
