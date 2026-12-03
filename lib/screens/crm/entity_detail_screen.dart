@@ -13,11 +13,13 @@ import '../../core/session_state.dart';
 import '../../core/nx_page_route.dart';
 import '../../services/api_client.dart';
 import '../../widgets/fields/field_ui_type.dart';
+import '../../widgets/fields/nx_entity_form.dart';
+import '../../widgets/fields/field_validate.dart';
+import '../../core/entity_form_rules.dart';
 import '../../widgets/fields/nx_field_value.dart';
 import '../../widgets/fields/nx_lift_sheet.dart';
 import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/nx_app_header.dart';
-import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_hero_cta.dart';
 import '../../widgets/fields/nx_field_chrome.dart';
 import '../../widgets/nx_icons.dart';
@@ -31,7 +33,6 @@ import 'lead_convert_sheet.dart';
 import 'entity_ops.dart';
 import '../../core/error_reporting.dart';
 import '../../core/i18n.dart';
-import '../../core/effects.dart';
 import '../../core/recent_records.dart';
 import '../../core/detail_fields_pref.dart';
 import '../../core/journey_rules.dart';
@@ -299,7 +300,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     if (_journey && widget.module == 'quotation') {
       return [('summary', 'สรุป'), ...doc, ('lines', 'รายการ'), ('approval', 'อนุมัติ'), ('activities', 'กิจกรรม'), ('info', 'ข้อมูล'), ('comments', comments), ('history', 'ประวัติ')];
     }
-    return [if (widget.module == 'inspection') ...[('insp-summary', 'สรุป'), ('checklist', 'รายการตรวจ')], ('info', 'ข้อมูล'), ...doc, ('comments', comments), ('files', 'ไฟล์'), ('history', 'ประวัติ'), if (widget.module != 'activity') ('activities', 'กิจกรรม')];
+    return [if (widget.module == 'inspection') ...[('insp-summary', 'สรุป'), ('checklist', 'รายการตรวจ')], ('info', 'ข้อมูล'), ...doc, ('comments', comments), if (widget.module != 'activity') ('activities', 'กิจกรรม'), ('history', 'ประวัติ')];
   }
 
   bool get _hasDocumentTab =>
@@ -826,69 +827,26 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       final bodyTab = pane == 'left' ? _primaryTab : _tabsResolved();
       return [
         if (head) ...[
-          NxSurfaceCard(
-            radius: 28,
-            padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
-            child: Column(
-              children: [
-                // Lite "metaball": the avatar shrinks, rises and melts into
-                // the header as you scroll.
-                AnimatedBuilder(
-                  animation: _heroScroll,
-                  builder: (context, child) {
-                    if (!Effects.animate(context) || !_heroScroll.hasClients) return child!;
-                    final t = (_heroScroll.offset / 140).clamp(0.0, 1.0);
-                    return Opacity(
-                      opacity: 1 - t * 0.85,
-                      child: Transform.translate(
-                        offset: Offset(0, -26 * t),
-                        child: Transform.scale(scale: 1 - 0.5 * t, child: child),
-                      ),
-                    );
-                  },
-                  child: Hero(
-                    tag: 'entity-${widget.module}-$_id',
-                    child: NxAvatar(label: title, size: 76),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  tr(title),
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                if (people != null && people.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    tr(people),
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                ],
-                if (status != null && statusOptions.isEmpty && !_journey && !reserveBar) ...[const SizedBox(height: 10), Chip(label: Text(statusValueLabel(status, module: widget.module)), visualDensity: VisualDensity.compact)],
-                const SizedBox(height: 12),
-                EntityQuickActions(row: _row, onDuplicate: canEdit ? _duplicate : null),
+          EntityDetailHead(
+            module: widget.module,
+            row: _row,
+            title: title,
+            people: people,
+            status: status != null && statusOptions.isEmpty && !_journey && !reserveBar && widget.module != 'case' ? statusValueLabel(status, module: widget.module) : null,
+            tags: [for (final t in _tags) t['name']?.toString() ?? ''],
+            onTags: canEdit && _catalog.isNotEmpty ? _pickTags : null,
+            cta: reserveCta
                 // The convert button appears once the record is in: keep its room meanwhile.
-                if (reserveCta) ...[
-                  const SizedBox(height: 12),
-                  const SizedBox(key: ValueKey('lead-convert-reserve'), height: 48, child: NxSkeleton(child: NxBone(height: 48, radius: 16))),
-                ],
-                if (canConvert) ...[
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: FilledButton.icon(
-                      key: const ValueKey('lead-convert-cta'),
-                      icon: const Icon(NxI.userCheck),
-                      label: Text(tr('แปลงเป็นลูกค้า')),
-                      style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-                      onPressed: _convertLead,
-                    ),
-                  ),
-                ],
-              ],
-            ),
+                ? const SizedBox(key: ValueKey('lead-convert-reserve'), height: 44, child: NxSkeleton(child: NxBone(height: 44, radius: 14)))
+                : canConvert
+                    ? FilledButton.icon(
+                        key: const ValueKey('lead-convert-cta'),
+                        icon: const Icon(NxI.userCheck, size: 18),
+                        label: Text(tr('แปลงเป็นลูกค้า')),
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                        onPressed: _convertLead,
+                      )
+                    : null,
           ),
           if (_journey) ...[
             const SizedBox(height: 12),
@@ -983,6 +941,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                   onChanged: _reloadComments,
                   controller: loggedIn ? _commentsCtl : null,
                   focusCommentId: widget.focusCommentId,
+                  onAddFile: loggedIn ? _quickAttach : null,
                 ),
                 'files' => EntityFilesPanel(comments: _comments, onAdd: _quickAttach),
                 'history' => EntityHistoryPanel(events: _timeline, loading: _timelineLoading, valueLabel: _valueLabel, fieldLabel: _historyFieldLabel, module: widget.module),
@@ -1018,32 +977,15 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                 _ => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (widget.module == 'job' && MenuAccess.allow(session, MenuAccess.inspection)) ...[
-                      const SizedBox(height: 16),
+                    // Journey jobs open the inspection from the summary page.
+                    if (widget.module == 'job' && !_journey && MenuAccess.allow(session, MenuAccess.inspection)) ...[
                       NxHeroCta(
                         label: 'ใบตรวจรับของงานนี้',
                         onPressed: () => nxPush<void>(context, JobInspectionScreen(job: _row)),
                       ),
+                      const SizedBox(height: 12),
                     ],
-                    Builder(
-                      builder: (context) {
-                        final rows = _valueRows();
-                        return NxSurfaceCard(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Padding(padding: const EdgeInsets.only(top: 6, bottom: 6), child: _fieldsToggle()),
-                              AnimatedSize(
-                                duration: const Duration(milliseconds: 220),
-                                alignment: Alignment.topCenter,
-                                child: Column(children: rows),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                    ..._fieldSections(canEdit: canEdit && loggedIn, statusKey: statusKey),
                     const SizedBox(height: 16),
                     EntityOpsSection(
                       module: widget.module,
@@ -1057,20 +999,6 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                     ),
                     if (widget.module == 'lead' && (int.tryParse(_id) ?? 0) > 0) LeadResponsesOfLeadSection(leadId: int.parse(_id)),
                     if (OmniRecordChatsSection.modules.contains(widget.module) && _id.isNotEmpty) OmniRecordChatsSection(module: widget.module, recordId: _id),
-                    const SizedBox(height: 20),
-                    Text(tr('แท็ก'), style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    NxSurfaceCard(
-                      padding: const EdgeInsets.all(12),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final t in _tags) InputChip(deleteIcon: const Icon(NxI.x, size: 16), label: Text(tr(t['name']?.toString() ?? '')), onDeleted: () => _toggleTag(t)),
-                          ActionChip(label: Text(tr('เลือกแท็ก')), onPressed: _catalog.isEmpty ? null : _pickTags),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
               },
@@ -1087,20 +1015,18 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
         title: title,
         automaticallyImplyLeading: !widget.embedded,
         actions: [
-          if (widget.module == 'quotation' || widget.module == 'inspection' || widget.module == 'job') ...[
+          // The เอกสาร tab already holds the document; the icon is only for pages without it.
+          if ((widget.module == 'quotation' || widget.module == 'inspection' || widget.module == 'job') && !_hasDocumentTab)
             IconButton(
               tooltip: tr('ดูเอกสาร PDF'),
               icon: const Icon(NxI.filePdf),
-              // Quotation / job: the เอกสาร tab (template document + e-mail).
-              onPressed: _hasDocumentTab ? () => _goTab('document') : () => openRecordDocument(context, widget.module, {..._row, 'id': _id}),
+              onPressed: () => openRecordDocument(context, widget.module, {..._row, 'id': _id}),
             ),
-          ],
           if (canEdit) IconButton(tooltip: tr('แก้ไข'), icon: const Icon(NxI.pencilSimple), onPressed: () => _openEdit(context)),
         ],
-        menu: canEdit && context.select((AppConfig c) => c.isLoggedIn)
+        // Share / ask Isaac / follow for everyone signed in; changes only for editors.
+        menu: loggedIn && !_loading
             ? [
-                if (canConvert) NxHeaderMenuItem(label: 'แปลงเป็นลูกค้า', icon: NxI.userCheck, onTap: _convertLead),
-                NxHeaderMenuItem(label: 'ทำซ้ำ', icon: NxI.copySimple, onTap: _duplicate),
                 NxHeaderMenuItem(label: 'แชร์ลิงก์', icon: NxI.shareNetwork, onTap: _shareLink),
                 NxHeaderMenuItem(label: 'แชร์ให้ผู้ใช้ / Role', icon: NxI.users, onTap: () => showEntityShareSheet(context, module: widget.module, id: _id, title: entityTitle(_row, module: widget.module))),
                 NxHeaderMenuItem(
@@ -1116,7 +1042,11 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                 ),
                 if (widget.module == 'case' && _following != null)
                   NxHeaderMenuItem(label: _following! ? 'เลิกติดตามเคส' : 'ติดตามเคส', icon: _following! ? NxI.bellSlash : NxI.bellRinging, onTap: _toggleFollow),
-                NxHeaderMenuItem(label: 'ถ่ายรูป / แนบไฟล์', icon: NxI.camera, onTap: _quickAttach),
+                if (canEdit) ...[
+                  if (_catalog.isNotEmpty) NxHeaderMenuItem(label: 'แท็ก', icon: NxI.tag, onTap: _pickTags),
+                  NxHeaderMenuItem(label: 'ถ่ายรูป / แนบไฟล์', icon: NxI.camera, onTap: _quickAttach),
+                  NxHeaderMenuItem(label: 'ทำซ้ำ', icon: NxI.copySimple, onTap: _duplicate),
+                ],
                 if (perms.canDelete) NxHeaderMenuItem(label: 'ลบ', icon: NxI.trash, onTap: _confirmDelete),
               ]
             : null,
@@ -1231,7 +1161,8 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     return NxScrollTabs(
       keyPrefix: 'detail-tab-',
       labels: [for (final t in tabs) t.$2],
-      icons: [for (final t in tabs) _tabIcons[t.$1]],
+      // Four short tabs fit on a phone as words; icons only when there are more.
+      icons: tabs.length <= 4 ? null : [for (final t in tabs) _tabIcons[t.$1]],
       badges: [for (final t in tabs) t.$1 == 'comments' ? _comments.length : null],
       index: _tabIndex(),
       onChanged: (i) => _goTab(tabs[i].$1),
@@ -1442,7 +1373,6 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
 
   /// "มีข้อมูล" (default, remembered) vs "ทั้งหมด".
   bool _showAllFields = DetailFieldsPref.showAll;
-  int _allFieldCount = 0;
 
   static bool _hasValue(dynamic v) {
     if (v == null) return false;
@@ -1455,44 +1385,18 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     return true;
   }
 
-  /// Header of the details card. Call after [_valueRows] (it sets the count).
-  Widget _fieldsToggle() {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: Text(tr('รายละเอียด'), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-        ),
-        Flexible(
-          flex: 3,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerRight,
-            child: SegmentedButton<bool>(
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: false, label: Text(tr('มีข้อมูล'))),
-                ButtonSegment(value: true, label: Text(tr('ทั้งหมด ($_allFieldCount)'))),
-              ],
-              selected: {_showAllFields},
-              onSelectionChanged: (v) {
-                setState(() => _showAllFields = v.first);
-                DetailFieldsPref.set(v.first);
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  bool _showSystem = false;
 
-  List<Widget> _valueRows() {
-    final byName = <String, Map<String, dynamic>>{};
-    for (final f in _fields) {
-      final name = fieldName(f);
-      if (name.isNotEmpty) byName[name] = f;
-    }
+  /// System fields (creator, created / modified time, numbers the server sets).
+  static final _systemField = RegExp(r'^(created|modified|updated|date_entered|date_modified|createdtime|modifiedtime|modifiedby|smcreatorid|creator|created_by|updated_by|deleted|last_|rollup_)');
+
+  Map<String, Map<String, dynamic>> get _fieldsByName => {
+        for (final f in _fields)
+          if (fieldName(f).isNotEmpty) fieldName(f): f,
+      };
+
+  /// Every field shown on the info tab, in schema order.
+  List<String> _fieldKeys() {
     final keys = <String>[];
     if (_fields.isNotEmpty) {
       for (final f in _fields) {
@@ -1509,51 +1413,190 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     }
     // Product / service discount: the type (บาท / %) is shown with the number, not as its own row.
     keys.removeWhere((k) => RegExp(r'^(product|service)_discount_type$').hasMatch(k));
-    _allFieldCount = keys.length;
-    // Default: only fields that have a value; "ทั้งหมด" shows every field.
-    if (!_showAllFields) {
-      keys.removeWhere((k) {
-        final f = byName[k];
-        // A yes/no left at "no" is the default, not information.
-        if (f != null && resolveFieldUiType(f) == FieldUiType.yesNo) {
-          final v = '${_row[k] ?? ''}'.toLowerCase();
-          return v.isEmpty || v == '0' || v == 'false' || v == 'no';
-        }
-        return !_hasValue(_row[k]);
-      });
+    return keys;
+  }
+
+  bool _isEmptyField(String k) {
+    final f = _fieldsByName[k];
+    // A yes/no left at "no" is the default, not information.
+    if (f != null && resolveFieldUiType(f) == FieldUiType.yesNo) {
+      final v = '${_row[k] ?? ''}'.toLowerCase();
+      return v.isEmpty || v == '0' || v == 'false' || v == 'no';
     }
-    if (keys.isEmpty) {
-      return [Padding(padding: const EdgeInsets.all(8), child: Text(tr('ยังไม่มีข้อมูล — แตะ "ทั้งหมด" เพื่อดูทุกฟิลด์')))];
+    return !_hasValue(_row[k]);
+  }
+
+  /// Info tab: fields in small titled groups, empty ones behind "แสดงช่องว่าง",
+  /// system fields (and the status, which the stepper shows) folded at the end.
+  /// Tap an editable row to change just that field.
+  List<Widget> _fieldSections({required bool canEdit, String? statusKey}) {
+    final theme = Theme.of(context);
+    final byName = _fieldsByName;
+    final all = _fieldKeys();
+    final editable = canEdit ? {for (final f in _editableFields()) fieldName(f)} : const <String>{};
+    final system = <String>[];
+    final groups = <String, List<String>>{};
+    var hiddenEmpty = 0;
+    for (final k in all) {
+      if (k == statusKey || _systemField.hasMatch(k) || kSkipCreateColumns.contains(k)) {
+        if (_hasValue(_row[k])) system.add(k);
+        continue;
+      }
+      if (!_showAllFields && _isEmptyField(k)) {
+        hiddenEmpty++;
+        continue;
+      }
+      final block = byName[k] == null ? null : fieldBlockLabel(byName[k]!);
+      groups.putIfAbsent(block ?? formSectionOf(widget.module, k), () => []).add(k);
     }
-    return [
-      for (final name in keys)
-        () {
-          var uiType = byName[name] == null ? FieldUiType.text : resolveFieldUiType(byName[name]!);
-          final recId = lookupRecordId(_row[name]);
-          final related = uiType.entityModule ?? _relatedModuleForField(name);
-          if (related != null && uiType.entityModule == null) {
-            uiType = _selectTypeForModule(related);
-          }
-          final discount = catalogDiscountText(name, _row);
-          if (discount != null) uiType = FieldUiType.text;
-          return NxFieldValueView(
-            uiType: uiType,
-            label: _labelFor(name),
-            value: discount ?? _row[name],
-            fieldName: name,
-            module: widget.module,
-            relatedModule: related,
-            options: [
-              for (final o in _picklists[name] ?? const <Map<String, dynamic>>[]) NxPickOption.fromMap(o),
-              // Owner / assignee ids → names.
-              if (uiType == FieldUiType.picklistUser || uiType == FieldUiType.multiPicklistUser || uiType == FieldUiType.owner || name == 'smownerid')
-                for (final u in _users) NxPickOption.fromMap(u),
-              if (_row['${name}_name'] != null && _row[name] != null) NxPickOption(value: _row[name].toString(), label: _row['${name}_name'].toString()),
-            ],
-            onOpen: related != null && recId.isNotEmpty ? () => nxPush<void>(context, EntityByIdLoader(module: related, id: recId)) : null,
-          );
-        }(),
+    final order = [
+      for (final id in kFormSectionOrder)
+        if (groups.containsKey(id)) id,
+      for (final id in groups.keys)
+        if (!kFormSectionOrder.contains(id)) id,
     ];
+    Widget card(List<String> keys, {bool edit = true}) => NxSurfaceCard(
+          radius: 18,
+          padding: const EdgeInsets.fromLTRB(14, 4, 10, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, k) in keys.indexed) ...[
+                if (i > 0) Divider(height: 1, thickness: 0.6, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                _fieldView(k, onEdit: edit && editable.contains(k) && byName[k] != null ? () => _editField(byName[k]!) : null),
+              ],
+            ],
+          ),
+        );
+    Widget title(String text, {IconData? icon, Key? key, Widget? trailing, VoidCallback? onTap}) {
+      final row = Padding(
+        padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+        child: Row(children: [
+          if (icon != null) ...[Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant), const SizedBox(width: 6)],
+          Expanded(child: Text(tr(text), style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w600))),
+          ?trailing,
+        ]),
+      );
+      return onTap == null ? row : InkWell(key: key, borderRadius: BorderRadius.circular(8), onTap: onTap, child: row);
+    }
+
+    return [
+      if (order.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Text(tr('ยังไม่มีข้อมูล'), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        ),
+      for (final id in order) ...[
+        title(kFormSections[id]?.title ?? id, icon: kFormSections[id]?.icon ?? NxI.listBullets),
+        card(groups[id]!),
+      ],
+      if (hiddenEmpty > 0 || _showAllFields)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('detail-show-empty'),
+            onPressed: () {
+              setState(() => _showAllFields = !_showAllFields);
+              DetailFieldsPref.set(_showAllFields);
+            },
+            icon: Icon(_showAllFields ? NxI.eyeSlash : NxI.eye, size: 16),
+            label: Text(_showAllFields ? tr('ซ่อนช่องที่ว่าง') : '${tr('แสดงช่องที่ว่าง')} ($hiddenEmpty)'),
+          ),
+        ),
+      if (system.isNotEmpty) ...[
+        title(
+          'ข้อมูลระบบ',
+          icon: NxI.info,
+          key: const ValueKey('detail-system-toggle'),
+          trailing: Icon(_showSystem ? NxI.caretUp : NxI.caretDown, size: 16, color: theme.colorScheme.onSurfaceVariant),
+          onTap: () => setState(() => _showSystem = !_showSystem),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          alignment: Alignment.topCenter,
+          child: _showSystem ? card(system, edit: false) : const SizedBox(width: double.infinity),
+        ),
+      ],
+    ];
+  }
+
+  Widget _fieldView(String name, {VoidCallback? onEdit}) {
+    final f = _fieldsByName[name];
+    var uiType = f == null ? FieldUiType.text : resolveFieldUiType(f);
+    final recId = lookupRecordId(_row[name]);
+    final related = uiType.entityModule ?? _relatedModuleForField(name);
+    if (related != null && uiType.entityModule == null) {
+      uiType = _selectTypeForModule(related);
+    }
+    final discount = catalogDiscountText(name, _row);
+    if (discount != null) uiType = FieldUiType.text;
+    return NxFieldValueView(
+      key: ValueKey('field-$name'),
+      stacked: true,
+      onEdit: onEdit,
+      uiType: uiType,
+      label: _labelFor(name),
+      value: discount ?? _row[name],
+      fieldName: name,
+      module: widget.module,
+      relatedModule: related,
+      options: [
+        for (final o in _picklists[name] ?? const <Map<String, dynamic>>[]) NxPickOption.fromMap(o),
+        // Owner / assignee ids → names.
+        if (uiType == FieldUiType.picklistUser || uiType == FieldUiType.multiPicklistUser || uiType == FieldUiType.owner || name == 'smownerid')
+          for (final u in _users) NxPickOption.fromMap(u),
+        if (_row['${name}_name'] != null && _row[name] != null) NxPickOption(value: _row[name].toString(), label: _row['${name}_name'].toString()),
+      ],
+      onOpen: related != null && recId.isNotEmpty ? () => nxPush<void>(context, EntityByIdLoader(module: related, id: recId)) : null,
+    );
+  }
+
+  /// Edit one field in a small sheet and save just that value (undo in the snack bar).
+  Future<void> _editField(Map<String, dynamic> field) async {
+    final name = fieldName(field);
+    final api = context.read<AppConfig>().apiClient;
+    final picked = await showNxLiftSheet<({dynamic value})>(
+      context: context,
+      builder: (ctx, scroll) => _FieldEditSheet(
+        field: field,
+        value: _row[name],
+        picklists: _picklists,
+        api: api,
+        module: widget.module,
+        scroll: scroll,
+        title: _labelFor(name),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final before = _row[name];
+    if ('${before ?? ''}' == '${picked.value ?? ''}') return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _row = {..._row, name: picked.value});
+    try {
+      await api.putEntity(widget.module, _id, {name: picked.value});
+      _timelineLoaded = false;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(
+        key: const ValueKey('field-saved-snack'),
+        content: Text('${tr('บันทึก')} ${tr(_labelFor(name))} ${tr('แล้ว')}'),
+        action: SnackBarAction(
+          label: tr('เลิกทำ'),
+          onPressed: () async {
+            if (mounted) setState(() => _row = {..._row, name: before});
+            try {
+              await api.putEntity(widget.module, _id, {name: before});
+            } catch (e) {
+              if (mounted) setState(() => _row = {..._row, name: picked.value});
+              messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+            }
+          },
+        ),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _row = {..._row, name: before});
+      messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    }
   }
 
   List<Map<String, dynamic>> _editableFields() => EntityRecordActions.editableFields(_fields, _row);
@@ -1666,4 +1709,79 @@ String? catalogDiscountText(String field, Map<String, dynamic> row) {
   if (n == null) return null;
   final text = n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
   return '${row['${field}_type'] ?? ''}' == 'percent' ? '$text%' : '฿$text';
+}
+
+/// One-field editor for the record detail (tap a field → this sheet → บันทึก).
+class _FieldEditSheet extends StatefulWidget {
+  const _FieldEditSheet({
+    required this.field,
+    required this.value,
+    required this.picklists,
+    required this.api,
+    required this.module,
+    required this.scroll,
+    required this.title,
+  });
+
+  final Map<String, dynamic> field;
+  final dynamic value;
+  final Map<String, List<Map<String, dynamic>>> picklists;
+  final ApiClient api;
+  final String module;
+  final ScrollController scroll;
+  final String title;
+
+  @override
+  State<_FieldEditSheet> createState() => _FieldEditSheetState();
+}
+
+class _FieldEditSheetState extends State<_FieldEditSheet> {
+  late final String _name = fieldName(widget.field);
+  late dynamic _value = widget.value;
+  String? _error;
+
+  void _save() {
+    final err = validateFieldValue(resolveFieldUiType(widget.field), _value, required: fieldIsRequired(widget.field));
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    Navigator.of(context).pop((value: _value));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(
+      controller: widget.scroll,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      children: [
+        Center(
+          child: Container(width: 36, height: 4, decoration: BoxDecoration(color: theme.colorScheme.outlineVariant, borderRadius: BorderRadius.circular(2))),
+        ),
+        const SizedBox(height: 12),
+        Text('${tr('แก้ไข')} ${tr(widget.title)}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        NxEntityForm(
+          key: const ValueKey('field-edit-form'),
+          fields: [widget.field],
+          values: {_name: _value},
+          onChanged: (_, v) => setState(() {
+            _value = v;
+            _error = null;
+          }),
+          picklists: widget.picklists,
+          api: widget.api,
+          module: widget.module,
+          errors: _error == null ? const {} : {_name: _error!},
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('ยกเลิก')))),
+          const SizedBox(width: 10),
+          Expanded(child: FilledButton(key: const ValueKey('field-edit-save'), onPressed: _save, child: Text(tr('บันทึก')))),
+        ]),
+      ],
+    );
+  }
 }

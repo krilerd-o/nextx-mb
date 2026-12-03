@@ -147,7 +147,7 @@ void main() {
     }
   });
 
-  testWidgets('entity detail header uses avatar and status chip', (tester) async {
+  testWidgets('entity detail: compact head with one status pill', (tester) async {
     SharedPreferences.setMockInitialValues({});
     for (final theme in [AppTheme.light, AppTheme.dark]) {
       await tester.pumpWidget(
@@ -170,9 +170,8 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('ทดสอบ'), findsWidgets);
-      expect(find.byType(NxAvatar), findsWidgets);
-      expect(find.text('Qualified'), findsWidgets);
-      expect(find.byType(Chip), findsOneWidget);
+      expect(find.byKey(const ValueKey('detail-head')), findsOneWidget);
+      expect(find.byKey(const ValueKey('detail-head-status')), findsOneWidget);
     }
   });
 
@@ -277,7 +276,8 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(find.text('แปลงลีด'), findsOneWidget);
+    expect(find.byKey(const ValueKey('lead-convert-cta')), findsOneWidget);
+    expect(find.text('แปลงลีด'), findsNothing, reason: 'one convert button, in the head');
   });
 
   testWidgets('lookup chip is tappable', (tester) async {

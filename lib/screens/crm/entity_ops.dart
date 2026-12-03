@@ -126,7 +126,7 @@ class EntityOpsSection extends StatelessWidget {
           DealPrimaryQuoteBar(id: id, onOpen: onOpen, canEdit: canEdit),
           DealWorkspacePanel(dealId: id, canEdit: canEdit),
         ],
-        if (module == 'lead') LeadConvertBar(id: id, row: row, onOpen: onOpen),
+        // Lead convert lives in the record head (lead-convert-cta).
         if (module == 'job' && !journey) ...[
           JobExtrasPanel(id: id, row: row, canEdit: canEdit, onOpen: onOpen, workspace: MenuAccess.allow(session, MenuAccess.workspace)),
           if (canEdit && MenuAccess.allow(session, MenuAccess.workspace)) ...[const SizedBox(height: 8), JobWorkspaceButton(jobId: id)],

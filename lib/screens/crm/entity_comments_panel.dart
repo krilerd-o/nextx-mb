@@ -5,6 +5,10 @@ import '../../core/app_config.dart';
 import '../../widgets/comments/nx_comment_composer.dart';
 import '../../widgets/comments/nx_comment_thread.dart';
 import '../../widgets/comments/nx_comments_controller.dart';
+import '../../widgets/comments/nx_link_preview.dart' show openCommentFile, showCommentFileActions;
+import '../../widgets/nx_attachments.dart' show NxAttachmentStrip;
+import '../../widgets/nx_icons.dart';
+import '../../core/i18n.dart';
 
 export '../../widgets/comments/nx_comment_composer.dart' show NxCommentComposer;
 export '../../widgets/comments/nx_comments_controller.dart' show NxCommentsController;
@@ -36,7 +40,11 @@ class EntityCommentsPanel extends StatefulWidget {
     required this.onChanged,
     this.controller,
     this.focusCommentId,
+    this.onAddFile,
   });
+
+  /// "แนบไฟล์" in the ไฟล์ view (camera / gallery / file → a comment).
+  final VoidCallback? onAddFile;
 
   final String module;
   final String id;
@@ -54,6 +62,9 @@ class EntityCommentsPanel extends StatefulWidget {
 class _EntityCommentsPanelState extends State<EntityCommentsPanel> {
   NxCommentsController? _own;
   String? _pendingFocus;
+
+  /// ทั้งหมด (threads) or ไฟล์ (every attachment of every comment).
+  bool _filesOnly = false;
 
   NxCommentsController get _ctl =>
       widget.controller ?? (_own ??= entityCommentsController(context, module: widget.module, id: widget.id, onChanged: widget.onChanged));
@@ -90,16 +101,52 @@ class _EntityCommentsPanelState extends State<EntityCommentsPanel> {
   @override
   Widget build(BuildContext context) {
     final inline = widget.controller == null;
+    final theme = Theme.of(context);
+    final files = [for (final c in widget.comments) ...nxCommentFiles(c)];
+    Widget chip(String label, bool files, Key key) => ChoiceChip(
+          key: key,
+          label: Text(tr(label)),
+          selected: _filesOnly == files,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          onSelected: (_) => setState(() => _filesOnly = files),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NxCommentThreadView(
-          comments: widget.comments,
-          controller: _ctl,
-          emptyHint: inline
-              ? 'เริ่มสนทนาได้จากช่องด้านล่าง — พิมพ์ @ เพื่อกล่าวถึง แนบรูป ไฟล์ หรือลิงก์ได้'
-              : 'เขียนจากช่องด้านล่างของจอ — พิมพ์ @ เพื่อกล่าวถึง แนบรูป ไฟล์ หรือลิงก์ได้',
-        ),
+        if (files.isNotEmpty || _filesOnly)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Wrap(spacing: 8, children: [
+              chip('ทั้งหมด', false, const ValueKey('comments-filter-all')),
+              chip('ไฟล์ (${files.length})', true, const ValueKey('comments-filter-files')),
+            ]),
+          ),
+        if (_filesOnly) ...[
+          if (files.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Text(tr('ยังไม่มีไฟล์แนบ'), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            )
+          else
+            NxAttachmentStrip(
+              key: const ValueKey('comments-files-grid'),
+              items: files,
+              thumb: 76,
+              onOpenFile: (a) => openCommentFile(context, a),
+              onFileActions: (a) => showCommentFileActions(context, a),
+            ),
+          if (widget.onAddFile != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(key: const ValueKey('comments-add-file'), onPressed: widget.onAddFile, icon: const Icon(NxI.paperclip, size: 18), label: Text(tr('แนบไฟล์'))),
+            ),
+        ] else
+          NxCommentThreadView(
+            comments: widget.comments,
+            controller: _ctl,
+            emptyText: 'ยังไม่มีคอมเม้นท์ — เริ่มพิมพ์ด้านล่าง',
+          ),
         if (inline) ...[
           const SizedBox(height: 8),
           NxCommentComposer(controller: _ctl),

@@ -104,7 +104,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('comment-reply-1')));
     await tester.pump();
     expect(find.byKey(const ValueKey('comment-reply-bar')), findsOneWidget);
-    expect(find.text('ตอบกลับ เพื่อน'), findsOneWidget);
+    expect(find.textContaining('ตอบกลับ เพื่อน', findRichText: true), findsOneWidget);
     expect(find.text('ตอบ 1'), findsOneWidget, reason: 'replying opens the thread');
     await tester.enterText(find.byKey(const ValueKey('comment-input')), 'รับทราบครับ');
     await tester.pump();
@@ -130,12 +130,20 @@ void main() {
 
   testWidgets('R72 edit / delete own comment (confirm); others are read-only', (tester) async {
     final (adapter, reloads) = await _pump(tester);
+    // แก้ไข / ลบ live in the ⋯ menu; someone else's comment has neither.
+    expect(find.byKey(const ValueKey('comment-edit-5')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('comment-more-1')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('comment-edit-1')), findsNothing);
     expect(find.byKey(const ValueKey('comment-delete-1')), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('comment-more-5')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('comment-edit-5')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('comment-edit-5')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('comment-edit-field')), 'แก้แล้ว');
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('comment-edit-save')));
@@ -143,12 +151,16 @@ void main() {
     expect(_data(adapter, 'PUT /api/entity/lead/5/comments/5')['body'], 'แก้แล้ว');
     expect(reloads(), 1);
 
+    await tester.tap(find.byKey(const ValueKey('comment-more-5')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('comment-delete-5')));
     await tester.pumpAndSettle();
     expect(find.text('ลบคอมเม้นท์นี้?'), findsOneWidget);
     await tester.tap(find.text('ยกเลิก').last);
     await tester.pumpAndSettle();
     expect(adapter.callKeys, isNot(contains('DELETE /api/entity/lead/5/comments/5')));
+    await tester.tap(find.byKey(const ValueKey('comment-more-5')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('comment-delete-5')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('comment-delete-confirm')));
@@ -298,12 +310,14 @@ void main() {
     // The highlighted reply sits in a collapsed thread: it is opened and marked.
     expect(find.text('ตอบ 2'), findsOneWidget);
     final box = tester.widget<AnimatedContainer>(find.byKey(const ValueKey('comment-bubble-3')));
-    expect((box.decoration! as BoxDecoration).border, isNotNull);
+    final cs = Theme.of(tester.element(find.byKey(const ValueKey('comment-bubble-3')))).colorScheme;
+    expect(((box.decoration! as BoxDecoration).border! as Border).top.width, 1, reason: 'highlight ring');
+    expect((box.decoration! as BoxDecoration).color, cs.primary.withValues(alpha: 0.14));
     // The highlight fades after a few seconds.
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 400));
     final after = tester.widget<AnimatedContainer>(find.byKey(const ValueKey('comment-bubble-3')));
-    expect((after.decoration! as BoxDecoration).border, isNull);
+    expect(((after.decoration! as BoxDecoration).border! as Border).top.width, 0.6, reason: 'back to the hairline');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });

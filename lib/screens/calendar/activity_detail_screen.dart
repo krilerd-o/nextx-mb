@@ -53,7 +53,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   bool _busy = false;
   Object? _error;
   late Map<String, dynamic> _row = Map<String, dynamic>.from(widget.row);
-  late int _tab = switch (widget.initialTab) { 'comments' => 1, 'files' => 2, 'history' => 3, _ => 0 };
+  late int _tab = switch (widget.initialTab) { 'comments' || 'files' => 1, 'history' => 2, _ => 0 };
   List<Map<String, dynamic>> _comments = [];
 
   /// Comments tab composer (sticky at the bottom while the tab is open).
@@ -79,7 +79,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     _commentsCtl = entityCommentsController(context, module: 'activity', id: _id, onChanged: _reloadComments);
     _loadVisit();
     _loadRecord();
-    if (_tab == 3) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadTimeline(); });
+    if (_tab == 2) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadTimeline(); });
   }
 
   @override
@@ -506,7 +506,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           onRefresh: () => Future.wait([_loadRecord(), _loadVisit()]),
           child: NxSwipeTabs(
             index: _tab,
-            count: 4,
+            count: 3,
             onChanged: _setTab,
             child: ListView(
           controller: _scroll,
@@ -519,18 +519,20 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           ),
           children: [
             NxSurfaceCard(
-              radius: 26,
-              padding: const EdgeInsets.all(18),
+              key: const ValueKey('detail-head'),
+              radius: 22,
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text(tr('กิจกรรม'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                   Text(
                     tr(entityTitle(row, module: 'activity')),
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 4),
                   _line(
                     context,
                     NxI.calendarBlank,
@@ -543,30 +545,31 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 ],
               ),
             ),
-            if ('${row['approval_state'] ?? ''}' == 'pending') ...[
-              const SizedBox(height: 12),
-              _approvalCard(context, row),
-            ],
-            if ((row['description']?.toString() ?? '').trim().isNotEmpty) ...[
-              const SizedBox(height: 12),
-              NxSurfaceCard(
-                padding: const EdgeInsets.all(16),
-                child: NxHtmlView(html: row['description'].toString()),
-              ),
-            ],
-            if (_tab == 0) ...[
-              const SizedBox(height: 12),
-              ActivityOutcomeNotes(
-                activityId: _id,
-                row: row,
-                onSaved: (field, value) {
-                  if (mounted) setState(() => _row = {..._row, field: value});
-                },
-                onFollowUp: _followUp,
-              ),
-            ],
             const SizedBox(height: 14),
             KeyedSubtree(key: _tabsAnchor, child: _tabBar()),
+            // ภาพรวม: approval, description and outcome sit with the visit, not above every tab.
+            if (_tab == 0) ...[
+              if ('${row['approval_state'] ?? ''}' == 'pending') ...[
+                const SizedBox(height: 12),
+                _approvalCard(context, row),
+              ],
+              if ((row['description']?.toString() ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                NxSurfaceCard(
+                  padding: const EdgeInsets.all(16),
+                  child: NxHtmlView(html: row['description'].toString()),
+                ),
+              ],
+                const SizedBox(height: 12),
+                ActivityOutcomeNotes(
+                  activityId: _id,
+                  row: row,
+                  onSaved: (field, value) {
+                    if (mounted) setState(() => _row = {..._row, field: value});
+                  },
+                  onFollowUp: _followUp,
+                ),
+            ],
             if (_tab == 1) ...[
               const SizedBox(height: 14),
               EntityCommentsPanel(
@@ -576,13 +579,10 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 onChanged: _reloadComments,
                 controller: context.select((AppConfig c) => c.isLoggedIn) ? _commentsCtl : null,
                 focusCommentId: widget.focusCommentId,
+                onAddFile: _quickAttach,
               ),
             ],
             if (_tab == 2) ...[
-              const SizedBox(height: 14),
-              EntityFilesPanel(comments: _comments, onAdd: _quickAttach),
-            ],
-            if (_tab == 3) ...[
               const SizedBox(height: 14),
               EntityHistoryPanel(events: _timeline, loading: _timelineLoading),
             ],
@@ -808,14 +808,13 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
 
   void _setTab(int i) {
     setState(() => _tab = i);
-    if (i == 3) _loadTimeline();
+    if (i == 2) _loadTimeline();
   }
 
   Widget _tabBar() => NxScrollTabs(
         keyPrefix: 'detail-tab-',
-        labels: const ['ภาพรวม', 'คอมเม้นท์', 'ไฟล์', 'ประวัติ'],
-        icons: const [NxI.sparkle, NxI.chatCircle, NxI.paperclip, NxI.clockCounterClockwise],
-        badges: [null, _comments.length, null, null],
+        labels: const ['ภาพรวม', 'คอมเม้นท์', 'ประวัติ'],
+        badges: [null, _comments.length, null],
         index: _tab,
         onChanged: _setTab,
       );

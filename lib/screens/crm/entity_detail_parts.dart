@@ -86,11 +86,161 @@ class EntityStatusStepper extends StatelessWidget {
   }
 }
 
-/// Call / mail / map / copy-number shortcuts from whatever contact fields exist.
-class EntityQuickActions extends StatelessWidget {
-  const EntityQuickActions({super.key, required this.row, this.onDuplicate});
+/// Module name + icon + tint for the record head ("ผู้มุ่งหวัง · LD-0041").
+({String label, IconData icon, Color color}) entityModuleStyle(String module) => switch (module) {
+      'lead' => (label: 'ผู้มุ่งหวัง', icon: NxI.userPlus, color: const Color(0xFFF97316)),
+      'contact' => (label: 'ผู้ติดต่อ', icon: NxI.userCircle, color: const Color(0xFF0EA5E9)),
+      'account' => (label: 'บัญชีลูกค้า', icon: NxI.buildings, color: const Color(0xFF6366F1)),
+      'deal' => (label: 'ดีล', icon: NxI.handshake, color: const Color(0xFF14B8A6)),
+      'quotation' => (label: 'ใบเสนอราคา', icon: NxI.receipt, color: const Color(0xFFF59E0B)),
+      'case' => (label: 'เคส', icon: NxI.headset, color: const Color(0xFFEF4444)),
+      'job' => (label: 'ใบสั่งงาน', icon: NxI.wrench, color: const Color(0xFF0EA5E9)),
+      'inspection' => (label: 'ใบตรวจรับ', icon: NxI.listChecks, color: const Color(0xFF8B5CF6)),
+      'activity' => (label: 'กิจกรรม', icon: NxI.calendarBlank, color: const Color(0xFFF97316)),
+      'service_contract' => (label: 'สัญญาบริการ', icon: NxI.note, color: const Color(0xFF8B5CF6)),
+      'asset' => (label: 'ทรัพย์สิน', icon: NxI.package, color: const Color(0xFF64748B)),
+      'product' => (label: 'สินค้า', icon: NxI.package, color: const Color(0xFFEC4899)),
+      'service' => (label: 'บริการ', icon: NxI.wrench, color: const Color(0xFF0D9488)),
+      _ => (label: '', icon: NxI.fileText, color: const Color(0xFF64748B)),
+    };
+
+/// Record number shown in the head (LD-0041, QT-2026-0141 …), if the row has one.
+String? entityRecordNo(Map<String, dynamic> row, String module) {
+  for (final k in ['${module}_no', '${module}_number', '${module}no', 'record_no', 'doc_no', 'code']) {
+    final v = row[k]?.toString().trim() ?? '';
+    if (v.isNotEmpty && v != 'null') return v;
+  }
+  return null;
+}
+
+/// Compact record head: module chip + number, title, people line, one
+/// status pill (when there is no stepper), tags, contact shortcuts and the
+/// module's main button. About a third of the old centred hero.
+class EntityDetailHead extends StatelessWidget {
+  const EntityDetailHead({
+    super.key,
+    required this.module,
+    required this.row,
+    required this.title,
+    this.people,
+    this.status,
+    this.tags = const [],
+    this.onTags,
+    this.cta,
+  });
+
+  final String module;
   final Map<String, dynamic> row;
-  final VoidCallback? onDuplicate;
+  final String title;
+  final String? people;
+
+  /// Status label when no stepper shows it.
+  final String? status;
+  final List<String> tags;
+  final VoidCallback? onTags;
+
+  /// The module's one main action (lead: แปลงเป็นลูกค้า), full width.
+  final Widget? cta;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final style = entityModuleStyle(module);
+    final no = entityRecordNo(row, module);
+    final kind = [if (style.label.isNotEmpty) tr(style.label), ?no].join(' · ');
+    final dark = theme.brightness == Brightness.dark;
+    final quick = EntityQuickActions(row: row);
+    return NxSurfaceCard(
+      key: const ValueKey('detail-head'),
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: style.color.withValues(alpha: dark ? 0.22 : 0.12), borderRadius: BorderRadius.circular(12)),
+                child: Icon(style.icon, size: 20, color: dark ? Color.lerp(style.color, Colors.white, 0.35) : style.color),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (kind.isNotEmpty)
+                      Text(kind, key: const ValueKey('detail-head-kind'), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, letterSpacing: 0.2)),
+                    Text(
+                      tr(title),
+                      key: const ValueKey('detail-head-title'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.25),
+                    ),
+                    if (people != null && people!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(tr(people!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if ((status != null && status!.isNotEmpty) || tags.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (status != null && status!.isNotEmpty) _Pill(text: status!, color: cs.primary, key: const ValueKey('detail-head-status')),
+                for (final t in tags)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: onTags,
+                    child: _Pill(text: '#$t', color: cs.onSurfaceVariant, outline: true),
+                  ),
+              ],
+            ),
+          ],
+          if (quick.hasAny) ...[const SizedBox(height: 12), quick],
+          if (cta != null) ...[const SizedBox(height: 12), cta!],
+        ],
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({super.key, required this.text, required this.color, this.outline = false});
+  final String text;
+  final Color color;
+  final bool outline;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: outline ? null : color.withValues(alpha: 0.12),
+        border: outline ? Border.all(color: theme.colorScheme.outlineVariant) : null,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(tr(text), style: theme.textTheme.labelSmall?.copyWith(color: outline ? theme.colorScheme.onSurfaceVariant : color, fontWeight: FontWeight.w600)),
+    );
+  }
+}
+
+/// Call / mail / map shortcuts — only for contact data the record has
+/// (nothing at all when it has none: no greyed-out buttons).
+class EntityQuickActions extends StatelessWidget {
+  const EntityQuickActions({super.key, required this.row});
+  final Map<String, dynamic> row;
 
   static String? _first(Map<String, dynamic> row, List<String> keys) {
     for (final k in keys) {
@@ -100,54 +250,58 @@ class EntityQuickActions extends StatelessWidget {
     return null;
   }
 
+  String? get _phone => _first(row, const ['mobile_1st', 'mobile', 'phone', 'phone_1st', 'contact_mobile', 'account_mobile', 'tel']);
+  String? get _email => _first(row, const ['email_1st', 'email', 'email1', 'contact_email', 'account_email']);
+  String? get _map => _first(row, const ['lead_locationmap', 'locationmap', 'location', 'address_line1']);
+
+  bool get hasAny => _phone != null || _email != null || _map != null;
+
   @override
   Widget build(BuildContext context) {
-    final phone = _first(row, const ['mobile_1st', 'mobile', 'phone', 'phone_1st', 'contact_mobile', 'account_mobile', 'tel']);
-    final email = _first(row, const ['email_1st', 'email', 'contact_email', 'account_email']);
-    final map = _first(row, const ['lead_locationmap', 'locationmap', 'location', 'address_line1']);
-    final items = <(IconData, String, VoidCallback?)>[
-      (NxI.phoneCall, 'โทร', phone == null ? null : () => launchUrl(Uri(scheme: 'tel', path: phone))),
-      (NxI.envelope, 'อีเมล', email == null ? null : () => launchUrl(Uri(scheme: 'mailto', path: email))),
-      (
-        NxI.mapPin,
-        'แผนที่',
-        map == null
-            ? null
-            : () => launchUrl(
-                  map.startsWith('http') ? Uri.parse(map) : Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': map}),
-                  mode: LaunchMode.externalApplication,
-                )
-      ),
-      (NxI.copySimple, 'ทำซ้ำ', onDuplicate),
+    final phone = _phone;
+    final email = _email;
+    final map = _map;
+    final items = <(String, IconData, String, VoidCallback)>[
+      if (phone != null) ('call', NxI.phoneCall, 'โทร', () => launchUrl(Uri(scheme: 'tel', path: phone))),
+      if (email != null) ('mail', NxI.envelope, 'อีเมล', () => launchUrl(Uri(scheme: 'mailto', path: email))),
+      if (map != null)
+        (
+          'map',
+          NxI.mapPin,
+          'แผนที่',
+          () => launchUrl(
+                map.startsWith('http') ? Uri.parse(map) : Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': map}),
+                mode: LaunchMode.externalApplication,
+              )
+        ),
     ];
+    if (items.isEmpty) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
     return Row(
+      key: const ValueKey('detail-quick'),
       children: [
-        for (final (icon, label, onTap) in items)
+        for (final (i, (id, icon, label, onTap)) in items.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
           Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: onTap,
-              child: Opacity(
-                opacity: onTap == null ? 0.38 : 1,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.10), shape: BoxShape.circle),
-                        child: Icon(icon, size: 20, color: cs.primary),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(tr(label), style: Theme.of(context).textTheme.labelSmall),
-                    ],
-                  ),
+            child: Material(
+              color: cs.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                key: ValueKey('quick-$id'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: onTap,
+                child: SizedBox(
+                  height: 38,
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(icon, size: 17, color: cs.primary),
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w600))),
+                  ]),
                 ),
               ),
             ),
           ),
+        ],
       ],
     );
   }
