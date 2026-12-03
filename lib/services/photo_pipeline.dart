@@ -51,7 +51,7 @@ PhotoUploader defaultPhotoUploader(ApiClient api) => (target, p) async {
           await api.uploadActivityPhotos(target.id, [part()]);
           return null;
         default:
-          final att = await api.uploadCommentAttachments([part()]);
+          final att = await api.uploadCommentAttachments([part()], module: target.module, recordId: target.id);
           return att.isEmpty ? null : att.first;
       }
     };

@@ -1138,9 +1138,63 @@ class ApiClient {
     });
   }
 
-  /// Uploads to File Manager and returns comment-attachment maps
+  /// Uploads comment files and returns comment-attachment maps
   /// (`{url, name, mime, size, file_id}`), the same shape the web sends.
-  Future<List<Map<String, dynamic>>> uploadCommentAttachments(List<MultipartFile> files, {ProgressCallback? onSendProgress}) async {
+  ///
+  /// With [module] + [recordId] the files go to the record's own folder
+  /// (`POST /api/entity/:module/:id/upload`) — rights follow the record, no
+  /// File Manager permission needed (as the web's photos window). Servers
+  /// without that route, or a record that refuses it, fall back to File Manager.
+  Future<List<Map<String, dynamic>>> uploadCommentAttachments(
+    List<MultipartFile> files, {
+    String? module,
+    String? recordId,
+    ProgressCallback? onSendProgress,
+  }) async {
+    if (module != null && module.isNotEmpty && recordId != null && recordId.isNotEmpty) {
+      // A MultipartFile is sent once — the fallback sends copies.
+      final copies = [for (final f in files) f.clone()];
+      try {
+        return await uploadEntityFiles(module, recordId, files, onSendProgress: onSendProgress);
+      } catch (first) {
+        try {
+          return await _uploadCommentFilesToFileManager(copies, onSendProgress: onSendProgress);
+        } catch (_) {
+          throw first;
+        }
+      }
+    }
+    return _uploadCommentFilesToFileManager(files, onSendProgress: onSendProgress);
+  }
+
+  /// Files into a record's own folder (`POST /api/entity/:module/:id/upload`,
+  /// at most 20 per request) → comment-attachment maps `{url, name, mime, size}`.
+  Future<List<Map<String, dynamic>>> uploadEntityFiles(String module, String id, List<MultipartFile> files, {ProgressCallback? onSendProgress}) async {
+    final out = <Map<String, dynamic>>[];
+    for (var i = 0; i < files.length; i += 20) {
+      final form = FormData();
+      for (final f in files.skip(i).take(20)) {
+        form.files.add(MapEntry('files', f));
+      }
+      final env = await _send('POST', '/api/entity/$module/$id/upload', data: form, onSendProgress: onSendProgress);
+      final data = env['data'];
+      final rows = extractMapList(data is Map ? (data['list'] ?? data['files']) : data);
+      for (final r in rows) {
+        final path = r['path']?.toString().replaceFirst(RegExp(r'^/+'), '') ?? '';
+        final url = r['url']?.toString().isNotEmpty == true ? r['url'].toString() : (path.isEmpty ? '' : (path.startsWith('uploads/') ? '/$path' : '/uploads/$path'));
+        if (url.isEmpty) continue;
+        out.add({
+          'url': url,
+          'name': r['name'] ?? 'file',
+          'mime': r['mime'] ?? 'application/octet-stream',
+          if (r['size'] != null) 'size': r['size'],
+        });
+      }
+    }
+    return out;
+  }
+
+  Future<List<Map<String, dynamic>>> _uploadCommentFilesToFileManager(List<MultipartFile> files, {ProgressCallback? onSendProgress}) async {
     final res = await uploadFiles(files, onSendProgress: onSendProgress);
     final rows = extractMapList(res['list'] ?? res['files'] ?? res);
     return [

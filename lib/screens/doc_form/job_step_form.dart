@@ -646,7 +646,7 @@ class JobStepFormState extends State<JobStepForm> {
     }
     if (_files.isNotEmpty) {
       try {
-        final atts = await api.uploadCommentAttachments(_files);
+        final atts = await api.uploadCommentAttachments(_files, module: 'job', recordId: '$id');
         await api.postEntityComment('job', id, '', attachments: atts);
       } catch (_) {
         warnings.add('ไฟล์แนบ');

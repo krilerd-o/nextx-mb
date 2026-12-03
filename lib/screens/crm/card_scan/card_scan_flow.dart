@@ -101,7 +101,7 @@ class CardScanFlow {
       MultipartFile.fromBytes(images.front, filename: 'business_card_front.jpg'),
       if (images.back != null) MultipartFile.fromBytes(images.back!, filename: 'business_card_back.jpg'),
     ];
-    final atts = await api.uploadCommentAttachments(files);
+    final atts = await api.uploadCommentAttachments(files, module: module, recordId: id);
     await api.postEntityComment(module, id, tr('นามบัตร (สแกน)'), attachments: atts);
   }
 }
