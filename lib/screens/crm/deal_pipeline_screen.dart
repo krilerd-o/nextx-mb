@@ -126,13 +126,12 @@ class _DealPipelineScreenState extends State<DealPipelineScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(64),
+      appBar: const PreferredSize(
+        preferredSize: Size.fromHeight(64),
         child: SafeArea(
           bottom: false,
           child: NxAppHeader(
             title: 'ไปป์ไลน์ดีล',
-            actions: [IconButton(key: const ValueKey('pipeline-refresh'), tooltip: tr('รีเฟรช'), onPressed: _load, icon: const Icon(NxI.arrowClockwise))],
           ),
         ),
       ),
