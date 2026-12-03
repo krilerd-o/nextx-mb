@@ -489,6 +489,7 @@ class _ChatComposerState extends State<ChatComposer> {
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
                         hintText: tr(widget.hintText ?? 'พิมพ์ข้อความ…'),
+                        hintMaxLines: 1,
                         filled: true,
                         fillColor: cs.surfaceContainerHighest,
                         isDense: true,

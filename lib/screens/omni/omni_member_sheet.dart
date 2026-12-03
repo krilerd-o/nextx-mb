@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/app_config.dart';
 import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
@@ -286,7 +287,7 @@ class _MemberSheetState extends State<_MemberSheet> {
       context,
       EntityCreateScreen(
         module: module,
-        title: '${tr('สร้าง')}${omniCrmShort(module)} ${tr('จากแชท')}',
+        title: '${tr('สร้าง')} ${omniCrmShort(module)} ${tr('จากแชท')}',
         initialValues: omniMemberCrmPreset(module, _name, _contact),
         onCreated: (id, v) {
           newId = id;
@@ -325,15 +326,52 @@ class _MemberSheetState extends State<_MemberSheet> {
     final session = context.read<AppConfig>().session;
     final p = _p;
     final links = p?.crmLinks ?? const [];
-    Widget section(String t) => Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 4), child: Text(tr(t), style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant)));
-    Widget item(String key, IconData icon, String title, {String? subtitle, VoidCallback? onTap, Color? color}) => ListTile(
-          key: ValueKey('omni-member-$key'),
-          dense: true,
-          leading: Icon(icon, color: color ?? cs.onSurfaceVariant, size: 22),
-          title: Text(tr(title), style: color == null ? null : TextStyle(color: color, fontWeight: FontWeight.w600)),
-          subtitle: subtitle == null ? null : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-          onTap: _busy ? null : onTap,
+    final dark = theme.brightness == Brightness.dark;
+    // Cards sit a step above the sheet in both themes (in dark a darker
+    // container would read as a hole).
+    final card = dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), theme.bottomSheetTheme.backgroundColor ?? cs.surfaceContainerLow) : cs.surfaceContainerLow;
+    final tProfile = _violetInk(dark);
+    final tCrm = cs.accentInk;
+    final tChat = dark ? const Color(0xFF5EEAD4) : const Color(0xFF0F766E);
+    // Grouped card: a small caps label above a rounded surface holding rows.
+    Widget group(String t, List<Widget> rows) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Text(tr(t), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
+            ),
+            Material(
+              color: card,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+              clipBehavior: Clip.antiAlias,
+              child: Column(children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  if (i > 0) Divider(height: 1, indent: 64, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                  rows[i],
+                ],
+              ]),
+            ),
+          ]),
         );
+    Widget item(String key, IconData icon, String title, {String? subtitle, VoidCallback? onTap, Color? tone, bool strong = false}) {
+      final c = tone ?? cs.onSurfaceVariant;
+      return ListTile(
+        key: ValueKey('omni-member-$key'),
+        contentPadding: const EdgeInsets.fromLTRB(12, 2, 10, 2),
+        minVerticalPadding: 10,
+        leading: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(color: c.withValues(alpha: dark ? 0.18 : 0.11), borderRadius: BorderRadius.circular(11)),
+          child: Icon(icon, color: c, size: 19),
+        ),
+        title: Text(tr(title), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: strong ? FontWeight.w700 : FontWeight.w500, color: strong ? c : cs.onSurface)),
+        subtitle: subtitle == null ? null : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        trailing: Icon(NxI.caretRight, size: 16, color: cs.onSurfaceVariant.withValues(alpha: 0.7)),
+        onTap: _busy ? null : onTap,
+      );
+    }
     final contact = _contact;
     return DraggableScrollableSheet(
       expand: false,
@@ -366,10 +404,10 @@ class _MemberSheetState extends State<_MemberSheet> {
           key: const ValueKey('omni-member-found'),
           margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
           padding: const EdgeInsets.fromLTRB(12, 10, 4, 6),
-          decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(14), border: Border.all(color: cs.outlineVariant)),
+          decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(NxI.sparkle, size: 14, color: cs.primary),
+              Icon(NxI.sparkle, size: 14, color: cs.accentInk),
               const SizedBox(width: 6),
               Text(tr('พบในแชท'), style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
             ]),
@@ -401,7 +439,7 @@ class _MemberSheetState extends State<_MemberSheet> {
                 for (final l in links)
                   InputChip(
                     key: ValueKey('omni-member-crm-${l.module}'),
-                    avatar: Icon(NxI.link, size: 16, color: cs.primary),
+                    avatar: Icon(NxI.link, size: 16, color: cs.accentInk),
                     label: Text('${omniCrmShort(l.module)} · ${l.label}', overflow: TextOverflow.ellipsis),
                     onPressed: () => context.push(AppRoutes.crmRecord(l.module, l.id)),
                     onDeleted: _busy ? null : () => _save({'crm_unlink': l.module}, done: 'เลิกผูกแล้ว'),
@@ -415,33 +453,35 @@ class _MemberSheetState extends State<_MemberSheet> {
                 ),
             ]),
           ),
-        section('โปรไฟล์ในระบบ'),
-        item('rename', NxI.pencilSimple, 'ตั้งชื่อเรียก', subtitle: tr('ทีมเห็นคนเดียว — ข้อมูลใน LINE ไม่เปลี่ยน'), onTap: _rename),
-        item('picture', NxI.camera, 'เปลี่ยนรูปโปรไฟล์', onTap: _changePicture),
+        group('โปรไฟล์ในระบบ', [
+        item('rename', NxI.pencilSimple, 'ตั้งชื่อเรียก', subtitle: tr('ทีมเห็นคนเดียว — ข้อมูลใน LINE ไม่เปลี่ยน'), onTap: _rename, tone: tProfile),
+        item('picture', NxI.camera, 'เปลี่ยนรูปโปรไฟล์', onTap: _changePicture, tone: tProfile),
         if (_group && p?.customPicture != null)
-          item('picture-reset', NxI.arrowCounterClockwise, _line ? 'ใช้รูปจาก LINE' : 'ใช้รูปเดิม', onTap: () => _save({'custom_picture_url': null}, done: 'กลับไปใช้รูปเดิมแล้ว')),
-        item('note', NxI.note, p?.note == null ? 'เพิ่มโน้ต' : 'แก้โน้ต', onTap: _note),
-        if (_group) item('tags', NxI.tag, 'ป้ายกำกับ', subtitle: p == null || p.tags.isEmpty ? tr('เช่น ผู้ตัดสินใจ ฝ่ายบัญชี') : p.tags.join(', '), onTap: _tags),
-        section('CRM'),
+          item('picture-reset', NxI.arrowCounterClockwise, _line ? 'ใช้รูปจาก LINE' : 'ใช้รูปเดิม', onTap: () => _save({'custom_picture_url': null}, done: 'กลับไปใช้รูปเดิมแล้ว'), tone: tProfile),
+        item('note', NxI.note, p?.note == null ? 'เพิ่มโน้ต' : 'แก้โน้ต', onTap: _note, tone: tProfile),
+        if (_group) item('tags', NxI.tag, 'ป้ายกำกับ', subtitle: p == null || p.tags.isEmpty ? tr('เช่น ผู้ตัดสินใจ ฝ่ายบัญชี') : p.tags.join(', '), onTap: _tags, tone: tProfile),
+        ]),
+        group('CRM', [
         for (final (m, label) in _kModules)
           if (MenuAccess.allow(session, m))
             if (links.any((l) => l.module == m))
-              item('open-$m', NxI.arrowSquareOut, '${tr('เปิด')} ${omniCrmShort(m)}', subtitle: links.firstWhere((l) => l.module == m).label, onTap: () {
+              item('open-$m', NxI.arrowSquareOut, '${tr('เปิด')} ${omniCrmShort(m)}', subtitle: links.firstWhere((l) => l.module == m).label, tone: tCrm, onTap: () {
                 final l = links.firstWhere((l) => l.module == m);
                 context.push(AppRoutes.crmRecord(l.module, l.id));
               })
             else
-              item('create-$m', NxI.plusCircle, '${tr('สร้าง')}${omniCrmShort(m)}', subtitle: tr(label), onTap: () => _create(m), color: m == 'lead' ? cs.primary : null),
-        item('link', NxI.link, 'ผูกกับรายการที่มีอยู่', onTap: _linkExisting),
-        if (MenuAccess.allow(session, MenuAccess.caseKey)) item('case', NxI.lifeBuoy, 'สร้างเคสจากคนนี้', onTap: _createCase, color: cs.primary),
-        section('ในแชท'),
+              item('create-$m', NxI.plusCircle, '${tr('สร้าง')} ${omniCrmShort(m)}', subtitle: tr(label), onTap: () => _create(m), tone: tCrm, strong: m == 'lead'),
+        item('link', NxI.link, 'ผูกกับรายการที่มีอยู่', onTap: _linkExisting, tone: tCrm),
+        if (MenuAccess.allow(session, MenuAccess.caseKey)) item('case', NxI.lifeBuoy, 'สร้างเคสจากคนนี้', onTap: _createCase, tone: tCrm, strong: true),
+        ]),
+        group('ในแชท', [
         if (_group && widget.onFilter != null)
-          item('filter', NxI.funnel, 'ดูเฉพาะข้อความของคนนี้', onTap: () {
+          item('filter', NxI.funnel, 'ดูเฉพาะข้อความของคนนี้', tone: tChat, onTap: () {
             Navigator.pop(context);
             widget.onFilter!(widget.memberId, _name);
           }),
         if (_group && _line && widget.onOpenConversation != null)
-          item('dm', NxI.chatCircle, 'แชทส่วนตัว', onTap: () async {
+          item('dm', NxI.chatCircle, 'แชทส่วนตัว', tone: tChat, onTap: () async {
             try {
               final id = await _api.openOmniDm(_c.id, widget.memberId);
               if (id != null && mounted) {
@@ -453,7 +493,8 @@ class _MemberSheetState extends State<_MemberSheet> {
               _snack(formatApiError(e));
             }
           }),
-        item('copy-id', NxI.copySimple, _line ? 'คัดลอก LINE ID' : 'คัดลอก ID', onTap: () => _copy(widget.memberId, 'คัดลอกแล้ว')),
+        item('copy-id', NxI.copySimple, _line ? 'คัดลอก LINE ID' : 'คัดลอก ID', onTap: () => _copy(widget.memberId, 'คัดลอกแล้ว'), tone: tChat),
+        ]),
       ]),
     );
   }
@@ -495,49 +536,146 @@ class _TagEditorState extends State<_TagEditor> {
     });
   }
 
+  void _toggle(String t) => setState(() {
+        if (_sel.contains(t)) {
+          _sel.remove(t);
+        } else if (_sel.length < 10) {
+          _sel.add(t);
+        }
+      });
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final options = omniNormalizeTags([...kOmniMemberTagSuggestions.map(tr), ...widget.groupTags, ..._sel]);
-    final options2 = [...options, for (final s in _sel) if (!options.contains(s)) s];
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final suggested = omniNormalizeTags(kOmniMemberTagSuggestions.map(tr).toList());
+    final lower = {for (final t in suggested) t.toLowerCase()};
+    final others = omniNormalizeTags([...widget.groupTags, ..._sel]).where((t) => !lower.contains(t.toLowerCase())).toList();
+    final full = _sel.length >= 10;
+    Widget section(String title, IconData icon, List<String> tags) => Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, size: 14, color: cs.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Text(tr(title), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700, letterSpacing: 0.2)),
+            ]),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final t in tags)
+                _TagPill(key: ValueKey('omni-tag-$t'), label: t, selected: _sel.contains(t), disabled: full && !_sel.contains(t), onTap: () => _toggle(t)),
+            ]),
+          ]),
+        );
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(tr('ป้ายกำกับสมาชิก'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-            Text('${_sel.length}/10', key: const ValueKey('omni-tags-count'), style: theme.textTheme.labelMedium),
-          ]),
-          const SizedBox(height: 10),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final t in options2)
-              FilterChip(
-                key: ValueKey('omni-tag-$t'),
-                label: Text(t),
-                selected: _sel.contains(t),
-                onSelected: (v) => setState(() {
-                  if (v && _sel.length < 10) {
-                    _sel.add(t);
-                  } else {
-                    _sel.remove(t);
-                  }
-                }),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: _violet.withValues(alpha: dark ? 0.24 : 0.12), borderRadius: BorderRadius.circular(12)),
+                child: Icon(NxI.tag, size: 20, color: _violetInk(dark)),
               ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(tr('ป้ายกำกับสมาชิก'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(tr('แตะเพื่อเลือก · สูงสุด 10 ป้าย'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                ]),
+              ),
+              Container(
+                key: const ValueKey('omni-tags-count'),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: full ? cs.errorContainer : cs.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text('${_sel.length}/10',
+                    style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700, color: full ? cs.onErrorContainer : cs.onSurface)),
+              ),
+            ]),
+            section('แนะนำ', NxI.sparkle, suggested),
+            if (others.isNotEmpty) section('ใช้ในกลุ่มนี้ / ป้ายของคุณ', NxI.users, others),
+            const SizedBox(height: 16),
+            TextField(
+              key: const ValueKey('omni-tag-new'),
+              controller: _ctrl,
+              maxLength: 24,
+              enabled: !full,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _add(),
+              decoration: InputDecoration(
+                hintText: tr('เพิ่มป้ายใหม่'),
+                prefixIcon: const Icon(NxI.plus, size: 18),
+                counterText: '',
+                filled: true,
+                fillColor: cs.surfaceContainerHighest.withValues(alpha: dark ? 0.6 : 0.7),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                suffixIcon: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: TextButton(onPressed: full ? null : _add, child: Text(tr('เพิ่ม'))),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), child: Text(tr('ยกเลิก')))),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: FilledButton.icon(
+                  key: const ValueKey('omni-tags-save'),
+                  onPressed: () => Navigator.pop(context, _sel),
+                  icon: const Icon(NxI.check, size: 18),
+                  label: Text(tr('บันทึก')),
+                ),
+              ),
+            ]),
           ]),
-          const SizedBox(height: 10),
-          TextField(
-            key: const ValueKey('omni-tag-new'),
-            controller: _ctrl,
-            maxLength: 24,
-            onSubmitted: (_) => _add(),
-            decoration: InputDecoration(hintText: tr('ป้ายใหม่'), isDense: true, suffixIcon: IconButton(icon: const Icon(NxI.plus), onPressed: _add)),
+        ),
+      ),
+    );
+  }
+}
+
+const _violet = Color(0xFF7C3AED);
+Color _violetInk(bool dark) => dark ? const Color(0xFFC4B5FD) : const Color(0xFF6D28D9);
+
+/// Selectable tag in the editor: tinted when off, solid violet with a check
+/// when on — white text on violet reads in both themes.
+class _TagPill extends StatelessWidget {
+  const _TagPill({super.key, required this.label, required this.selected, required this.disabled, required this.onTap});
+  final String label;
+  final bool selected;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final ink = _violetInk(dark);
+    final fill = dark ? const Color(0xFF6D28D9) : _violet;
+    return Opacity(
+      opacity: disabled ? 0.45 : 1,
+      child: Material(
+        color: selected ? fill : _violet.withValues(alpha: dark ? 0.16 : 0.07),
+        shape: StadiumBorder(side: BorderSide(color: selected ? fill : _violet.withValues(alpha: dark ? 0.45 : 0.28))),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: disabled ? null : onTap,
+          child: AnimatedPadding(
+            duration: const Duration(milliseconds: 150),
+            padding: EdgeInsets.fromLTRB(selected ? 10 : 14, 8, 14, 8),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (selected) ...[const Icon(NxI.check, size: 14, color: Colors.white), const SizedBox(width: 6)],
+              Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: selected ? Colors.white : ink)),
+            ]),
           ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(key: const ValueKey('omni-tags-save'), onPressed: () => Navigator.pop(context, _sel), child: Text(tr('บันทึก'))),
-          ),
-        ]),
+        ),
       ),
     );
   }

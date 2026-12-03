@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/ai_fill.dart';
 import '../../core/app_config.dart';
 import '../../core/entity_display.dart';
@@ -367,7 +368,7 @@ class _SuggestSheetState extends State<_SuggestSheet> {
           Padding(
             padding: const EdgeInsets.all(28),
             child: Column(children: [
-              Icon(NxI.checkCircle, size: 40, color: cs.primary),
+              Icon(NxI.checkCircle, size: 40, color: cs.accentInk),
               const SizedBox(height: 8),
               Text(tr('ไม่พบเรื่องที่ควรเปิดเคสในช่วงนี้'), key: const ValueKey('omni-suggest-empty'), textAlign: TextAlign.center),
             ]),
@@ -646,7 +647,7 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
         color: cs.surfaceContainerLow,
       ),
       child: Column(children: [
-        Icon(NxI.buildings, size: 36, color: cs.primary),
+        Icon(NxI.buildings, size: 36, color: cs.accentInk),
         const SizedBox(height: 8),
         Text(tr('แชทนี้ยังไม่ผูกกับ Account'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_motion.dart';
@@ -330,7 +331,7 @@ class OmniMessageBubble extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                     decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                    child: Text(omniCrmShort('${l['module']}'), style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: cs.primary)),
+                    child: Text(omniCrmShort('${l['module']}'), style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: cs.accentInk)),
                   ),
                 if (m.senderTags.isNotEmpty) OmniTagChip(label: m.senderTags.length > 1 ? '${m.senderTags.first} +${m.senderTags.length - 1}' : m.senderTags.first, dense: true),
               ]),
@@ -447,7 +448,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
         if (_dx > 4)
           Padding(
             padding: const EdgeInsets.only(left: 8),
-            child: Opacity(opacity: (_dx / _threshold).clamp(0.0, 1.0), child: Icon(NxI.reply, color: _armed ? cs.primary : cs.onSurfaceVariant)),
+            child: Opacity(opacity: (_dx / _threshold).clamp(0.0, 1.0), child: Icon(NxI.reply, color: _armed ? cs.accentInk : cs.onSurfaceVariant)),
           ),
         AnimatedContainer(duration: Duration(milliseconds: _dx == 0 ? 180 : 0), transform: Matrix4.translationValues(_dx, 0, 0), child: widget.child),
       ]),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/app_config.dart';
 import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
@@ -319,8 +320,8 @@ class _InfoSheetState extends State<_InfoSheet> {
                 key: ValueKey('omni-info-label-$name'),
                 label: Text(name),
                 selected: c.labels.contains(name),
-                selectedColor: (_desk?.colorOf(name) ?? cs.primary).withValues(alpha: 0.18),
-                checkmarkColor: _desk?.colorOf(name) ?? cs.primary,
+                selectedColor: (_desk?.colorOf(name) ?? cs.accentInk).withValues(alpha: 0.18),
+                checkmarkColor: _desk?.colorOf(name) ?? cs.accentInk,
                 onSelected: _busy ? null : (_) => _toggleLabel(name),
               ),
             ActionChip(key: const ValueKey('omni-info-label-add'), avatar: const Icon(NxI.plus, size: 16), label: Text(tr('เพิ่มป้าย')), onPressed: _busy ? null : _addLabel),
@@ -379,7 +380,7 @@ class _InfoSheetState extends State<_InfoSheet> {
         if (c.crmId != null && c.crmModule != null)
           ListTile(
             key: const ValueKey('omni-info-crm-open'),
-            leading: Icon(NxI.link, color: cs.primary),
+            leading: Icon(NxI.link, color: cs.accentInk),
             title: Text(c.crmLabel ?? '#${c.crmId}'),
             subtitle: Text(tr(kOmniCrmModules.where((m) => m.$1 == c.crmModule).firstOrNull?.$2 ?? c.crmModule!)),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -400,7 +401,7 @@ class _InfoSheetState extends State<_InfoSheet> {
           if (MenuAccess.allow(context.read<AppConfig>().session, 'lead'))
             ListTile(
               key: const ValueKey('omni-info-create-lead'),
-              leading: Icon(NxI.sparkle, color: cs.primary),
+              leading: Icon(NxI.sparkle, color: cs.accentInk),
               title: Text(tr('สร้างผู้มุ่งหวังจากแชท')),
               subtitle: Text(tr('ไอแซคอ่านแชทแล้วกรอกข้อมูลให้')),
               onTap: _busy ? null : _createLead,
@@ -408,7 +409,7 @@ class _InfoSheetState extends State<_InfoSheet> {
         ],
         ListTile(
           key: const ValueKey('omni-info-cases'),
-          leading: Icon(NxI.buildings, color: cs.primary),
+          leading: Icon(NxI.buildings, color: cs.accentInk),
           title: Text(tr('ลูกค้า & เคส')),
           subtitle: Text(tr(c.crmModule == 'account' ? 'เคสทั้งหมดของ Account นี้' : 'ผูก Account แล้วดูเคสที่ผ่านมา')),
           trailing: const Icon(NxI.caretRight),
@@ -469,7 +470,7 @@ class _InfoSheetState extends State<_InfoSheet> {
               subtitle: () {
                 final pr = OmniMemberProfile(m);
                 final chips = [
-                  for (final l in pr.crmLinks) Text(omniCrmShort(l.module), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: cs.primary)),
+                  for (final l in pr.crmLinks) Text(omniCrmShort(l.module), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: cs.accentInk)),
                   for (final t in pr.tags.take(3)) OmniTagChip(label: t, dense: true),
                 ];
                 final line = m['nickname'] != null && m['display_name'] != null ? Text('${m['display_name']}') : null;

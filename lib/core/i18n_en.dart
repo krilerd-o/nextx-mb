@@ -4,6 +4,9 @@
 /// Exact Thai → English.
 const Map<String, String> enStrings = {
   // Omni Chat ↔ CRM (cases, members, mentions)
+  'แตะเพื่อเลือก · สูงสุด 10 ป้าย': 'Tap to pick · up to 10 tags',
+  'ใช้ในกลุ่มนี้ / ป้ายของคุณ': 'Used in this group / your tags',
+  'เพิ่มป้ายใหม่': 'Add a new tag',
   'AI แค่แนะนำ — เคสจะถูกสร้างเมื่อคุณกดบันทึกเท่านั้น': 'AI only suggests — a case is created only when you save',
   'AI แนะนำเคส': 'AI case suggestions',
   'กลับไปใช้รูปเดิมแล้ว': 'Back to the original picture',
@@ -97,7 +100,7 @@ const Map<String, String> enStrings = {
   'เปิดแจ้งเตือนแล้ว': 'Unmuted',
   'ปิดแจ้งเตือนแชทนี้แล้ว': 'Chat muted',
   'ยกเลิกการมอบหมายแล้ว': 'Unassigned',
-  '@ กล่าวถึงสมาชิก · / คำตอบด่วน': '@ mention a member · / quick replies',
+  '@ สมาชิก · / คำตอบด่วน': '@ member · / quick replies',
   'สร้างเคสจากแชท': 'Case from chat',
   'ภาษาของแอป': 'App language',
   'ยกเลิกการเพิ่มพื้นที่ทำงาน': 'Cancel adding Space',

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/app_config.dart';
 import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
@@ -269,7 +270,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
         return SafeArea(
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (_aiOn('ai_next_action')) item('suggest', NxI.sparkle, 'AI แนะนำเคส', hint: tr('ไอแซคอ่านแชทแล้วแยกเรื่องที่ควรเปิดเคส'), color: cs.primary),
+              if (_aiOn('ai_next_action')) item('suggest', NxI.sparkle, 'AI แนะนำเคส', hint: tr('ไอแซคอ่านแชทแล้วแยกเรื่องที่ควรเปิดเคส'), color: cs.accentInk),
               item('cases', NxI.buildings, 'ลูกค้า & เคส', hint: c.crmModule == 'account' ? c.crmLabel : tr('ผูก Account แล้วดูเคสที่ผ่านมา')),
               item('person', NxI.userCircle, c.isGroup ? 'ข้อมูลลูกค้า & สมาชิก' : 'ข้อมูลคนนี้ (ชื่อ รูป โน้ต CRM)'),
               item('assign', NxI.userCheck, 'ผู้รับผิดชอบ', hint: c.assignedUserId == null ? tr('ยังไม่มอบหมาย') : (c.isMine(me) ? tr('คุณ') : c.assignedUserName)),
@@ -592,18 +593,18 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: (typing.isNotEmpty ? const Color(0xFFF59E0B) : cs.primary).withValues(alpha: 0.12),
+        color: (typing.isNotEmpty ? const Color(0xFFF59E0B) : cs.accentInk).withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(children: [
-        Icon(typing.isNotEmpty ? NxI.pencilSimple : NxI.eye, size: 16, color: typing.isNotEmpty ? const Color(0xFFB45309) : cs.primary),
+        Icon(typing.isNotEmpty ? NxI.pencilSimple : NxI.eye, size: 16, color: typing.isNotEmpty ? const Color(0xFFB45309) : cs.accentInk),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             typing.isNotEmpty ? '$who ${tr('กำลังพิมพ์ตอบลูกค้า…')}' : '$who ${tr('กำลังดูแชทนี้อยู่')}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: typing.isNotEmpty ? const Color(0xFFB45309) : cs.primary),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: typing.isNotEmpty ? const Color(0xFFB45309) : cs.accentInk),
           ),
         ),
       ]),
@@ -941,7 +942,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
               final theme = Theme.of(ctx);
               return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Icon(NxI.sparkle, color: theme.colorScheme.primary),
+                  Icon(NxI.sparkle, color: theme.colorScheme.accentInk),
                   const SizedBox(width: 8),
                   Text(tr('ไอแซคสรุปแชท'), style: theme.textTheme.titleMedium),
                 ]),
@@ -1146,7 +1147,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
                 Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-                if (c.pinned) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(NxI.pushPin, size: 14, color: cs.primary)),
+                if (c.pinned) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(NxI.pushPin, size: 14, color: cs.accentInk)),
                 if (c.isMutedBy(_myId)) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(NxI.bellSlash, size: 14, color: cs.onSurfaceVariant)),
               ]),
               Text(
@@ -1161,7 +1162,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       ),
       actions: [
         if (_aiOn('ai_next_action'))
-          IconButton(key: const ValueKey('omni-conv-cases-ai'), tooltip: tr('AI แนะนำเคส'), icon: Icon(NxI.lifeBuoy, color: cs.primary), onPressed: _openCaseSuggestions),
+          IconButton(key: const ValueKey('omni-conv-cases-ai'), tooltip: tr('AI แนะนำเคส'), icon: Icon(NxI.lifeBuoy, color: cs.accentInk), onPressed: _openCaseSuggestions),
         IconButton(
           key: const ValueKey('omni-conv-search'),
           tooltip: tr('ค้นหาในแชท'),
@@ -1203,7 +1204,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       if (!c.isClosed)
         ActionChip(
           key: const ValueKey('omni-strip-close'),
-          avatar: Icon(NxI.archive, size: 16, color: cs.primary),
+          avatar: Icon(NxI.archive, size: 16, color: cs.accentInk),
           label: Text(tr('ปิดเรื่อง')),
           visualDensity: VisualDensity.compact,
           onPressed: () => _setStatus('closed'),
@@ -1211,7 +1212,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       _assigneeChip(c, me),
       ActionChip(
         key: const ValueKey('omni-strip-cases'),
-        avatar: Icon(NxI.buildings, size: 16, color: cs.primary),
+        avatar: Icon(NxI.buildings, size: 16, color: cs.accentInk),
         label: Text(tr('ลูกค้า & เคส')),
         visualDensity: VisualDensity.compact,
         onPressed: _openAccountCases,
@@ -1234,14 +1235,14 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
         ),
       for (final l in c.labels)
         Chip(
-          label: Text(l, style: TextStyle(color: _desk?.colorOf(l) ?? cs.primary, fontWeight: FontWeight.w600)),
-          side: BorderSide(color: (_desk?.colorOf(l) ?? cs.primary).withValues(alpha: 0.5)),
+          label: Text(l, style: TextStyle(color: _desk?.colorOf(l) ?? cs.accentInk, fontWeight: FontWeight.w600)),
+          side: BorderSide(color: (_desk?.colorOf(l) ?? cs.accentInk).withValues(alpha: 0.5)),
           visualDensity: VisualDensity.compact,
         ),
       if (c.crmLabel != null)
         ActionChip(
           key: const ValueKey('omni-strip-crm'),
-          avatar: Icon(NxI.link, size: 16, color: cs.primary),
+          avatar: Icon(NxI.link, size: 16, color: cs.accentInk),
           label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 180), child: Text(c.crmLabel!, overflow: TextOverflow.ellipsis)),
           visualDensity: VisualDensity.compact,
           onPressed: _openInfo,
@@ -1249,12 +1250,12 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       else
         ActionChip(
           key: const ValueKey('omni-strip-link'),
-          avatar: Icon(NxI.link, size: 16, color: cs.primary),
+          avatar: Icon(NxI.link, size: 16, color: cs.accentInk),
           label: Text(tr('ผูกกับลูกค้าใน CRM')),
           visualDensity: VisualDensity.compact,
           onPressed: _openInfo,
         ),
-      if (c.pinned) Chip(avatar: Icon(NxI.pushPin, size: 14, color: cs.primary), label: Text(tr('ปักหมุด')), visualDensity: VisualDensity.compact),
+      if (c.pinned) Chip(avatar: Icon(NxI.pushPin, size: 14, color: cs.accentInk), label: Text(tr('ปักหมุด')), visualDensity: VisualDensity.compact),
     ];
     return SizedBox(
       height: 44,
@@ -1408,7 +1409,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       // LINE groups: @ mentions a member (sent as a real LINE mention).
       members: lineGroup ? omniMentionCandidates(_groupMembers) : const [],
       formatting: false,
-      hintText: lineGroup && _groupMembers.isNotEmpty ? '@ กล่าวถึงสมาชิก · / คำตอบด่วน' : 'พิมพ์ / ใช้คำตอบด่วน',
+      hintText: lineGroup && _groupMembers.isNotEmpty ? '@ สมาชิก · / คำตอบด่วน' : 'พิมพ์ / ใช้คำตอบด่วน',
       above: above,
       replyTo: _replyTo == null
           ? null
@@ -1426,7 +1427,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           key: const ValueKey('omni-ai-suggest'),
           tooltip: tr('ไอแซคช่วยร่างคำตอบ'),
           visualDensity: VisualDensity.compact,
-          icon: Icon(NxI.wandSparkles, size: 20, color: cs.primary),
+          icon: Icon(NxI.wandSparkles, size: 20, color: cs.accentInk),
           onPressed: _aiLoading ? null : _suggest,
         ),
         if (c.platformId == 'line')
@@ -1754,7 +1755,7 @@ class _AssigneeSheetState extends State<_AssigneeSheet> {
                 key: ValueKey('omni-assign-${p.id}'),
                 leading: NxAvatar(label: p.name, size: 34),
                 title: Text(p.id == widget.meId ? '${p.name} (${tr('ฉัน')})' : p.name),
-                trailing: p.id == widget.current ? Icon(NxI.checkCircleFill, color: cs.primary) : null,
+                trailing: p.id == widget.current ? Icon(NxI.checkCircleFill, color: cs.accentInk) : null,
                 onTap: () => Navigator.pop(context, p.id),
               ),
             if (widget.current != null)
