@@ -39,6 +39,7 @@ import '../../core/menu_access.dart';
 import '../../widgets/nx_list_toolbar.dart';
 import '../../widgets/nx_refresh.dart';
 import '../../widgets/nx_back_handler.dart';
+import '../../core/nx_launch.dart';
 
 class MailHomeScreen extends StatefulWidget {
   const MailHomeScreen({super.key});
@@ -433,10 +434,7 @@ class _MailHomeScreenState extends State<MailHomeScreen> {
                 RegExp(r'/+$'),
                 '',
               );
-              final uri = Uri.parse('$base/mail');
-              if (await canLaunchUrl(uri)) {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-              }
+              await nxLaunch(context, Uri.parse('$base/mail'));
             },
             icon: const Icon(NxI.arrowSquareOut),
           ),

@@ -78,6 +78,7 @@ const String _keySessionExpired = 'session_expired_notice';
 const String _keyRecentAccounts = 'recent_accounts_v1';
 const String _keyServerInfo = 'server_mobile_info_v1';
 const String _keyPunchFailed = 'offline_punch_failed_v1';
+const String _keyFieldFailed = 'offline_field_failed_v1';
 
 const _secureTokenKey = 'access_token';
 
@@ -1591,6 +1592,43 @@ class AppConfig extends ChangeNotifier {
   Future<void> dismissFailedPunch(Map<String, dynamic> item) =>
       _saveFailedPunches(_failedPunches.where((e) => e['queued_at'] != item['queued_at']).toList());
 
+  /// Offline check-ins / check-outs the server refused (or saved without a
+  /// location). Kept and shown in the shell so a visit never vanishes silently.
+  List<Map<String, dynamic>> _failedField = const [];
+  List<Map<String, dynamic>> get failedFieldActions => _failedField;
+
+  Future<void> _loadFailedField() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final raw = prefs.getString(_keyFieldFailed);
+      final list = raw == null ? const [] : jsonDecode(raw);
+      _failedField = list is List ? list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
+    } catch (_) {
+      _failedField = const [];
+    }
+  }
+
+  Future<void> _saveFailedField(List<Map<String, dynamic>> list) async {
+    _failedField = list;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyFieldFailed, jsonEncode(list));
+    notifyListeners();
+  }
+
+  /// The user has seen the problem — drop it (and the photos kept for it).
+  Future<void> dismissFailedFieldAction(Map<String, dynamic> item) async {
+    await OfflinePhotos.delete([for (final p in (item['photos'] as List? ?? const [])) '$p']);
+    await _saveFailedField(_failedField.where((e) => !(e['id'] == item['id'] && e['failed_at'] == item['failed_at'])).toList());
+  }
+
+  /// Put a refused check-in back in the queue and try again now.
+  Future<void> retryFailedFieldAction(Map<String, dynamic> item) async {
+    final again = Map<String, dynamic>.from(item)..remove('error')..remove('failed_at');
+    await _saveFailedField(_failedField.where((e) => !(e['id'] == item['id'] && e['failed_at'] == item['failed_at'])).toList());
+    await _offlineQueue.enqueue(again);
+    await flushOfflineQueue();
+  }
+
   /// Punches waiting to be sent (oldest first).
   Future<List<Map<String, dynamic>>> pendingPunches() async =>
       (await _offlineQueue.load()).where((e) => e['type'] == 'punch').toList();
@@ -1662,10 +1700,14 @@ class AppConfig extends ChangeNotifier {
       }));
     }
     if (_failedPunches.isEmpty) await _loadFailedPunches();
+    if (_failedField.isEmpty) await _loadFailedField();
     final pending = await _offlineQueue.load();
     if (pending.isEmpty) return;
     final remain = <Map<String, dynamic>>[];
     final failed = [..._failedPunches];
+    final failedField = [..._failedField];
+    void refuse(Map<String, dynamic> item, String why) =>
+        failedField.add({...item, 'error': why, 'failed_at': DateTime.now().toUtc().toIso8601String()});
     var offline = false;
     for (final item in pending) {
       // Keep order (clock-in before clock-out): once the network is down, keep the rest as is.
@@ -1708,7 +1750,10 @@ class AppConfig extends ChangeNotifier {
         final lat = (item['lat'] as num?)?.toDouble();
         final lng = (item['lng'] as num?)?.toDouble();
         if ((type != 'checkin' && type != 'checkout') || id.isEmpty) continue;
-        if (lat == null || lng == null || (lat == 0 && lng == 0)) continue;
+        if (lat == null || lng == null || (lat == 0 && lng == 0)) {
+          refuse(item, 'ไม่มีพิกัดตำแหน่ง — เช็กอินใหม่อีกครั้ง');
+          continue;
+        }
         // Photos taken offline were saved as files; upload them first.
         String? imagename;
         final photos = [for (final p in (item['photos'] as List? ?? const [])) '$p'];
@@ -1728,19 +1773,20 @@ class AppConfig extends ChangeNotifier {
           await apiClient.activityCheckin(id, lat: lat, lng: lng, imagename: imagename);
         }
         await OfflinePhotos.delete(photos);
-      } on ApiException catch (e) {
-        // Network still down → retry later; a real server rejection is dropped.
-        if (e.statusCode == 0) {
+      } catch (e) {
+        final status = e is ApiException ? e.statusCode : (e is ApiEnvelopeException ? e.statusCode : 0);
+        if (status == 0 || status == 401) {
+          // Network still down / signed out → retry later.
           remain.add(item);
         } else {
-          debugPrint('[offline] check-in ${item['id']} rejected: ${e.userMessage}');
+          // The server refused it: keep it visible (with its photos), never drop it.
+          refuse(item, formatApiError(e));
         }
-      } catch (_) {
-        remain.add(item);
       }
     }
     await _offlineQueue.save(remain);
     if (failed.length != _failedPunches.length) await _saveFailedPunches(failed);
+    if (failedField.length != _failedField.length) await _saveFailedField(failedField);
     notifyListeners();
   }
 

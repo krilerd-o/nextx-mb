@@ -531,7 +531,7 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
               isDense: true,
               suffixIcon: _search.text.isEmpty
                   ? null
-                  : IconButton(
+                  : IconButton(tooltip: tr('ล้าง'), 
                       icon: const Icon(NxI.x, size: 18),
                       onPressed: () {
                         _search.clear();

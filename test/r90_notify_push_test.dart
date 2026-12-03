@@ -307,7 +307,8 @@ void main() {
       'comm_ai_summary': ({'url': '/comm-ai/history?call=55'}, '/comm-ai/calls/55'),
       'comm_ai_admin': ({'url': '/settings/comm-ai'}, AppRoutes.commAiSettings),
       'mail_connection': ({'url': '/mailbox'}, AppRoutes.mail),
-      'report_failed': ({'url': '/analytics-reports/report/3', 'id': '3', 'notification_id': '880'}, '/notifications?id=880'),
+      // A failed scheduled report opens that report (Reports hub), where it can be run again.
+      'report_failed': ({'url': '/analytics-reports/report/3', 'id': '3', 'notification_id': '880'}, '/reports/saved/3'),
       'system_notice': ({'url': '/', 'notification_id': '900'}, '/notifications?id=900'),
       'announcement': ({'url': '/announcements/77', 'id': '77', 'notification_id': '901'}, '/announcements/77?n=901'),
       'app_update': (

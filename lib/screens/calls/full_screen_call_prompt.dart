@@ -49,7 +49,8 @@ class FullScreenCallToast extends StatelessWidget {
                   },
                   child: Text(tr('เปิดสิทธิ์')),
                 ),
-                IconButton(key: const ValueKey('fsi-toast-close'), icon: const Icon(NxI.x, size: 18), onPressed: permission.dismiss),
+                // No tooltip: this toast sits above the navigator's Overlay (a Tooltip needs one).
+                Semantics(button: true, label: tr('ปิด'), child: IconButton(key: const ValueKey('fsi-toast-close'), icon: const Icon(NxI.x, size: 18), onPressed: permission.dismiss)),
               ]),
             ),
           ),

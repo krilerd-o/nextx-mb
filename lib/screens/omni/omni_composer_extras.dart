@@ -210,7 +210,7 @@ class OmniSuggestionBar extends StatelessWidget {
                   ]),
                 ),
         ),
-        IconButton(visualDensity: VisualDensity.compact, icon: const Icon(NxI.x, size: 16), onPressed: onClose),
+        IconButton(tooltip: tr('ปิด'), visualDensity: VisualDensity.compact, icon: const Icon(NxI.x, size: 16), onPressed: onClose),
       ]),
     );
   }

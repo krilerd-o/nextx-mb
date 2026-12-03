@@ -1061,7 +1061,7 @@ class _QuickAddState extends State<_QuickAdd> {
           border: InputBorder.none,
           suffixIcon: _busy
               ? const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)))
-              : IconButton(icon: const Icon(NxI.x, size: 16), onPressed: () => setState(() => _open = false)),
+              : IconButton(tooltip: tr('ปิด'), icon: const Icon(NxI.x, size: 16), onPressed: () => setState(() => _open = false)),
         ),
       ),
     );

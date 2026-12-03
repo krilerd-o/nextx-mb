@@ -17,6 +17,9 @@ import 'lead_form_fill_screen.dart';
 import 'lead_form_renderer.dart';
 import 'lead_response_detail_screen.dart';
 import '../../core/app_theme.dart';
+import '../../services/api_exceptions.dart';
+import '../../widgets/nx_cached_future.dart' show NxErrorRetry;
+import '../../widgets/nx_confirm_sheet.dart' show showDeleteConfirm;
 
 String leadFlowStatusLabel(String s) => switch (s) {
       'done' => 'สำเร็จ',
@@ -48,6 +51,7 @@ class LeadFormDetailScreen extends StatefulWidget {
 
 class _LeadFormDetailScreenState extends State<LeadFormDetailScreen> {
   LeadFormDef? _form;
+  Object? _error;
 
   @override
   void initState() {
@@ -56,13 +60,59 @@ class _LeadFormDetailScreenState extends State<LeadFormDetailScreen> {
   }
 
   Future<void> _load() async {
-    final f = await context.read<AppConfig>().apiClient.getLeadForm(widget.formId);
-    if (mounted) setState(() => _form = LeadFormDef(f));
+    try {
+      final f = await context.read<AppConfig>().apiClient.getLeadForm(widget.formId);
+      if (mounted) {
+        setState(() {
+          _form = LeadFormDef(f);
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  void _snack(String text) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(text))));
   }
 
   Future<void> _setStatus(bool publish) async {
-    final f = await context.read<AppConfig>().apiClient.setLeadFormStatus(widget.formId, publish: publish);
-    if (mounted) setState(() => _form = LeadFormDef(f));
+    try {
+      final f = await context.read<AppConfig>().apiClient.setLeadFormStatus(widget.formId, publish: publish);
+      if (mounted) setState(() => _form = LeadFormDef(f));
+      _snack(publish ? 'เผยแพร่แล้ว' : 'ปิดรับคำตอบแล้ว');
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _duplicate() async {
+    try {
+      final f = await context.read<AppConfig>().apiClient.duplicateLeadForm(widget.formId);
+      final id = int.tryParse('${f['id'] ?? ''}');
+      if (!mounted) return;
+      _snack('ทำสำเนาแล้ว');
+      if (id != null) {
+        Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => LeadFormDetailScreen(formId: id, name: '${f['name'] ?? ''}')));
+      }
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _delete() async {
+    final name = _form?.name ?? widget.name;
+    if (!await showDeleteConfirm(context, name: name, loses: const ['แบบฟอร์มและลิงก์ / QR ที่แชร์ไว้', 'คำตอบที่เก็บไว้ในแบบฟอร์มนี้'], note: null)) return;
+    if (!mounted) return;
+    try {
+      await context.read<AppConfig>().apiClient.deleteLeadForm(widget.formId);
+      if (!mounted) return;
+      _snack('ลบแบบฟอร์มแล้ว');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
   }
 
   @override
@@ -85,15 +135,26 @@ class _LeadFormDetailScreenState extends State<LeadFormDetailScreen> {
               },
             ),
             PopupMenuButton<String>(
+              key: const ValueKey('lead-form-menu'),
+              tooltip: tr('เพิ่มเติม'),
               onSelected: (v) {
                 if (v == 'publish') _setStatus(true);
                 if (v == 'close') _setStatus(false);
+                if (v == 'duplicate') _duplicate();
+                if (v == 'delete') _delete();
                 if (v == 'kiosk') Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => LeadFormFillScreen(formId: widget.formId, kiosk: true)));
               },
               itemBuilder: (_) => [
                 if (f?.status != 'published') PopupMenuItem(value: 'publish', child: Text(tr('เผยแพร่'))),
                 if (f?.status == 'published') PopupMenuItem(value: 'close', child: Text(tr('ปิดรับคำตอบ'))),
                 PopupMenuItem(value: 'kiosk', child: Text(tr('โหมดคีออสก์'))),
+                PopupMenuItem(key: const ValueKey('lead-form-duplicate'), value: 'duplicate', child: Text(tr('ทำสำเนา'))),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  key: const ValueKey('lead-form-delete'),
+                  value: 'delete',
+                  child: Text(tr('ลบแบบฟอร์ม'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ),
               ],
             ),
           ],
@@ -113,7 +174,12 @@ class _LeadFormDetailScreenState extends State<LeadFormDetailScreen> {
           label: Text(tr('กรอกแทนลูกค้า')),
         ),
         body: f == null
-            ? const Center(child: CircularProgressIndicator())
+            ? (_error != null
+                ? NxErrorRetry(key: const ValueKey('lead-form-error'), error: _error!, onRetry: () {
+                    setState(() => _error = null);
+                    _load();
+                  })
+                : const Center(child: CircularProgressIndicator()))
             : TabBarView(children: [
                 _ResponsesTab(formId: widget.formId),
                 _SummaryTab(formId: widget.formId, accent: accent),
@@ -239,16 +305,32 @@ class _ResponsesTabState extends State<_ResponsesTab> {
   }
 }
 
-class _SummaryTab extends StatelessWidget {
+class _SummaryTab extends StatefulWidget {
   const _SummaryTab({required this.formId, required this.accent});
   final int formId;
   final Color accent;
 
   @override
+  State<_SummaryTab> createState() => _SummaryTabState();
+}
+
+class _SummaryTabState extends State<_SummaryTab> {
+  // Made once (not in build), so a rebuild doesn't refetch.
+  late Future<Map<String, dynamic>> _future = _fetch();
+
+  Future<Map<String, dynamic>> _fetch() => context.read<AppConfig>().apiClient.getLeadFormSummary(widget.formId);
+
+  Color get accent => widget.accent;
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<Map<String, dynamic>>(
-      future: context.read<AppConfig>().apiClient.getLeadFormSummary(formId),
+      future: _future,
       builder: (context, snap) {
+        if (snap.hasError) {
+          return NxErrorRetry(key: const ValueKey('lead-summary-error'), error: snap.error!, onRetry: () => setState(() {
+                _future = _fetch(); }));
+        }
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final d = snap.data!;
         final k = Map<String, dynamic>.from(d['kpi'] as Map? ?? const {});
@@ -454,7 +536,7 @@ class _ShareTab extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: theme.colorScheme.outlineVariant)),
         child: ListTile(
           title: Text(url, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
-          trailing: IconButton(
+          trailing: IconButton(tooltip: tr('คัดลอก'), 
             icon: const Icon(NxI.copySimple),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: url));

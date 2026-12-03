@@ -170,7 +170,9 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
       return AppRoutes.board(segs[2]);
     }
     if (segs.length >= 3 && segs[1] == 'item') {
-      return AppRoutes.workspaceHome;
+      // `/workspace/item/<CODE-12>`: the board route resolves the slug to the item.
+      final slug = parseWorkspaceItemSlug(segs[2]);
+      return slug != null ? AppRoutes.board(slug.value) : AppRoutes.workspaceHome;
     }
     if (segs.length >= 2 && segs[1] == 'all-space') {
       if (segs.length >= 3) {
@@ -224,8 +226,16 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
       case 'call-log':
         return uri == null ? AppRoutes.callLog : '${AppRoutes.callLog}${uri.hasQuery ? '?${uri.query}' : ''}';
       case 'analytics-reports':
+      case 'analytics-report':
+        // `/analytics-reports/<id>` → run that report; else the saved-report list.
+        if (segs.length >= 2 && int.tryParse(segs[1]) != null) return AppRoutes.savedReport(segs[1]);
+        if (segs.length >= 3 && segs[1] == 'report' && int.tryParse(segs[2]) != null) return AppRoutes.savedReport(segs[2]);
+        return AppRoutes.reportsSaved;
       case 'customize-reports':
-        return AppRoutes.notifications;
+        return AppRoutes.reportsSaved;
+      case 'sales-dashboard':
+      case 'service-dashboard':
+        return AppRoutes.reports;
       case 'settings':
         if (segs.length >= 2 && segs[1] == 'comm-ai') return AppRoutes.commAiSettings;
         if (segs.length >= 2 && segs[1] == 'lead-scoring') return AppRoutes.crmModule('lead');

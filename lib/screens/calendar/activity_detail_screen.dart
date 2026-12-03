@@ -310,7 +310,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       final n = await _flow().retryPending();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('อัปโหลด $n รูปแล้ว'))));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(e.toString()))));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
     } finally {
       await _loadVisit();
       if (mounted) setState(() => _busy = false);

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../widgets/ai_consent_gate.dart';
 
+import '../core/nx_network.dart';
 import '../core/app_config.dart';
 import '../core/nx_breakpoint.dart';
 import '../core/nav_dock.dart';
@@ -359,12 +360,39 @@ class _PendingSyncBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final failed = context.select((AppConfig c) => c.failedFieldActions);
     return ValueListenableBuilder<int>(
       valueListenable: OfflineQueue.pending,
       builder: (context, n, _) {
-        if (n <= 0) return const SizedBox.shrink();
         final cs = Theme.of(context).colorScheme;
-        return Material(
+        if (failed.isNotEmpty) {
+          return Material(
+            key: const ValueKey('shell-field-failed'),
+            color: cs.errorContainer,
+            child: SafeArea(
+              bottom: false,
+              child: ListTile(
+                dense: true,
+                leading: Icon(NxI.warningCircle, color: cs.onErrorContainer),
+                title: Text(tr('เช็กอิน/เช็กเอาต์ส่งไม่สำเร็จ ${failed.length} รายการ'), style: TextStyle(color: cs.onErrorContainer, fontWeight: FontWeight.w600)),
+                trailing: TextButton(key: const ValueKey('shell-field-failed-open'), onPressed: () => showFailedFieldActions(context), child: Text(tr('ดูรายการ'))),
+              ),
+            ),
+          );
+        }
+        return ValueListenableBuilder<bool>(
+          valueListenable: NxNetwork.instance.online,
+          builder: (context, online, _) {
+            if (!online) return _OfflineStrip(pending: n);
+            if (n <= 0) return const SizedBox.shrink();
+            return _pendingBanner(context, cs, n);
+          },
+        );
+      },
+    );
+  }
+
+  Widget _pendingBanner(BuildContext context, ColorScheme cs, int n) => Material(
           color: cs.tertiaryContainer,
           child: SafeArea(
             bottom: false,
@@ -376,7 +404,96 @@ class _PendingSyncBanner extends StatelessWidget {
             ),
           ),
         );
-      },
+}
+
+/// App-wide "no network" strip: one slim line under the status bar, so a list
+/// that doesn't refresh is explained. Saved work is sent when the network is back.
+class _OfflineStrip extends StatelessWidget {
+  const _OfflineStrip({required this.pending});
+  final int pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = cs.onInverseSurface;
+    return Material(
+      key: const ValueKey('shell-offline'),
+      color: cs.inverseSurface,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(children: [
+            Icon(NxI.wifiOff, size: 16, color: fg),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                pending > 0 ? tr('ออฟไลน์ — มี $pending รายการรอส่งเมื่อกลับมาออนไลน์') : tr('ออฟไลน์ — ข้อมูลที่เห็นอาจไม่ใช่ล่าสุด'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: fg, fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
+}
+
+
+/// Check-ins / check-outs the server refused: why, and retry or dismiss each.
+Future<void> showFailedFieldActions(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => Consumer<AppConfig>(
+        builder: (ctx, config, _) {
+          final theme = Theme.of(ctx);
+          final cs = theme.colorScheme;
+          final items = config.failedFieldActions;
+          if (items.isEmpty) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (ctx.mounted) Navigator.of(ctx).maybePop();
+            });
+          }
+          return SafeArea(
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+              Text(tr('ส่งไม่สำเร็จ'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(tr('บันทึกไว้ตอนออฟไลน์ แต่เซิร์ฟเวอร์ไม่รับ — ลองส่งอีกครั้ง หรือเช็กอินใหม่ที่หน้านัดหมาย'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              const SizedBox(height: 12),
+              for (final f in items)
+                Card(
+                  key: ValueKey('shell-field-failed-${f['id']}'),
+                  elevation: 0,
+                  color: cs.surfaceContainerLow,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 8, 6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(
+                        '${tr(f['type'] == 'checkout' ? 'เช็กเอาต์' : 'เช็กอิน')} · ${_failedWhen(f['client_time'] ?? f['queued_at'])}',
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(tr('${f['error'] ?? ''}'), style: theme.textTheme.bodySmall?.copyWith(color: cs.error)),
+                      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                        TextButton(onPressed: () => config.dismissFailedFieldAction(f), child: Text(tr('ลบออก'))),
+                        FilledButton.tonal(onPressed: () => config.retryFailedFieldAction(f), child: Text(tr('ส่งอีกครั้ง'))),
+                      ]),
+                    ]),
+                  ),
+                ),
+            ]),
+          );
+        },
+      ),
+    );
+
+String _failedWhen(Object? iso) {
+  final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+  if (d == null) return '';
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${d.day}/${d.month} ${two(d.hour)}:${two(d.minute)}';
 }

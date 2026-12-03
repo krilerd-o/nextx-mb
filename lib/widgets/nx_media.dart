@@ -169,7 +169,7 @@ class _NxVideoPlayerScreenState extends State<NxVideoPlayerScreen> {
                             child: Material(
                               color: Colors.black45,
                               shape: const CircleBorder(),
-                              child: IconButton(
+                              child: IconButton(tooltip: tr(v.isPlaying ? 'หยุดชั่วคราว' : 'เล่น'), 
                                 key: const ValueKey('video-play'),
                                 iconSize: 44,
                                 color: Colors.white,

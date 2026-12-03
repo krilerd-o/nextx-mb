@@ -97,6 +97,14 @@ class AppRoutes {
   static const String approvals = '/approvals';
   static const String commerce = '/commerce';
   static const String callLog = '/call-log';
+
+  /// Reports & dashboards hub (`?tab=saved` opens saved reports).
+  static const String reports = '/reports';
+  static const String reportsSaved = '/reports?tab=saved';
+  static String savedReport(String id) => '/reports/saved/$id';
+
+  /// Deals as a Kanban board.
+  static const String dealPipeline = '/deal-pipeline';
   static const String leadRegister = '/lead-register';
   static const String commAi = '/comm-ai';
   static const String commAiSettings = '/comm-ai/settings';

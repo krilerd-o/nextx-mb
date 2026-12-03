@@ -350,7 +350,7 @@ class NotebookChatPaneState extends State<NotebookChatPane> {
         Icon(NxI.warningCircle, color: cs.error, size: 20),
         const SizedBox(width: 10),
         Expanded(child: Text(tr(c.chatError!), style: TextStyle(color: cs.onErrorContainer))),
-        IconButton(icon: const Icon(NxI.x, size: 18), onPressed: c.clearChatError),
+        IconButton(tooltip: tr('ปิด'), icon: const Icon(NxI.x, size: 18), onPressed: c.clearChatError),
       ]),
     );
   }

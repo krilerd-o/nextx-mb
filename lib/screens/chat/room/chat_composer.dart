@@ -343,12 +343,19 @@ class _ChatComposerState extends State<ChatComposer> {
     await _ampSub?.cancel();
     _ampSub = null;
     String? path;
+    var failed = false;
     try {
       path = send ? await rec.stop() : null;
       if (!send) await rec.cancel();
-    } catch (_) {}
+    } catch (_) {
+      failed = send;
+    }
     await rec.dispose();
     if (mounted) setState(() => _recording = false);
+    if (failed || (send && path == null && dur >= const Duration(milliseconds: 700))) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('บันทึกเสียงไม่สำเร็จ ลองอีกครั้ง'))));
+      return;
+    }
     if (!send || path == null || dur < const Duration(milliseconds: 700)) return;
     final bytes = await File(path).readAsBytes();
     final stamp = DateTime.now().toIso8601String().substring(0, 19).replaceAll(RegExp(r'[-:T]'), '');
@@ -374,7 +381,7 @@ class _ChatComposerState extends State<ChatComposer> {
             Text(body, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
           ]),
         ),
-        IconButton(icon: const Icon(NxI.x, size: 18), onPressed: onClose),
+        IconButton(tooltip: tr('ปิด'), icon: const Icon(NxI.x, size: 18), onPressed: onClose),
       ]),
     );
   }

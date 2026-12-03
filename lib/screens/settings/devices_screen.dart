@@ -283,7 +283,16 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final config = context.read<AppConfig>();
     try {
       await config.apiClient.revokeAllDeviceSessions();
-    } catch (_) {}
+    } catch (e) {
+      // Don't claim "every device is out" when the server didn't do it.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('devices-logout-all-failed'),
+          content: Text('${tr('ออกจากระบบเครื่องอื่นไม่สำเร็จ')} — ${tr(formatApiError(e))}'),
+        ));
+      }
+      return;
+    }
     await config.logout();
   }
 

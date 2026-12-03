@@ -157,7 +157,7 @@ class _SmartChecklistSectionState extends State<SmartChecklistSection> {
               isDense: true,
               border: InputBorder.none,
               prefixIcon: const Icon(NxI.plus, size: 18),
-              suffixIcon: IconButton(icon: const Icon(NxI.paperPlaneTilt, size: 18), onPressed: _busy ? null : _addItem),
+              suffixIcon: IconButton(tooltip: tr('ส่ง'), icon: const Icon(NxI.paperPlaneTilt, size: 18), onPressed: _busy ? null : _addItem),
             ),
           ),
         ],

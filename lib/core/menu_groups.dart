@@ -10,6 +10,13 @@ import 'session_state.dart';
 /// (`frontend/src/constants/navRailConfig.js` → `NAV_RAILS`): same groups,
 /// same order, same section titles. Only menus that have an app screen are
 /// listed; the user's NEXTX menu permissions decide what shows.
+/// Menu keys that open something in the Reports hub (dashboards + saved reports).
+const kReportMenuKeys = [
+  'sales-dash-pipeline', 'sales-dash-forecast', 'sales-dash-deal', 'sales-dash-quotation', 'sales-dash-lead',
+  'sales-dash-activity', 'sales-dash-leaderboard', 'svc-dash-job', 'svc-dash-visit', 'svc-dash-inspection',
+  'svc-dash-technician', 'svc-dash-contract-asset', 'analytics-report',
+];
+
 class MenuItemDef {
   const MenuItemDef({
     required this.id,
@@ -127,6 +134,10 @@ const kMenuGroups = <MenuGroupDef>[
       MenuSectionDef(items: [
         MenuItemDef(id: 'deal', title: 'ดีล', subtitle: 'โอกาสการขาย', icon: NxI.handshake, route: '/crm/deal', menuKeys: [MenuAccess.deal]),
         MenuItemDef(id: 'quotation', title: 'ใบเสนอราคา', subtitle: 'เสนอราคาและติดตาม', icon: NxI.receipt, route: '/crm/quotation', menuKeys: [MenuAccess.quotation]),
+        MenuItemDef(id: 'deal-pipeline', title: 'ไปป์ไลน์ดีล', subtitle: 'ลากดีลข้ามขั้น ดูมูลค่าแต่ละขั้น', icon: NxI.kanban, route: AppRoutes.dealPipeline, menuKeys: [MenuAccess.deal]),
+      ]),
+      MenuSectionDef(title: 'รายงาน', items: [
+        MenuItemDef(id: 'reports', title: 'รายงานและแดชบอร์ด', subtitle: 'แดชบอร์ดขาย บริการ และรายงานที่บันทึกไว้', icon: NxI.chartBar, route: AppRoutes.reports, menuKeys: kReportMenuKeys),
       ]),
     ],
   ),

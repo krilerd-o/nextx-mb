@@ -217,7 +217,7 @@ class _MinuteSharePanelState extends State<MinuteSharePanel> {
         margin: const EdgeInsets.only(top: 10),
         child: ListTile(
           title: Text(_newUrl!, maxLines: 2, overflow: TextOverflow.ellipsis),
-          trailing: IconButton(icon: const Icon(NxI.shareNetwork), onPressed: () => shareMinuteText(_newUrl!)),
+          trailing: IconButton(tooltip: tr('แชร์'), icon: const Icon(NxI.shareNetwork), onPressed: () => shareMinuteText(_newUrl!)),
         ),
       ),
     if (_links.isNotEmpty) ...[

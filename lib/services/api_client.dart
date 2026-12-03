@@ -598,11 +598,6 @@ class ApiClient {
   Future<Map<String, dynamic>> changePasswordVerified(String newPassword, String verifyToken) async =>
       _dataMap(await _send('PUT', '/api/me/password', data: {'new_password': newPassword, 'verify_token': verifyToken}));
 
-  /// `POST /api/me/delete-account {confirm:'DELETE', verify_tokens}` → `{deactivated:true, status:'Inactive'}`.
-  /// 401 `STEP_UP_REQUIRED` (details `{required, missing}`) when a proof is missing.
-  Future<Map<String, dynamic>> deactivateMyAccount(List<String> verifyTokens) async =>
-      _dataMap(await _send('POST', '/api/me/delete-account', data: {'confirm': 'DELETE', 'verify_tokens': verifyTokens}));
-
   /// `GET /api/me/delete-account/preview` → `{businesses:[{business_id,name,role}], sole_owner:[…], devices,
   /// linked_sign_ins:[provider], can_delete}`. 404 = this server cannot delete permanently.
   Future<Map<String, dynamic>> getDeleteAccountPreview() async => _dataMap(await _send('GET', '/api/me/delete-account/preview'));
@@ -1757,11 +1752,6 @@ class ApiClient {
     await _send('DELETE', '/api/workspace/trash/$id');
   }
 
-  /// Soft-deletes a task (moved to the workspace trash on the server).
-  Future<void> deleteBoardTask(String boardId, String taskId) async {
-    await _send('DELETE', '/api/boards/$boardId/tasks/$taskId');
-  }
-
   /// Smart checklist rows of a task (`{checklist, items, progress}` → items).
   Future<List<Map<String, dynamic>>> getSmartChecklist(String boardId, String taskId) async {
     final env = await _send('GET', '/api/boards/$boardId/items/task/$taskId/smart-checklist');
@@ -2036,19 +2026,6 @@ class ApiClient {
     return extractMapList(env['data']);
   }
 
-  /// Multi-turn chat: send the conversation so far in [messages].
-  Future<Map<String, dynamic>> postAiChat({
-    required List<Map<String, dynamic>> messages,
-    bool auto = true,
-    String? conversationId,
-  }) async {
-    return _dataMap(await _send('POST', '/api/ai/chat', data: {
-      'messages': messages,
-      'auto': auto,
-      if (conversationId != null && conversationId.isNotEmpty) 'conversation_id': conversationId,
-    }));
-  }
-
   // ── AI Assistant (same endpoints as the web `/ai` page)
 
   /// Streams `POST /api/ai/chat` (server-sent events). Errors before the
@@ -2301,6 +2278,82 @@ class ApiClient {
       if (durationSec != null) 'duration_sec': durationSec,
     }));
   }
+
+  /// One page of the call work list (`/api/call-log/work`).
+  Future<({List<Map<String, dynamic>> items, int? total})> getCallLogWorkPage({
+    String preset = 'thisweek',
+    String status = 'all',
+    String scope = 'mine',
+    String? q,
+    int page = 1,
+    int limit = 25,
+  }) async {
+    final env = await _send('GET', '/api/call-log/work', query: {
+      'preset': preset,
+      'status': status,
+      'scope': scope,
+      'page': '$page',
+      'limit': '$limit',
+      'sort_by': status == 'done' ? 'called_at' : 'planned_at',
+      'sort_order': status == 'done' ? 'desc' : 'asc',
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+    });
+    final data = env['data'];
+    final meta = data is Map && data['meta'] is Map ? data['meta'] as Map : const {};
+    return (items: extractMapList(data), total: meta['total'] is num ? (meta['total'] as num).toInt() : null);
+  }
+
+  /// `/api/call-log/stats` — totals vs target for a period (`period_type` + `period_date`, or a preset).
+  Future<Map<String, dynamic>> getCallLogStats(Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/call-log/stats', query: query));
+
+  /// `/api/call-log/targets` → `{target, period_type, period_date}`.
+  Future<Map<String, dynamic>> getCallLogTargets({required String periodType, required String periodDate, String scope = 'mine'}) async =>
+      _dataMap(await _send('GET', '/api/call-log/targets', query: {'period_type': periodType, 'period_date': periodDate, 'scope': scope}));
+
+  /// Sets my call target for a day / week / month.
+  Future<Map<String, dynamic>> saveCallLogTarget({required String periodType, required String periodDate, required int targetCount, required int targetConnected, String? userId}) async =>
+      _dataMap(await _send('POST', '/api/call-log/targets', data: {
+        'period_type': periodType,
+        'period_date': periodDate,
+        'target_count': targetCount,
+        'target_connected': targetConnected,
+        'user_id': ?userId,
+      }));
+
+  /// `/api/call-log/reports?view=…` (overview, outcome, team, timing …).
+  Future<Map<String, dynamic>> getCallLogReport(Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/call-log/reports', query: query));
+
+  /// `/api/call-log/team-matrix` — each visible person's calls vs target.
+  Future<Map<String, dynamic>> getCallLogTeamMatrix({required String periodType, required String periodDate}) async =>
+      _dataMap(await _send('GET', '/api/call-log/team-matrix', query: {'period_type': periodType, 'period_date': periodDate}));
+
+  /// A sales / service dashboard (`/api/sales-dashboard/*`, `/api/service-dashboard/*`).
+  Future<Map<String, dynamic>> getDashboard(String path, Map<String, String> query) async =>
+      _dataMap(await _send('GET', '/api/$path', query: query));
+
+  /// Saved reports (`/api/analytics-reports`), sorted by name.
+  Future<List<Map<String, dynamic>>> getAnalyticsReports() async =>
+      extractMapList((await _send('GET', '/api/analytics-reports'))['data']);
+
+  /// Ids of my favourite saved reports.
+  Future<Set<String>> getAnalyticsReportFavorites() async {
+    final d = _dataMap(await _send('GET', '/api/analytics-reports/favorites'));
+    return {for (final id in (d['ids'] as List? ?? const [])) '$id'};
+  }
+
+  Future<void> setAnalyticsReportFavorite(String id, bool on) async {
+    await _send(on ? 'POST' : 'DELETE', '/api/analytics-reports/$id/favorite');
+  }
+
+  /// Runs a saved report → `{list, meta, columns, report}`.
+  Future<Map<String, dynamic>> runAnalyticsReport(String id, {int page = 1, int limit = 100, bool fresh = false}) async =>
+      _dataMap(await _send('GET', '/api/analytics-reports/$id/run', query: {'page': '$page', 'limit': '$limit', if (fresh) 'skip_cache': '1'}));
+
+  /// The report as a file (`xlsx`, `csv`, `pdf`).
+  Future<List<int>> exportAnalyticsReport(String id, {String format = 'xlsx', String locale = 'th'}) =>
+      _downloadBytes('/api/analytics-reports/$id/export?format=$format&locale=$locale', receiveTimeout: const Duration(minutes: 3));
 
   Future<Map<String, dynamic>> getCallLogWorkItem(String id) async {
     return _dataMap(await _send('GET', '/api/call-log/work/$id'));
@@ -2702,15 +2755,6 @@ class ApiClient {
 
   Future<void> forgotPassword(String email) async {
     await _send('POST', '/api/auth/forgot', data: {'email': email, 'locale': 'th'});
-  }
-
-  /// `current_password` is sent so the server can verify it (NEXTX should reject
-  /// a wrong current password once its `/api/me/password` check is in place).
-  Future<void> changePassword(String newPassword, {String? currentPassword}) async {
-    await _send('PUT', '/api/me/password', data: {
-      'new_password': newPassword,
-      if (currentPassword != null && currentPassword.isNotEmpty) 'current_password': currentPassword,
-    });
   }
 
   /// Password change proven by an OTP (no current password): [otpToken] is the

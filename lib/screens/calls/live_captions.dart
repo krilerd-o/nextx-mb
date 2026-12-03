@@ -259,7 +259,7 @@ class _LiveCaptionsPanelState extends State<LiveCaptionsPanel> {
                         label: Text(_lang.isEmpty ? '' : _lang.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800)),
                       ),
                     ),
-                    IconButton(
+                    IconButton(tooltip: tr('คำบรรยาย'), 
                       key: const ValueKey('call-captions-toggle'),
                       visualDensity: VisualDensity.compact,
                       icon: Icon(NxI.fileText, size: 18, color: _open ? Colors.white : Colors.white38),
@@ -405,7 +405,8 @@ class CallSummaryToast extends StatelessWidget {
                   },
                   child: Text(tr('ดูสรุป')),
                 ),
-                IconButton(icon: const Icon(NxI.x, size: 18), onPressed: () => lt.summaryReady.value = null),
+                // No tooltip: this toast sits above the navigator's Overlay (a Tooltip needs one).
+                Semantics(button: true, label: tr('ปิด'), child: IconButton(icon: const Icon(NxI.x, size: 18), onPressed: () => lt.summaryReady.value = null)),
               ]),
             ),
           ),

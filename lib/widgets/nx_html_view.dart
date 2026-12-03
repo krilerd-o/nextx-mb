@@ -100,9 +100,9 @@ class NxHtmlView extends StatelessWidget {
   static Future<void> _launch(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return;
-    if (await canLaunchUrl(uri)) {
+    try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    } catch (_) {}
   }
 }
 

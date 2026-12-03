@@ -996,11 +996,11 @@ class _LeaveApprovalTabState extends State<_LeaveApprovalTab> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
+                    IconButton(tooltip: tr('อนุมัติ'), 
                       icon: const Icon(NxI.checkCircle, color: Colors.green),
                       onPressed: () => _act(p, true),
                     ),
-                    IconButton(
+                    IconButton(tooltip: tr('ไม่อนุมัติ'), 
                       icon: const Icon(NxI.xCircle, color: Colors.red),
                       onPressed: () => _act(p, false),
                     ),
