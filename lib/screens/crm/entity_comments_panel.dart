@@ -132,7 +132,7 @@ class _EntityCommentsPanelState extends State<EntityCommentsPanel> {
             NxAttachmentStrip(
               key: const ValueKey('comments-files-grid'),
               items: files,
-              thumb: 76,
+              columns: 3,
               onOpenFile: (a) => openCommentFile(context, a),
               onFileActions: (a) => showCommentFileActions(context, a),
             ),

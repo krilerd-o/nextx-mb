@@ -19,6 +19,8 @@ import '../../core/i18n.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../../core/thai_time.dart';
 import '../../core/entity_display.dart';
+import '../../widgets/fields/field_ui_type.dart';
+import '../../widgets/nx_app_header.dart';
 import '../../core/history_events.dart';
 import '../../widgets/nx_overlay_panel.dart';
 import '../../widgets/nx_action_snack.dart';
@@ -124,6 +126,7 @@ class EntityDetailHead extends StatelessWidget {
     required this.title,
     this.avatar,
     this.people,
+    this.lines = const [],
     this.status,
     this.tags = const [],
     this.onTags,
@@ -140,6 +143,9 @@ class EntityDetailHead extends StatelessWidget {
   /// The avatar (the host animates it while scrolling).
   final Widget? avatar;
   final String? people;
+
+  /// More short lines under the people line (activity: when · where).
+  final List<(IconData, String)> lines;
 
   /// Status label when no stepper shows it.
   final String? status;
@@ -183,6 +189,16 @@ class EntityDetailHead extends StatelessWidget {
             padding: const EdgeInsets.only(top: 2),
             child: Text(tr(people!), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
           ),
+        for (final (icon, text) in lines)
+          if (text.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 15, color: cs.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Flexible(child: Text(tr(text), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
+              ]),
+            ),
         if ((status != null && status!.isNotEmpty) || tags.isNotEmpty) ...[
           const SizedBox(height: 10),
           Wrap(
@@ -334,7 +350,8 @@ class EntityQuickActions extends StatelessWidget {
           if (i > 0) const SizedBox(width: 8),
           Expanded(
             child: Material(
-              color: dark ? cs.surfaceContainerHigh : cs.surface,
+              // Dark: a light lift so the tiles stand off the page (surface tones match the background).
+              color: dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.07), cs.surface) : cs.surface,
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 key: ValueKey('quick-$id'),
@@ -808,4 +825,79 @@ List<({String value, String label})> _draftFirst(String m, List<({String value, 
     return v == 'draft' || o.label.contains('ร่าง') || o.label.toLowerCase().contains('draft');
   }
   return [...options.where(isDraft), ...options.where((o) => !isDraft(o))];
+}
+
+
+/// Round module icon for records without a photo of their own (activity …).
+class EntityIconAvatar extends StatelessWidget {
+  const EntityIconAvatar({super.key, required this.module, this.size = 72, this.icon});
+  final String module;
+  final double size;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = entityModuleStyle(module);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: style.color.withValues(alpha: dark ? 0.24 : 0.14), shape: BoxShape.circle),
+      child: Icon(icon ?? style.icon, size: size * 0.44, color: dark ? Color.lerp(style.color, Colors.white, 0.35) : style.color),
+    );
+  }
+}
+
+/// The record's own picture (contact photo, company logo, product image), as a
+/// server path or URL; null when it has none.
+String? entityPhotoPath(Map<String, dynamic> row, {List<Map<String, dynamic>> fields = const []}) {
+  String? pick(dynamic v) {
+    if (v == null) return null;
+    if (v is List) return v.isEmpty ? null : pick(v.first);
+    if (v is Map) return pick(v['url'] ?? v['path'] ?? v['file_url']);
+    var s = '$v'.trim();
+    if (s.startsWith('[') || s.startsWith('{')) {
+      final m = RegExp(r'"(?:url|path|file_url)"\s*:\s*"([^"]+)"').firstMatch(s);
+      s = m?.group(1) ?? '';
+    }
+    if (s.isEmpty || s == 'null') return null;
+    if (!RegExp(r'\.(png|jpe?g|webp|gif|heic)(\?|$)', caseSensitive: false).hasMatch(s) && !s.startsWith('http')) return null;
+    return s;
+  }
+
+  for (final k in const ['imagename', 'image', 'photo', 'photo_url', 'avatar_url', 'image_url', 'logo', 'logo_url', 'profile_image', 'product_image']) {
+    final p = pick(row[k]);
+    if (p != null) return p;
+  }
+  for (final f in fields) {
+    if (resolveFieldUiType(f) != FieldUiType.image) continue;
+    final p = pick(row[fieldName(f)]);
+    if (p != null) return p;
+  }
+  return null;
+}
+
+/// A server path ("uploads/…", "/uploads/…") or URL → absolute URL.
+String entityPhotoUrl(String path, String Function(String) absolute) {
+  if (path.startsWith('http')) return path;
+  final p = path.startsWith('/') ? path : (path.startsWith('uploads/') ? '/$path' : '/uploads/$path');
+  return absolute(p);
+}
+
+/// Top bar that shows the record name only after the head has scrolled away
+/// (like a profile page); always shown when the page has no scroll (wide).
+class EntityFoldingHeader extends StatelessWidget implements PreferredSizeWidget {
+  const EntityFoldingHeader({super.key, required this.scroll, required this.builder, this.foldAt = 150});
+  final ScrollController scroll;
+  final NxAppHeader Function(bool folded) builder;
+  final double foldAt;
+
+  @override
+  Size get preferredSize => builder(false).preferredSize;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: scroll,
+        builder: (context, _) => builder(!scroll.hasClients || scroll.positions.length != 1 || scroll.offset > foldAt),
+      );
 }

@@ -845,7 +845,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                   child: Transform.translate(offset: Offset(0, 18 * t), child: Transform.scale(scale: 1 - 0.45 * t, child: child)),
                 );
               },
-              child: Hero(tag: 'entity-${widget.module}-$_id', child: NxAvatar(label: title, size: 72)),
+              child: Hero(tag: 'entity-${widget.module}-$_id', child: NxAvatar(label: title, size: 72, imageUrl: _photoUrl)),
             ),
             about: _aboutKey == null ? null : '${_row[_aboutKey]}',
             onShare: loggedIn ? _shareLink : null,
@@ -861,7 +861,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                         key: const ValueKey('lead-convert-cta'),
                         icon: const Icon(NxI.userCheck, size: 18),
                         label: Text(tr('แปลงเป็นลูกค้า')),
-                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44), tapTargetSize: MaterialTapTargetSize.shrinkWrap, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                         onPressed: _convertLead,
                       )
                     : null,
@@ -1029,7 +1029,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       insetBody: false,
       // Comments tab: the composer stays at the bottom and rises with the keyboard.
       bottomNavigationBar: loggedIn && !_loading && _tabsResolved() == 'comments' ? NxCommentComposer(controller: _commentsCtl, sticky: true) : null,
-      header: _FoldingHeader(
+      header: EntityFoldingHeader(
         scroll: _heroScroll,
         // Folded (head scrolled away): name + kind / tab line in the top bar.
         builder: (folded) => NxAppHeader(
@@ -1409,6 +1409,12 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   }
 
   bool _showSystem = false;
+
+  /// The record's own picture for the head avatar (initials when none).
+  String? get _photoUrl {
+    final p = entityPhotoPath(_row, fields: _fields);
+    return p == null ? null : entityPhotoUrl(p, context.read<AppConfig>().apiClient.absoluteUrl);
+  }
 
   /// Long description shown in the head card (and left out of the field groups).
   String? get _aboutKey {
@@ -1826,18 +1832,3 @@ class _FieldEditSheetState extends State<_FieldEditSheet> {
   }
 }
 
-/// Header that shows the record name only after the head has scrolled away.
-class _FoldingHeader extends StatelessWidget implements PreferredSizeWidget {
-  const _FoldingHeader({required this.scroll, required this.builder});
-  final ScrollController scroll;
-  final NxAppHeader Function(bool folded) builder;
-
-  @override
-  Size get preferredSize => builder(false).preferredSize;
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: scroll,
-        builder: (context, _) => builder(!scroll.hasClients || scroll.positions.length != 1 || scroll.offset > 150),
-      );
-}

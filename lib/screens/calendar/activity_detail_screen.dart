@@ -467,8 +467,11 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     return NxScrollScaffold(
       insetBody: false,
       bottomNavigationBar: _tab == 1 && context.select((AppConfig c) => c.isLoggedIn) ? NxCommentComposer(controller: _commentsCtl, sticky: true) : null,
-      header: NxAppHeader(
-        title: entityTitle(row, module: 'activity'),
+      header: EntityFoldingHeader(
+        scroll: _scroll,
+        builder: (folded) => NxAppHeader(
+        title: folded ? entityTitle(row, module: 'activity') : '',
+        subtitle: folded ? (_tab == 1 ? '${_comments.length} ${tr('คอมเม้นท์')}' : _whenRange(row)) : '',
         actions: [
           IconButton(
             tooltip: tr('แก้ไข'),
@@ -500,6 +503,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           NxHeaderMenuItem(label: 'ลบ', icon: NxI.trash, onTap: _delete),
         ],
       ),
+      ),
       body: Builder(
         builder: (context) => Stack(children: [
           NxRefresh(
@@ -518,33 +522,28 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             32,
           ),
           children: [
-            NxSurfaceCard(
-              key: const ValueKey('detail-head'),
-              radius: 22,
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(tr('กิจกรรม'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-                  Text(
-                    tr(entityTitle(row, module: 'activity')),
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  _line(
-                    context,
-                    NxI.calendarBlank,
-                    _whenRange(row),
-                  ),
-                  if ((row['location']?.toString() ?? '').isNotEmpty)
-                    _line(context, NxI.mapPin, row['location'].toString()),
-                  if ((row['status']?.toString() ?? '').isNotEmpty)
-                    _line(context, NxI.flag, activityStatusLabel(row['status'].toString())),
-                ],
+            // Same profile-style head as every record page.
+            EntityDetailHead(
+              module: 'activity',
+              row: row,
+              title: entityTitle(row, module: 'activity'),
+              avatar: AnimatedBuilder(
+                animation: _scroll,
+                builder: (context, child) {
+                  if (!_scroll.hasClients) return child!;
+                  final t = (_scroll.offset / 120).clamp(0.0, 1.0);
+                  return Opacity(opacity: 1 - t * 0.9, child: Transform.scale(scale: 1 - 0.45 * t, child: child));
+                },
+                child: const EntityIconAvatar(module: 'activity'),
               ),
+              lines: [
+                (NxI.calendarBlank, _whenRange(row)),
+                if ((row['location']?.toString() ?? '').isNotEmpty) (NxI.mapPin, row['location'].toString()),
+              ],
+              status: (row['status']?.toString() ?? '').isNotEmpty ? activityStatusLabel(row['status'].toString()) : null,
+              onShare: _export,
             ),
+            const SizedBox(height: 6),
             const SizedBox(height: 14),
             KeyedSubtree(key: _tabsAnchor, child: _tabBar()),
             // ภาพรวม: approval, description and outcome sit with the visit, not above every tab.
@@ -818,20 +817,6 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         index: _tab,
         onChanged: _setTab,
       );
-
-  Widget _line(BuildContext context, IconData icon, String text) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 8),
-          Expanded(child: Text(tr(text), style: theme.textTheme.bodyMedium)),
-        ],
-      ),
-    );
-  }
 
   Widget _stepRow(
     BuildContext context, {

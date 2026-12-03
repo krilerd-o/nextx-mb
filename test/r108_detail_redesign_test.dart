@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/app_theme.dart';
 import 'package:nextx_mobile/core/session_state.dart';
+import 'package:nextx_mobile/screens/calendar/activity_detail_screen.dart';
+import 'package:nextx_mobile/screens/crm/entity_detail_parts.dart';
 import 'package:nextx_mobile/screens/crm/entity_detail_screen.dart';
 
 import 'support/fake_api.dart';
@@ -190,7 +192,7 @@ void main() {
     await tester.tap(find.byTooltip('เพิ่มเติม'));
     await _settle(tester);
     expect(find.text('แชร์ลิงก์'), findsOneWidget);
-    expect(find.text('ถามไอแซค'), findsOneWidget);
+    expect(find.text('ถามไอแซค'), findsNWidgets(2), reason: 'head tile + menu');
     expect(find.text('ลบ'), findsNothing);
     expect(find.text('ทำซ้ำ'), findsNothing);
   });
@@ -218,5 +220,40 @@ void main() {
     await _open(tester, tab: 'comments', comments: const []);
     expect(find.byKey(const ValueKey('comments-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey('comments-filter-files')), findsNothing);
+  });
+
+  test('record photo: known keys, image fields, JSON lists; not documents', () {
+    expect(entityPhotoPath({'imagename': 'uploads/c/1.jpg'}), 'uploads/c/1.jpg');
+    expect(entityPhotoPath({'logo_url': 'https://x.com/logo.png'}), 'https://x.com/logo.png');
+    expect(entityPhotoPath({'pic': '[{"url":"/uploads/p.webp"}]'}, fields: [{'name': 'pic', 'uitype': 'image'}]), '/uploads/p.webp');
+    expect(entityPhotoPath({'image': 'uploads/a.pdf'}), isNull);
+    expect(entityPhotoPath({'name': 'x'}), isNull);
+    expect(entityPhotoUrl('uploads/c/1.jpg', (p) => 'https://a$p'), 'https://a/uploads/c/1.jpg');
+    expect(entityPhotoUrl('c/1.jpg', (p) => 'https://a$p'), 'https://a/uploads/c/1.jpg');
+  });
+
+  testWidgets('activity: profile head, 3 tabs (no ไฟล์), share tile', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = FakeNextxAdapter({
+      'GET /api/entity/activity/5': {'id': 5, 'subject': 'เดโม', 'location': 'สยาม', 'status': 'Planned'},
+      'GET /api/entity/activity/5/comments': {'list': []},
+      'GET /api/activity/5/visit': {'checked_in': false},
+    });
+    final config = AppConfig();
+    config.debugOverrideSession(const SessionState(accessToken: 't', userId: '1', businessId: '1', menusLoaded: true, menuKeys: ['calendar']));
+    config.apiClient.debugSetHttpAdapter(api);
+    tester.view.physicalSize = const Size(412, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: const MaterialApp(home: ActivityDetailScreen(row: {'id': 5}))));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('detail-head')), findsOneWidget);
+    expect(find.byType(EntityIconAvatar), findsOneWidget);
+    expect(find.byKey(const ValueKey('quick-map')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quick-share')), findsOneWidget);
+    for (final (i, label) in ['ภาพรวม', 'คอมเม้นท์', 'ประวัติ'].indexed) {
+      expect(find.descendant(of: find.byKey(ValueKey('detail-tab-$i')), matching: find.text(label)), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('detail-tab-3')), findsNothing);
   });
 }
