@@ -12,6 +12,7 @@ import '../../services/api_client.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_status_stepper.dart';
+import '../../widgets/review/review_summary_section.dart';
 import '../../core/entity_display.dart' show userDisplayName;
 import '../calendar/activity_outcome_notes.dart';
 import 'job_activity_gen.dart';
@@ -262,6 +263,8 @@ class JobSummaryTab extends StatelessWidget {
             ),
           ),
         ),
+        // Customer review + QA (hidden on servers without the review API).
+        _anchor('review', ReviewSummarySection(module: 'job', id: '${row['id']}', reloadToken: reloadToken, canEdit: canEdit && status != 'Cancelled', margin: const EdgeInsets.only(top: 12))),
         if (status == 'In Progress' || status == 'Completed') ...[
           const SizedBox(height: 12),
           JourneySection(

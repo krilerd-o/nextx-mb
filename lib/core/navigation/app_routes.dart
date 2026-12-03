@@ -105,6 +105,9 @@ class AppRoutes {
 
   /// Deals as a Kanban board.
   static const String dealPipeline = '/deal-pipeline';
+
+  /// Case & job reviews: follow-up / QA queue (`?view=follow_up|qa_pending|qa_fix`).
+  static const String serviceReview = '/service-review';
   static const String leadRegister = '/lead-register';
   static const String commAi = '/comm-ai';
   static const String commAiSettings = '/comm-ai/settings';

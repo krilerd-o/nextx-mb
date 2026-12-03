@@ -81,6 +81,7 @@ import '../../widgets/ai_consent_gate.dart';
 import '../i18n.dart';
 import '../../screens/profile/profile_hub_screen.dart';
 import '../../screens/doc_form/doc_form_launcher.dart';
+import '../../screens/review/review_queue_screen.dart';
 
 GoRouter createAppRouter(AppConfig config) {
   return GoRouter(
@@ -297,6 +298,10 @@ GoRouter createAppRouter(AppConfig config) {
       GoRoute(
         path: AppRoutes.dealPipeline,
         builder: (_, _) => const DealPipelineScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.serviceReview,
+        builder: (_, state) => ReviewQueueScreen(initialView: state.uri.queryParameters['view']),
       ),
       GoRoute(
         path: AppRoutes.leadRegister,
