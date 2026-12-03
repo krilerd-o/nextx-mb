@@ -259,11 +259,17 @@ class AppTheme {
         selectedColor: scheme.primary,
         // White on deep accents, ink on pastels (the default peach included).
         checkmarkColor: scheme.onPrimary,
+        // Selected chips sit on the accent fill: their label follows onPrimary
+        // (FilterChip / InputChip read this, not secondaryLabelStyle).
         labelStyle: TextStyle(
           fontFamily: family,
           fontFamilyFallback: fallback,
           fontWeight: FontWeight.w500,
-          color: isDark ? _darkOn : ink,
+          color: WidgetStateColor.resolveWith((states) => states.contains(WidgetState.disabled)
+              ? (isDark ? _darkOn : ink).withValues(alpha: 0.38)
+              : states.contains(WidgetState.selected)
+                  ? scheme.onPrimary
+                  : (isDark ? _darkOn : ink)),
         ),
         secondaryLabelStyle: TextStyle(
           fontFamily: family,
@@ -513,5 +519,22 @@ class NxAtmosphereTokens extends ThemeExtension<NxAtmosphereTokens> {
       bottom: Color.lerp(bottom, other.bottom, t)!,
       cardElevated: Color.lerp(cardElevated, other.cardElevated, t)!,
     );
+  }
+}
+
+/// The accent as text / icon on the page or a card: lightened in dark mode
+/// (a deep navy would sink into the near-black surface) and darkened in light
+/// mode for pale accents, until it reads at [ratio]:1.
+extension NxAccentInk on ColorScheme {
+  // Dark mode aims higher (6:1) so it still reads on raised cards / bubbles.
+  Color get accentInk => accentOn(surface, ratio: brightness == Brightness.dark ? 6.0 : 4.5);
+
+  Color accentOn(Color bg, {double ratio = 4.5}) {
+    var c = primary;
+    final dark = brightness == Brightness.dark;
+    for (var t = 0.1; AppTheme.contrast(c, bg) < ratio && t <= 0.8; t += 0.1) {
+      c = Color.lerp(primary, dark ? Colors.white : Colors.black, t)!;
+    }
+    return c;
   }
 }

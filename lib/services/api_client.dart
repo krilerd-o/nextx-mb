@@ -2801,6 +2801,10 @@ class ApiClient {
     return extractMapList(data['items']);
   }
 
+  /// One business (`store_enabled`, `store_public_slug`, `store_public_token`, …).
+  Future<Map<String, dynamic>> getBusinessDetail(String businessId) async =>
+      _dataMap(await _send('GET', '/api/businesses/$businessId'));
+
   /// Who is signed in to the business now (admins): `{counts, sessions:[{user_id,user_name,client,…}]}`.
   Future<Map<String, dynamic>> getBusinessOnline(String businessId) async =>
       _dataMap(await _send('GET', '/api/businesses/$businessId/usage/online'));

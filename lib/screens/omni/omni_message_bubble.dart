@@ -3,14 +3,17 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_motion.dart';
 import '../../core/omni/omni.dart';
+import '../../core/omni/omni_case.dart';
 import '../../widgets/nx_attachments.dart' show openNxImageViewer;
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
 import '../chat/room/chat_attachments.dart';
+import 'omni_member_sheet.dart' show OmniTagChip;
 import 'omni_widgets.dart';
 
 String _clock(DateTime? d) => d == null ? '' : '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -32,6 +35,8 @@ class OmniMessageBubble extends StatelessWidget {
     this.onReplyTap,
     this.onLoadMedia,
     this.onSwipeReply,
+    this.onSenderTap,
+    this.customer,
   });
 
   final OmniMessage message;
@@ -45,6 +50,13 @@ class OmniMessageBubble extends StatelessWidget {
   final VoidCallback? onReplyTap;
   final VoidCallback? onLoadMedia;
   final VoidCallback? onSwipeReply;
+
+  /// Tap the sender's picture / name (group): the member sheet.
+  final VoidCallback? onSenderTap;
+
+  /// 1:1 chats: the customer shown beside their messages (like the web's
+  /// fallback sender) — tap opens the same member sheet.
+  final ({String name, String? picture})? customer;
 
   @override
   Widget build(BuildContext context) {
@@ -251,7 +263,9 @@ class OmniMessageBubble extends StatelessWidget {
         padding: EdgeInsets.only(top: children.isEmpty ? 0 : 4),
         child: highlightQuery != null && highlightQuery!.isNotEmpty
             ? OmniHighlightText(text: text, query: highlightQuery!, style: style, maxLines: 400)
-            : SelectableText(text, style: style, onTap: null),
+            : omniMessageMentions(m.raw).isNotEmpty
+                ? SelectableText.rich(_mentionSpans(text, omniMessageMentions(m.raw), style), key: ValueKey('omni-mentions-${m.id}'))
+                : SelectableText(text, style: style, onTap: null),
       ));
       final link = RegExp(r'https?://[^\s<>"]+').firstMatch(text)?.group(0);
       if (link != null && m.localState == null && !link.contains('maps.google.')) {
@@ -305,15 +319,29 @@ class OmniMessageBubble extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final m = message;
     final out = m.outgoing;
-    final showAvatar = group && !out && showSender;
+    final avatarCol = !out && !m.isNote && (group || customer != null);
+    final showAvatar = avatarCol && showSender;
     final body = Column(
       crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (group && !out && showSender && m.senderName != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 2),
-            child: Text(m.senderName!, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: platform.color)),
+          GestureDetector(
+            key: ValueKey('omni-sender-${m.id}'),
+            onTap: onSenderTap,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 2),
+              child: Wrap(spacing: 4, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Text(m.senderName!, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: platform.color)),
+                for (final l in m.senderCrmLinks)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                    child: Text(omniCrmShort('${l['module']}'), style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: cs.accentInk)),
+                  ),
+                if (m.senderTags.isNotEmpty) OmniTagChip(label: m.senderTags.length > 1 ? '${m.senderTags.first} +${m.senderTags.length - 1}' : m.senderTags.first, dense: true),
+              ]),
+            ),
           ),
         content,
         if (m.queued)
@@ -350,10 +378,18 @@ class OmniMessageBubble extends StatelessWidget {
         mainAxisAlignment: out ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          if (group && !out)
+          if (avatarCol)
             SizedBox(
               width: 34,
-              child: showAvatar ? NxAvatar(label: m.senderName ?? '?', size: 28, imageUrl: m.senderPicture) : null,
+              child: showAvatar
+                  ? GestureDetector(
+                      key: ValueKey('omni-avatar-${m.id}'),
+                      onTap: onSenderTap,
+                      child: group
+                          ? NxAvatar(label: omniAvatarLabel(m.senderName ?? '?'), size: 28, imageUrl: m.senderPicture)
+                          : NxAvatar(label: omniAvatarLabel(customer!.name), size: 28, imageUrl: customer!.picture ?? m.senderPicture),
+                    )
+                  : null,
             ),
           Flexible(child: body),
         ],
@@ -420,7 +456,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
         if (_dx > 4)
           Padding(
             padding: const EdgeInsets.only(left: 8),
-            child: Opacity(opacity: (_dx / _threshold).clamp(0.0, 1.0), child: Icon(NxI.reply, color: _armed ? cs.primary : cs.onSurfaceVariant)),
+            child: Opacity(opacity: (_dx / _threshold).clamp(0.0, 1.0), child: Icon(NxI.reply, color: _armed ? cs.accentInk : cs.onSurfaceVariant)),
           ),
         AnimatedContainer(duration: Duration(milliseconds: _dx == 0 ? 180 : 0), transform: Matrix4.translationValues(_dx, 0, 0), child: widget.child),
       ]),
@@ -470,4 +506,19 @@ class OmniUnreadDivider extends StatelessWidget {
           Expanded(child: Divider(color: color.withValues(alpha: 0.5))),
         ]),
       );
+}
+
+/// `@name` parts of a sent LINE message, bold in the bubble's colour.
+TextSpan _mentionSpans(String text, List<String> names, TextStyle style) {
+  final sorted = [...names]..sort((a, b) => b.length.compareTo(a.length));
+  final re = RegExp(sorted.map((n) => RegExp.escape('@$n')).join('|'));
+  final spans = <TextSpan>[];
+  var i = 0;
+  for (final m in re.allMatches(text)) {
+    if (m.start > i) spans.add(TextSpan(text: text.substring(i, m.start)));
+    spans.add(TextSpan(text: m[0], style: const TextStyle(fontWeight: FontWeight.w800, decoration: TextDecoration.underline)));
+    i = m.end;
+  }
+  if (i < text.length) spans.add(TextSpan(text: text.substring(i)));
+  return TextSpan(style: style, children: spans);
 }

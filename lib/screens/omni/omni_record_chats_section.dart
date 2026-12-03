@@ -85,7 +85,17 @@ class _OmniRecordChatsSectionState extends State<OmniRecordChatsSection> {
               ListTile(
                 key: ValueKey('omni-record-chat-${c.id}'),
                 leading: OmniAvatar(conversation: c, size: 36),
-                title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Row(children: [
+                  Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  if (c.raw['crm_via_member'] == true)
+                    Container(
+                      key: ValueKey('omni-record-via-${c.id}'),
+                      margin: const EdgeInsets.only(left: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(color: const Color(0xFF7C3AED).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
+                      child: Text(tr('ผ่านสมาชิก'), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: theme.brightness == Brightness.dark ? const Color(0xFFC4B5FD) : const Color(0xFF7C3AED))),
+                    ),
+                ]),
                 subtitle: Text(
                   [tr(omniStatusLabel(c.status)), if (c.preview.isNotEmpty) c.preview].join(' · '),
                   maxLines: 1,

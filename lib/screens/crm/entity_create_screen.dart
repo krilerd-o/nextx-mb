@@ -40,6 +40,8 @@ class EntityCreateScreen extends StatefulWidget {
     this.aiFillText,
     this.aiChatText,
     this.onCreated,
+    this.aiPrefill,
+    this.extraPayload,
   });
 
   final String module;
@@ -68,6 +70,12 @@ class EntityCreateScreen extends StatefulWidget {
 
   /// New record saved: its id and the values sent (for the chat's result card).
   final void Function(String id, Map<String, dynamic> values)? onCreated;
+
+  /// Values Isaac already worked out (e.g. an Omni Chat case suggestion): filled with ✨ once the form loads.
+  final AiFillResult? aiPrefill;
+
+  /// Sent with a new record even though the form has no such field (e.g. `source_system`).
+  final Map<String, dynamic>? extraPayload;
 
   bool get isEdit => recordId != null && recordId!.isNotEmpty;
 
@@ -180,6 +188,7 @@ class _EntityCreateScreenState extends State<EntityCreateScreen> {
       _applyDefaults();
       _loading = false;
       _maybeAutoScan();
+      if (widget.aiPrefill != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _applyAi(widget.aiPrefill!) : null);
     } else {
       _load();
     }
@@ -277,6 +286,7 @@ class _EntityCreateScreenState extends State<EntityCreateScreen> {
           _loading = false;
         });
         _maybeAutoScan();
+        if (widget.aiPrefill != null) _applyAi(widget.aiPrefill!);
       }
     } catch (e) {
       if (mounted) {
@@ -324,6 +334,7 @@ class _EntityCreateScreenState extends State<EntityCreateScreen> {
         final v = widget.initialValues?[k];
         if (v != null && payload[k] == null) payload[k] = v;
       }
+      widget.extraPayload?.forEach((k, v) => payload.putIfAbsent(k, () => v));
     }
     if (payload.isEmpty && _values['subject'] != null) {
       payload['subject'] = _values['subject'];
