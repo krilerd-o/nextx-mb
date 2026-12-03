@@ -143,10 +143,11 @@ void main() {
     expect(find.byKey(const ValueKey('field-description')), findsNothing);
   });
 
-  testWidgets('fields: grouped, status + system folded, empty behind a link', (tester) async {
+  testWidgets('fields: one compact card, status + system folded, empty behind a link', (tester) async {
     await _open(tester);
-    expect(find.text('ข้อมูลทั่วไป'), findsOneWidget);
-    expect(find.text('ช่องทางติดต่อ'), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-fields')), findsOneWidget);
+    expect(find.text('ข้อมูลทั่วไป'), findsNothing, reason: 'no section headers: label · value rows as before');
+    expect(find.byKey(const ValueKey('field-company')), findsOneWidget);
     expect(find.byKey(const ValueKey('field-lead_status')), findsNothing, reason: 'the stepper shows the status');
     expect(find.byKey(const ValueKey('field-createdtime')), findsNothing);
     expect(find.byKey(const ValueKey('field-website')), findsNothing, reason: 'empty');

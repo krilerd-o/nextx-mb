@@ -482,8 +482,8 @@ class NxSkeletonHero extends StatelessWidget {
   }
 }
 
-/// Body of a record while its fields load: a section title and a card of
-/// stacked label / value rows, then related records — tab content only.
+/// Body of a record while its fields load: one card of label · value rows,
+/// then related records — tab content only.
 class NxSkeletonDetailBody extends StatelessWidget {
   const NxSkeletonDetailBody({super.key, this.fields = 6, this.related = true});
   final int fields;
@@ -494,20 +494,18 @@ class NxSkeletonDetailBody extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return NxSkeleton(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        const Padding(padding: EdgeInsets.fromLTRB(4, 0, 4, 8), child: NxBone(width: 100, height: 13)),
         NxSkeletonCard(
-          radius: 18,
           margin: EdgeInsets.zero,
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (var i = 0; i < fields; i++) ...[
-              if (i > 0) Divider(height: 1, thickness: 0.6, color: cs.outlineVariant.withValues(alpha: 0.4)),
+              if (i > 0) Divider(height: 0.6, thickness: 0.6, color: cs.outlineVariant.withValues(alpha: 0.35)),
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const NxBone(width: 64, height: 9),
-                  const SizedBox(height: 6),
-                  NxBoneLine(const [0.8, 0.55, 0.7, 0.4][i % 4], height: 13),
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                child: Row(children: [
+                  const SizedBox(width: 112, child: NxBoneLine(0.78, height: 11)),
+                  const SizedBox(width: 12),
+                  Expanded(child: NxBoneLine(const [0.8, 0.55, 0.7, 0.4][i % 4], height: 13)),
                 ]),
               ),
             ],

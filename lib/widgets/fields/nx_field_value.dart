@@ -101,7 +101,7 @@ class NxFieldValueView extends StatelessWidget {
     final theme = Theme.of(context);
     // Airy rows: more space between fields, comfortable line height, and a
     // hairline between rows so long values don't run into the next label.
-    return DecoratedBox(
+    final row = DecoratedBox(
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35), width: 0.6)),
       ),
@@ -129,10 +129,17 @@ class NxFieldValueView extends StatelessWidget {
                 child: _value(context),
               ),
             ),
+            if (onEdit != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 6, top: 3),
+                child: Icon(NxI.pencilSimple, size: 14, color: theme.colorScheme.outline),
+              ),
           ],
         ),
       ),
     );
+    if (onEdit == null) return row;
+    return InkWell(key: ValueKey('field-edit-${fieldName ?? label}'), onTap: onEdit, child: row);
   }
 
   Widget _value(BuildContext context) {

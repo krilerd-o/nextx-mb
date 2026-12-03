@@ -1471,18 +1471,17 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     return !_hasValue(_row[k]);
   }
 
-  /// Info tab: fields in small titled groups, empty ones behind "แสดงช่องว่าง",
-  /// system fields (and the status, which the stepper shows) folded at the end.
-  /// Tap an editable row to change just that field.
+  /// Info tab: one card of label · value rows (compact, as before), empty
+  /// fields behind "แสดงช่องที่ว่าง", system fields (and the status, which the
+  /// stepper shows) folded at the end. Tap an editable row to change just that field.
   List<Widget> _fieldSections({required bool canEdit, String? statusKey}) {
     final theme = Theme.of(context);
     final byName = _fieldsByName;
-    final all = _fieldKeys();
     final editable = canEdit ? {for (final f in _editableFields()) fieldName(f)} : const <String>{};
     final system = <String>[];
-    final groups = <String, List<String>>{};
+    final shown = <String>[];
     var hiddenEmpty = 0;
-    for (final k in all) {
+    for (final k in _fieldKeys()) {
       if (k == _aboutKey) continue;
       if (k == statusKey || _systemField.hasMatch(k) || kSkipCreateColumns.contains(k)) {
         if (_hasValue(_row[k])) system.add(k);
@@ -1492,77 +1491,61 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
         hiddenEmpty++;
         continue;
       }
-      final block = byName[k] == null ? null : fieldBlockLabel(byName[k]!);
-      groups.putIfAbsent(block ?? formSectionOf(widget.module, k), () => []).add(k);
+      shown.add(k);
     }
-    final order = [
-      for (final id in kFormSectionOrder)
-        if (groups.containsKey(id)) id,
-      for (final id in groups.keys)
-        if (!kFormSectionOrder.contains(id)) id,
-    ];
-    Widget card(List<String> keys, {bool edit = true}) => NxSurfaceCard(
-          radius: 18,
-          padding: const EdgeInsets.fromLTRB(14, 4, 10, 4),
+    Widget card(List<String> keys, {bool edit = true, Key? key}) => NxSurfaceCard(
+          key: key,
+          padding: const EdgeInsets.fromLTRB(16, 2, 12, 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final (i, k) in keys.indexed) ...[
-                if (i > 0) Divider(height: 1, thickness: 0.6, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
-                _fieldView(k, onEdit: edit && editable.contains(k) && byName[k] != null ? () => _editField(byName[k]!) : null),
-              ],
+              for (final k in keys) _fieldView(k, onEdit: edit && editable.contains(k) && byName[k] != null ? () => _editField(byName[k]!) : null),
             ],
           ),
         );
-    Widget title(String text, {IconData? icon, Key? key, Widget? trailing, VoidCallback? onTap}) {
-      final row = Padding(
-        padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
-        child: Row(children: [
-          if (icon != null) ...[Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant), const SizedBox(width: 6)],
-          Expanded(child: Text(tr(text), style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w600))),
-          ?trailing,
-        ]),
-      );
-      return onTap == null ? row : InkWell(key: key, borderRadius: BorderRadius.circular(8), onTap: onTap, child: row);
-    }
+    Widget link({required Key key, required IconData icon, required String label, required VoidCallback onTap}) => Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: key,
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: onTap,
+            icon: Icon(icon, size: 16),
+            label: Text(label),
+          ),
+        );
 
     return [
-      if (order.isEmpty)
+      if (shown.isEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
           child: Text(tr('ยังไม่มีข้อมูล'), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-        ),
-      for (final id in order) ...[
-        title(kFormSections[id]?.title ?? id, icon: kFormSections[id]?.icon ?? NxI.listBullets),
-        card(groups[id]!),
-      ],
-      if (hiddenEmpty > 0 || _showAllFields)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
+        )
+      else
+        card(shown, key: const ValueKey('detail-fields')),
+      Wrap(spacing: 4, children: [
+        if (hiddenEmpty > 0 || _showAllFields)
+          link(
             key: const ValueKey('detail-show-empty'),
-            onPressed: () {
+            icon: _showAllFields ? NxI.eyeSlash : NxI.eye,
+            label: _showAllFields ? tr('ซ่อนช่องที่ว่าง') : '${tr('แสดงช่องที่ว่าง')} ($hiddenEmpty)',
+            onTap: () {
               setState(() => _showAllFields = !_showAllFields);
               DetailFieldsPref.set(_showAllFields);
             },
-            icon: Icon(_showAllFields ? NxI.eyeSlash : NxI.eye, size: 16),
-            label: Text(_showAllFields ? tr('ซ่อนช่องที่ว่าง') : '${tr('แสดงช่องที่ว่าง')} ($hiddenEmpty)'),
           ),
-        ),
-      if (system.isNotEmpty) ...[
-        title(
-          'ข้อมูลระบบ',
-          icon: NxI.info,
-          key: const ValueKey('detail-system-toggle'),
-          trailing: Icon(_showSystem ? NxI.caretUp : NxI.caretDown, size: 16, color: theme.colorScheme.onSurfaceVariant),
-          onTap: () => setState(() => _showSystem = !_showSystem),
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          alignment: Alignment.topCenter,
-          child: _showSystem ? card(system, edit: false) : const SizedBox(width: double.infinity),
-        ),
-      ],
+        if (system.isNotEmpty)
+          link(
+            key: const ValueKey('detail-system-toggle'),
+            icon: _showSystem ? NxI.caretUp : NxI.caretDown,
+            label: tr('ข้อมูลระบบ'),
+            onTap: () => setState(() => _showSystem = !_showSystem),
+          ),
+      ]),
+      AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        alignment: Alignment.topCenter,
+        child: _showSystem && system.isNotEmpty ? card(system, edit: false) : const SizedBox(width: double.infinity),
+      ),
     ];
   }
 
@@ -1578,7 +1561,6 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     if (discount != null) uiType = FieldUiType.text;
     return NxFieldValueView(
       key: ValueKey('field-$name'),
-      stacked: true,
       onEdit: onEdit,
       uiType: uiType,
       label: _labelFor(name),
