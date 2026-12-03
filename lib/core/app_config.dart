@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'nav_dock.dart';
 import 'i18n.dart';
+import 'app_theme.dart';
 
 import '../services/api_client.dart';
 import '../services/app_lock.dart';
@@ -60,6 +61,9 @@ const String _keyGettingStartedDone = 'getting_started_done';
 const String _keySearchHistory = 'search_history_json';
 const String _keyAccentIndex = 'accent_index';
 const String _keyAccentKey = 'accent_key';
+
+/// Theme colour used until the user picks one: the app icon's deep navy.
+const String kDefaultAccentKey = 'navy';
 const String _keyUiLocale = 'ui_locale';
 const String _keyUiFont = 'ui_font';
 const String _keyUiScale = 'ui_scale';
@@ -111,17 +115,18 @@ class AppConfig extends ChangeNotifier {
     _load();
   }
 
-  /// Theme colours — the same palette, keys and order as the NEXTX web
-  /// (ThemeContext ACCENT_PALETTES): 15 standard tones, then 8 pastels.
+  /// Theme colours — the NEXTX web palette (ThemeContext ACCENT_PALETTES):
+  /// 15 standard tones, then 8 pastels — led by the app's own deep navy
+  /// (the app icon colour, the default).
   static const List<String> accentKeys = [
-    'orange', 'blue', 'green', 'violet', 'rose', 'teal', 'amber', 'indigo',
+    'navy', 'orange', 'blue', 'green', 'violet', 'rose', 'teal', 'amber', 'indigo',
     'cyan', 'lime', 'sky', 'red', 'fuchsia', 'emerald', 'slate',
     'pastel_rose', 'pastel_mint', 'pastel_lavender', 'pastel_peach',
     'pastel_sky', 'pastel_lemon', 'pastel_coral', 'pastel_aqua',
   ];
 
   static const List<Color> accentOptions = [
-    Color(0xFFEA580C), Color(0xFF0253CD), Color(0xFF16A34A), Color(0xFF7C3AED),
+    AppTheme.primary, Color(0xFFEA580C), Color(0xFF0253CD), Color(0xFF16A34A), Color(0xFF7C3AED),
     Color(0xFFE11D48), Color(0xFF0D9488), Color(0xFFD97706), Color(0xFF4F46E5),
     Color(0xFF0891B2), Color(0xFF65A30D), Color(0xFF0284C7), Color(0xFFDC2626),
     Color(0xFFC026D3), Color(0xFF059669), Color(0xFF475569),
@@ -131,14 +136,14 @@ class AppConfig extends ChangeNotifier {
 
   /// Names as on the web (Thai; translated by tr()).
   static const List<String> accentNames = [
-    'ส้ม', 'น้ำเงิน', 'เขียว', 'ม่วง', 'กุหลาบ', 'เขียวมะกอก', 'เหลืองอำพัน', 'คราม',
+    'น้ำเงินเข้ม', 'ส้ม', 'น้ำเงิน', 'เขียว', 'ม่วง', 'กุหลาบ', 'เขียวมะกอก', 'เหลืองอำพัน', 'คราม',
     'ฟ้าคราม', 'มะนาว', 'ฟ้าอ่อน', 'แดง', 'บานเย็น', 'มรกต', 'เทา',
     'พาสเทล โรส', 'พาสเทล มิ้นต์', 'พาสเทล ลาเวนเดอร์', 'พาสเทล พีช',
     'พาสเทล สกาย', 'พาสเทล เลมอน', 'พาสเทล คอรัล', 'พาสเทล อะควา',
   ];
 
   /// First pastel in [accentOptions] (the palette shows two groups).
-  static const int accentPastelStart = 15;
+  static const int accentPastelStart = 16;
 
   /// The app's earlier 9-colour palette (saved by index) → web keys.
   static const List<String> _legacyAccentKeys = ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet', 'teal', 'orange', 'slate'];
@@ -153,7 +158,7 @@ class AppConfig extends ChangeNotifier {
   bool _gettingStartedDone = false;
   List<String> _searchHistory = [];
   bool _ready = false;
-  int _accentIndex = 18; // pastel_peach (app default)
+  int _accentIndex = 0; // navy — the app icon colour (app default)
   String _uiLocaleCode = 'th';
   String _uiFontId = kDefaultUiFontId;
   double _uiScale = kDefaultUiScale;
@@ -580,10 +585,10 @@ class AppConfig extends ChangeNotifier {
     var accentKey = prefs.getString(_keyAccentKey);
     if (accentKey == null) {
       final legacy = prefs.getInt(_keyAccentIndex);
-      accentKey = legacy != null && legacy >= 0 && legacy < _legacyAccentKeys.length ? _legacyAccentKeys[legacy] : 'pastel_peach';
+      accentKey = legacy != null && legacy >= 0 && legacy < _legacyAccentKeys.length ? _legacyAccentKeys[legacy] : kDefaultAccentKey;
     }
     final ai = accentKeys.indexOf(accentKey);
-    _accentIndex = ai < 0 ? accentKeys.indexOf('pastel_peach') : ai;
+    _accentIndex = ai < 0 ? accentKeys.indexOf(kDefaultAccentKey) : ai;
     _uiLocaleCode = prefs.getString(_keyUiLocale) == 'en' ? 'en' : 'th';
     _uiFontId = resolveUiFontId(prefs.getString(_keyUiFont));
     _uiScale = resolveUiScale(prefs.getDouble(_keyUiScale));
@@ -648,14 +653,61 @@ class AppConfig extends ChangeNotifier {
       debugPrint('server info: $e');
     });
     if (_session.isLoggedIn) {
+      // Each step on its own: opening the app offline (refreshSession fails)
+      // must still connect live chat and push — the socket reconnects by itself
+      // and [ensureLive] retries the rest when the network is back.
+      var live = true;
       try {
         await refreshSession();
+        _liveNeedsRetry = false;
+      } catch (e) {
+        // Only "could not reach the server" keeps going offline; any other
+        // failure (rejected / broken session) stays as before: nothing starts.
+        live = _isOfflineError(e);
+        _liveNeedsRetry = live;
+      }
+      if (live && _session.isLoggedIn) {
         _connectRealtime();
-        await flushOfflineQueue();
-        await DevicePushService.instance.sync(this);
-        notifyListeners();
-      } catch (_) {}
+        try {
+          await flushOfflineQueue();
+        } catch (_) {}
+        try {
+          await DevicePushService.instance.sync(this);
+        } catch (_) {}
+      }
+      notifyListeners();
     }
+  }
+
+  /// The start-up session refresh failed (offline): redo it and push sync later.
+  bool _liveNeedsRetry = false;
+
+  static bool _isOfflineError(Object e) =>
+      (e is ApiException && e.statusCode == 0) ||
+      (e is DioException &&
+          (e.type == DioExceptionType.connectionError ||
+              e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.sendTimeout ||
+              e.type == DioExceptionType.receiveTimeout));
+
+  /// Back online / back to the app: make sure live chat, unread counts and
+  /// push registration are up (the app may have started offline).
+  Future<void> ensureLive() async {
+    if (!_session.isLoggedIn) return;
+    if (!RealtimeService.instance.isActive) _connectRealtime();
+    if (!_liveNeedsRetry) return;
+    try {
+      await refreshSession();
+      _liveNeedsRetry = false;
+    } catch (_) {
+      return;
+    }
+    if (!_session.isLoggedIn) return;
+    _connectRealtime();
+    try {
+      await DevicePushService.instance.sync(this);
+    } catch (_) {}
+    notifyListeners();
   }
 
   void _jsonSearchHistory(String? raw) {
@@ -1929,6 +1981,9 @@ class AppConfig extends ChangeNotifier {
     final token = await _secure.read(key: _spaceTokenKey(sp.id));
     if (token == null || token.isEmpty) return null;
     final api = ApiClient(dio: Dio(BaseOptions(baseUrl: sp.baseUrl, connectTimeout: const Duration(seconds: 10))));
+    final fake = debugSpaceAdapter?.call(sp);
+    // ignore: invalid_use_of_visible_for_testing_member
+    if (fake != null) api.debugSetHttpAdapter(fake);
     api.attachSession(
       baseUrl: sp.baseUrl,
       accessToken: token,
@@ -1937,6 +1992,25 @@ class AppConfig extends ChangeNotifier {
       packageCode: sp.packageCode,
     );
     return api;
+  }
+
+  /// Tests: the HTTP adapter of another Space's client ([spaceClient]).
+  @visibleForTesting
+  static HttpClientAdapter? Function(Space sp)? debugSpaceAdapter;
+
+  /// Other signed-in accounts on this phone (not the active one).
+  bool get hasOtherSpaces => _spaces.any((s) => s.id != _activeSpaceId);
+
+  /// Clients of every other signed-in account — push registration keeps them
+  /// all on this device's token (see DevicePushService).
+  Future<List<ApiClient>> otherSpaceClients() async {
+    final out = <ApiClient>[];
+    for (final sp in _spaces) {
+      if (sp.id == _activeSpaceId) continue;
+      final api = await spaceClient(sp);
+      if (api != null) out.add(api);
+    }
+    return out;
   }
 
   /// "Delete" a Space = sign out of it (server logout + local token removed).

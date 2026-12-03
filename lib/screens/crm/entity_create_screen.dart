@@ -482,7 +482,7 @@ class _EntityCreateScreenState extends State<EntityCreateScreen> {
                         height: 52,
                         child: OutlinedButton(
                           key: const ValueKey('entity-cancel'),
-                          style: OutlinedButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 22)),
+                          style: OutlinedButton.styleFrom( padding: const EdgeInsets.symmetric(horizontal: 22)),
                           onPressed: _saving ? null : () => _finish(false),
                           child: Text(tr('ยกเลิก')),
                         ),

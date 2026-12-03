@@ -54,7 +54,11 @@ class _NextXMobileAppState extends State<NextXMobileApp>
     if (!mounted) return;
     final online = NxNetwork.instance.online.value;
     PhotoUploadCenter.instance.offline = !online;
-    if (online) context.read<AppConfig>().flushOfflineQueue();
+    if (online) {
+      final config = context.read<AppConfig>();
+      config.flushOfflineQueue();
+      config.ensureLive();
+    }
   }
 
   @override
@@ -75,6 +79,7 @@ class _NextXMobileAppState extends State<NextXMobileApp>
       context.read<AppConfig>().flushOfflineQueue();
       UnreadNotifications.instance.refreshIfBound();
       context.read<AppConfig>().refreshSessionIfStale();
+      context.read<AppConfig>().ensureLive();
     }
   }
 

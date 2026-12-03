@@ -241,7 +241,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                             backgroundColor: state == 0 ? green : orange,
                             foregroundColor: Colors.white,
                             minimumSize: const Size.fromHeight(54),
-                            shape: const StadiumBorder(),
                             textStyle: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                           ),
                           icon: Icon(state == 0 ? NxI.signIn : (state == 1 ? NxI.signOut : NxI.checkCircle)),

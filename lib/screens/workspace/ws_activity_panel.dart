@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+
+import '../../widgets/comments/nx_comment_composer.dart' show NxCommentComposer;
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
@@ -308,8 +310,8 @@ class WsActivityPanelState extends State<WsActivityPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Compact box: attach / @ inside, round send button.
-        WsCommentBox(controller: _comments$, send: true, enabled: _live),
+        // Same composer as every record page: [+] [field … @] [send].
+        NxCommentComposer(controller: _comments$, enabled: _live, hint: 'เขียนคอมเมนต์… พิมพ์ @ เพื่อกล่าวถึง'),
         const SizedBox(height: 14),
         NxCommentThreadView(
           comments: list,

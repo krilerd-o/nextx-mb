@@ -1,5 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'dart:ui' show Color;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -13,6 +15,7 @@ import '../core/navigation/push_tap.dart';
 import '../core/push_navigation.dart';
 import 'calls/call_system_ui.dart';
 import 'hms_push.dart';
+import 'realtime_service.dart';
 import 'unread_service.dart';
 
 const _tokenKey = 'staff_device_push_token';
@@ -39,9 +42,27 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   PushNavigation.instance.remember(loc);
 }
 
-Future<void> _ensureLocalNotifications() async {
-  const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-  const ios = DarwinInitializationSettings();
+/// The app was started by tapping one of its own local notifications (a
+/// foreground chat banner left in the tray, a birthday reminder): open it.
+Future<void> openLocalNotificationThatLaunchedApp() async {
+  try {
+    final details = await _localNotifications.getNotificationAppLaunchDetails();
+    if (details?.didNotificationLaunchApp ?? false) {
+      await handleNotificationPayload(details!.notificationResponse?.payload);
+    }
+  } catch (e) {
+    debugPrint('[push] launch details: $e');
+  }
+}
+
+Future<void>? _localInit;
+
+Future<void> _ensureLocalNotifications() => _localInit ??= _initLocalNotifications();
+
+Future<void> _initLocalNotifications() async {
+  const android = AndroidInitializationSettings('@drawable/ic_stat_notify');
+  // Permission is asked once the user is signed in (DevicePushService.sync), not at app start.
+  const ios = DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false);
   await _localNotifications.initialize(
     const InitializationSettings(android: android, iOS: ios),
     onDidReceiveNotificationResponse: (response) => handleNotificationPayload(response.payload),
@@ -118,15 +139,29 @@ NotificationDetails foregroundNotificationDetails({String? tag, int? badge}) => 
         playSound: true,
         tag: tag,
         number: badge,
+        color: const Color(0xFFFB923C),
       ),
       iOS: const DarwinNotificationDetails(),
     );
 
 /// Whether a push that arrives while the app is open needs our own banner.
-/// iOS already shows a push with a `notification` part itself
-/// (`setForegroundNotificationPresentationOptions(alert: true)`), so a local
-/// one on top would show it twice; Android never shows it in the foreground.
-bool shouldShowLocalForeground({required bool ios, required bool hasNotification}) => !(ios && hasNotification);
+/// Always: iOS no longer shows foreground pushes itself (presentation
+/// `alert: false`), so the app can skip the chat that is already on screen
+/// on both platforms and never shows a banner twice.
+bool shouldShowLocalForeground({required bool ios, required bool hasNotification}) => true;
+
+/// The push is about the chat on screen (team chat room or customer
+/// conversation): the message is already visible, no banner.
+bool isPushForOpenChat(Map<String, dynamic> data) {
+  final omni = omniPushConversation(data);
+  if (omni != null && omni.isNotEmpty) return omni == OmniOpenConversation.id;
+  final event = '${data['event'] ?? ''}'.trim();
+  final isChat = event == 'chat_message' || event == 'chat_mention' || (event.isEmpty && '${data['url'] ?? ''}'.contains('room='));
+  if (!isChat) return false;
+  final room = pushChatRoom(data);
+  final open = RealtimeService.instance.openChatRoom;
+  return room != null && room.isNotEmpty && room == open;
+}
 
 /// A push arrived with the app open: count it, and show it unless the phone does.
 @visibleForTesting
@@ -140,9 +175,7 @@ Future<void> onForegroundPush(
   // Calls in the foreground come over the socket (in-app call screen) — no notification.
   if (isCallPush(data)) return;
   UnreadNotifications.instance.onPush(data, currentBusinessId: currentBusinessId);
-  // The customer chat is open on screen: the message is already there, no banner.
-  final omni = omniPushConversation(data);
-  if (omni != null && omni == OmniOpenConversation.id) return;
+  if (isPushForOpenChat(data)) return;
   final isIos = ios ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
   if (shouldShowLocalForeground(ios: isIos, hasNotification: hasNotification)) await show?.call();
 }
@@ -176,7 +209,15 @@ Future<void> _initFirebasePush() async {
       await Firebase.initializeApp();
     }
     await _ensureLocalNotifications();
+    // iOS: the app draws foreground banners itself (so the open chat stays
+    // quiet); the system only updates the badge. Set before any push arrives.
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await FirebaseMessaging.instance
+          .setForegroundNotificationPresentationOptions(alert: false, badge: true, sound: false)
+          .timeout(const Duration(seconds: 8));
+    }
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    await openLocalNotificationThatLaunchedApp();
     final initial = await FirebaseMessaging.instance.getInitialMessage();
     if (initial != null) await handlePushTap(Map<String, dynamic>.from(initial.data));
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
@@ -228,15 +269,33 @@ class DevicePushService {
     final token = lastToken ?? prefs.getString(_tokenKey);
     if (token == null || token.isEmpty) return;
     lastToken = token;
+    await registerEverywhere(config, token, config.devicePlatform);
+  }
+
+  /// One device token serves every account signed in on this phone: register
+  /// it with the active account and with each other Space. Re-registering also
+  /// keeps the server's `last_seen_at` fresh (it drops tokens unseen for 60 days).
+  @visibleForTesting
+  Future<void> registerEverywhere(AppConfig config, String token, String platform) async {
+    final name = ApiClient.pushDeviceName;
     try {
-      await config.apiClient.registerDeviceToken(
-        token: token,
-        platform: config.devicePlatform,
-        deviceName: defaultTargetPlatform.name,
-      );
+      await config.apiClient.registerDeviceToken(token: token, platform: platform, deviceName: name);
     } catch (e) {
       debugPrint('[push] register: $e');
     }
+    if (!config.hasOtherSpaces || debugSkipOtherAccounts) return;
+    List<ApiClient> others;
+    try {
+      others = await config.otherSpaceClients();
+    } catch (_) {
+      return;
+    }
+    await Future.wait([
+      for (final api in others)
+        api
+            .registerDeviceToken(token: token, platform: platform, deviceName: name)
+            .catchError((Object e) => debugPrint('[push] register (other account): $e')),
+    ]);
   }
 
   /// Registers the HMS token (platform `huawei`) and drops an FCM token this
@@ -264,30 +323,19 @@ class DevicePushService {
     hmsToken = token;
     final config = _boundConfig;
     if (config == null || !config.isLoggedIn) return;
-    try {
-      await config.apiClient.registerDeviceToken(token: token, platform: 'huawei', deviceName: defaultTargetPlatform.name);
-    } catch (e) {
-      debugPrint('[push] hms register: $e');
-    }
+    await registerEverywhere(config, token, 'huawei');
   }
 
   /// HMS token of this device (AppGallery build), if any.
   String? hmsToken;
 
-  /// FCM rotated the token: persist it and tell the server, otherwise pushes stop arriving.
+  /// FCM rotated the token: persist it and tell every signed-in account's
+  /// server, otherwise pushes stop arriving for the accounts not on screen.
   Future<void> onTokenRefreshed(String token) async {
     await saveToken(token);
     final config = _boundConfig;
     if (config == null || !config.isLoggedIn) return;
-    try {
-      await config.apiClient.registerDeviceToken(
-        token: token,
-        platform: config.devicePlatform,
-        deviceName: defaultTargetPlatform.name,
-      );
-    } catch (e) {
-      debugPrint('[push] re-register: $e');
-    }
+    await registerEverywhere(config, token, config.devicePlatform);
   }
 
   /// Removes this device's push registration from one server only (signing
@@ -305,27 +353,43 @@ class DevicePushService {
     await api.unregisterDeviceToken(token);
   }
 
+  /// Tests: other accounts' servers are real hosts; most tests skip them
+  /// (test/flutter_test_config.dart), r107 turns it back on with a fake adapter.
+  @visibleForTesting
+  static bool debugSkipOtherAccounts = false;
+
+  /// Tests: replaces deleting the device's FCM / HMS token.
+  @visibleForTesting
+  static Future<void> Function()? debugDeleteDeviceToken;
+
+  /// Signing out of the active account. The phone's push token is shared by
+  /// every signed-in account, so it is only deleted (FCM / HMS) when no other
+  /// account remains — otherwise just this account's server row goes.
   Future<void> unregister(AppConfig config) async {
     _boundConfig = null;
+    final keepToken = config.hasOtherSpaces;
     final prefs = await SharedPreferences.getInstance();
     final hms = hmsToken ?? prefs.getString(_hmsTokenKey);
     if (hms != null && hms.isNotEmpty) {
       try {
         await config.apiClient.unregisterDeviceToken(hms);
       } catch (_) {}
-      await prefs.remove(_hmsTokenKey);
-      hmsToken = null;
-      await HmsPush.deleteToken();
+      if (!keepToken) {
+        await prefs.remove(_hmsTokenKey);
+        hmsToken = null;
+        await (debugDeleteDeviceToken ?? HmsPush.deleteToken)();
+      }
     }
     final token = lastToken ?? prefs.getString(_tokenKey);
     if (token == null || token.isEmpty) return;
     try {
       await config.apiClient.unregisterDeviceToken(token);
     } catch (_) {}
+    if (keepToken) return;
     await prefs.remove(_tokenKey);
     lastToken = null;
     try {
-      await FirebaseMessaging.instance.deleteToken();
+      await (debugDeleteDeviceToken ?? FirebaseMessaging.instance.deleteToken)();
     } catch (_) {}
   }
 
@@ -345,11 +409,6 @@ class DevicePushService {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       await Permission.notification.request().timeout(const Duration(seconds: 30));
     }
-    await messaging.setForegroundNotificationPresentationOptions(
-      alert: true,
-      badge: true,
-      sound: true,
-    ).timeout(limit);
     final token = await messaging.getToken().timeout(limit);
     if (token != null && token.isNotEmpty) {
       await saveToken(token);

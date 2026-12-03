@@ -1972,7 +1972,7 @@ class JobStepFormState extends State<JobStepForm> {
           constraints: const BoxConstraints(minHeight: 50),
           child: OutlinedButton(
             key: const ValueKey('docform-back'),
-            style: OutlinedButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 16)),
+            style: OutlinedButton.styleFrom( padding: const EdgeInsets.symmetric(horizontal: 16)),
             onPressed: busy ? null : () => setState(() => _go(_step - 1)),
             child: Icon(NxI.arrowLeft, size: 18, semanticLabel: tr('ย้อนกลับ')),
           ),
@@ -1982,14 +1982,14 @@ class JobStepFormState extends State<JobStepForm> {
         child: last
             ? FilledButton.icon(
                 key: const ValueKey('docform-save'),
-                style: FilledButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 12)),
+                style: FilledButton.styleFrom( padding: const EdgeInsets.symmetric(horizontal: 12)),
                 onPressed: busy || _locked ? null : _finish,
                 icon: busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(NxI.checkCircle, size: 18),
                 label: FittedBox(fit: BoxFit.scaleDown, child: Text(tr(saveLabel), maxLines: 1)),
               )
             : FilledButton.icon(
                 key: const ValueKey('docform-next'),
-                style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                style: FilledButton.styleFrom(),
                 onPressed: busy ? null : _next,
                 icon: const Icon(NxI.arrowRight, size: 18),
                 label: Text(tr('ถัดไป · ${_steps[_step + 1].title}'), maxLines: 1, overflow: TextOverflow.ellipsis),

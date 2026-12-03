@@ -611,7 +611,7 @@ class _DocEmailSheetState extends State<DocEmailSheet> {
             onTap: canSend ? null : _explain,
             child: FilledButton.icon(
               key: const ValueKey('compose-send'),
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 16), shape: const StadiumBorder()),
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 16),),
               onPressed: canSend ? _send : null,
               icon: _sending ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onSurface.withValues(alpha: 0.5))) : const Icon(NxI.paperPlaneTilt, size: 18),
               label: Text(tr('ส่ง')),

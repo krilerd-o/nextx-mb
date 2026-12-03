@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 import GoogleMaps
 import PushKit
 import flutter_callkit_incoming
@@ -16,6 +17,11 @@ import flutter_callkit_incoming
     // Maps key from Info.plist `GMSApiKey` (set in Xcode / CI, never committed).
     if let key = Bundle.main.object(forInfoDictionaryKey: "GMSApiKey") as? String, !key.isEmpty {
       GMSServices.provideAPIKey(key)
+    }
+    // Local notifications (foreground chat banners, reminders): taps and
+    // foreground display go through flutter_local_notifications.
+    if #available(iOS 10.0, *) {
+      UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     }
     GeneratedPluginRegistrant.register(with: self)
     if let registrar = self.registrar(forPlugin: "CallMicTap") {

@@ -39,6 +39,8 @@ class RealtimeService extends ChangeNotifier {
     // An admin changed Package menus / role / permission set — AppConfig reloads the menus
     'permissions:changed',
     'new_message',
+    // A room I'm in changed (new room / renamed / members) — the chat list refreshes.
+    'room_updated',
     'message_edited',
     'message_deleted',
     'message_reaction',
@@ -112,7 +114,10 @@ class RealtimeService extends ChangeNotifier {
 
   io.Socket? _socket;
   final _events = StreamController<RealtimeEvent>.broadcast();
-  String? _currentRoomId;
+  /// Chat rooms open on screen, innermost last. The server keeps one joined
+  /// room per socket, so closing the top room re-joins the one below.
+  final List<String> _roomStack = [];
+  String? get _currentRoomId => _roomStack.isEmpty ? null : _roomStack.last;
 
   /// Every event, in order — unlike [lastNotification] nothing is dropped in a burst.
   Stream<RealtimeEvent> get events => _events.stream;
@@ -122,6 +127,9 @@ class RealtimeService extends ChangeNotifier {
   Map<String, dynamic>? lastNotification;
   Map<String, dynamic>? lastChatMessage;
   bool connected = false;
+
+  /// A socket exists (connected or reconnecting on its own).
+  bool get isActive => _socket != null;
 
   void connect({
     required String baseUrl,
@@ -178,14 +186,22 @@ class RealtimeService extends ChangeNotifier {
   }
 
   void joinChatRoom(String roomId) {
-    _currentRoomId = roomId;
+    _roomStack
+      ..remove(roomId)
+      ..add(roomId);
     _socket?.emit('join_room', roomId);
   }
 
   void leaveChatRoom(String roomId) {
-    if (_currentRoomId == roomId) _currentRoomId = null;
+    final wasTop = _currentRoomId == roomId;
+    _roomStack.remove(roomId);
     _socket?.emit('leave_room', roomId);
+    final below = _currentRoomId;
+    if (wasTop && below != null) _socket?.emit('join_room', below);
   }
+
+  /// The chat room on screen (null = none).
+  String? get openChatRoom => _currentRoomId;
 
   /// Board room for `workspace:item_*` events (NEXTX `workspace:join`).
   void joinWorkspaceBoard(String boardId, {String? businessId}) {

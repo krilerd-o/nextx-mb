@@ -289,7 +289,7 @@ class _AiChatDrawerState extends State<AiChatDrawer> {
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                     child: FilledButton.icon(
                       key: const ValueKey('ai-move-many'),
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48),),
                       onPressed: () {
                         final ids = {..._selected};
                         setState(() {

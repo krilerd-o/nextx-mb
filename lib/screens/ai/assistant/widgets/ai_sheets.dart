@@ -213,7 +213,7 @@ class _FolderEditorState extends State<_FolderEditor> {
         const SizedBox(height: 16),
         FilledButton(
           key: const ValueKey('ai-folder-save'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48),),
           onPressed: _name.text.trim().isEmpty
               ? null
               : () => Navigator.pop(context, (name: _name.text.trim(), color: _color, instructions: _instructions.text.trim())),
@@ -495,7 +495,7 @@ class _CommandEditorState extends State<_CommandEditor> {
         const SizedBox(height: 16),
         FilledButton(
           key: const ValueKey('ai-command-save'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48),),
           onPressed: ok ? () => Navigator.pop(context, (command: slug, title: _title.text.trim(), prompt: _prompt.text.trim())) : null,
           child: Text(tr('บันทึก')),
         ),

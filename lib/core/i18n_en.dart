@@ -1504,6 +1504,7 @@ const Map<String, String> enStrings = {
   'Lead / Contact / Account · แจ้งเวลา 09:00 ของวันก่อนวันเกิด': 'Lead / Contact / Account · at 09:00 the day before',
   'Lead / Contact / Account ที่เกิดวันนี้และพรุ่งนี้': 'Leads / contacts / accounts born today and tomorrow',
   'น้ำเงิน': 'Blue',
+  'น้ำเงินเข้ม': 'Navy',
   'เขียว': 'Green',
   'เขียวมะกอก': 'Teal',
   'เหลืองอำพัน': 'Amber',

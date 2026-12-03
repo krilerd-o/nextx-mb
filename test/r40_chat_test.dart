@@ -192,6 +192,10 @@ void main() {
     final api = _roomApi();
     await _pump(tester, const ChatRoomScreen(room: {'id': 1, 'room_type': 'dm', 'display_name': '[QA] Second'}), api);
     expect(find.text('[QA] Second'), findsWidgets);
+    // Opening the room clears its bell rows (team chat links: /camp, /community-chat).
+    final readByLink = [for (final c in api.calls.where((c) => c.path == '/api/notifications/read-by-link')) c.data as Map];
+    expect([for (final d in readByLink) d['link_path']], ['/camp', '/community-chat']);
+    expect(readByLink.every((d) => d['link_id'] == '1'), isTrue);
     expect(find.byKey(const ValueKey('chat-reply-quote')), findsOneWidget);
     expect(find.byKey(const ValueKey('chat-forwarded')), findsOneWidget);
     expect(find.byKey(const ValueKey('chat-voice-play')), findsOneWidget);

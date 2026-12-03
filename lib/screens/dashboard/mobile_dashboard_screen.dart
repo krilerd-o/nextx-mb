@@ -1383,7 +1383,6 @@ class _TodayCard extends StatelessWidget {
               style: FilledButton.styleFrom(
                 backgroundColor: cs.onSurface,
                 foregroundColor: cs.surface,
-                shape: const StadiumBorder(),
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 minimumSize: const Size(0, 40),
               ),

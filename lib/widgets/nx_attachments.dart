@@ -81,7 +81,7 @@ Future<void> openNxFile(String url) async {
 }
 
 class NxAttachmentStrip extends StatelessWidget {
-  const NxAttachmentStrip({super.key, required this.items, this.onRemove, this.thumb = 84, this.onOpenFile, this.onFileActions});
+  const NxAttachmentStrip({super.key, required this.items, this.onRemove, this.thumb = 84, this.onOpenFile, this.onFileActions, this.columns});
   final List<Map<String, dynamic>> items;
 
   /// Tap on a file card (default: video player / preview browser).
@@ -94,8 +94,23 @@ class NxAttachmentStrip extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>>? onRemove;
   final double thumb;
 
+  /// Square grid with this many images per row (fills the width), e.g. a
+  /// record's ไฟล์ view; null: fixed-size thumbnails that wrap.
+  final int? columns;
+
   @override
   Widget build(BuildContext context) {
+    final cols = columns;
+    if (cols != null) {
+      return LayoutBuilder(builder: (context, box) {
+        final side = ((box.maxWidth - 4.0 * (cols - 1)) / cols).floorToDouble();
+        return _build(context, side, spacing: 4, radius: 6);
+      });
+    }
+    return _build(context, thumb);
+  }
+
+  Widget _build(BuildContext context, double thumb, {double spacing = 8, double radius = 12}) {
     final api = context.read<AppConfig>().apiClient;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -109,8 +124,8 @@ class NxAttachmentStrip extends StatelessWidget {
       children: [
         if (images.isNotEmpty)
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: spacing,
+            runSpacing: spacing,
             children: [
               for (var i = 0; i < images.length; i++)
                 Stack(
@@ -123,7 +138,7 @@ class NxAttachmentStrip extends StatelessWidget {
                       child: Hero(
                         tag: 'nx-att-${urls[i]}-$i',
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(radius),
                           child: Image(
                             image: ResizeImage(CachedNetworkImageProvider(urls[i]), width: (thumb * 3).round()),
                             width: thumb,

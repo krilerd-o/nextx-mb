@@ -1978,6 +1978,31 @@ class ApiClient {
     await _send('PATCH', '/api/notifications/$id/read');
   }
 
+  /// `PATCH /api/notifications/read-by-link`: every unread bell row of mine that
+  /// opens [linkPath] (and [linkId], e.g. a chat room / customer conversation)
+  /// becomes read — opening the chat clears its notifications, like the web.
+  Future<int> markNotificationsReadByLink(String linkPath, {String? linkId}) async {
+    final data = _dataMap(await _send('PATCH', '/api/notifications/read-by-link', data: {
+      'link_path': linkPath,
+      if (linkId != null && linkId.isNotEmpty) 'link_id': linkId,
+    }));
+    return (data['count'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Device name for the server's device list: the phone model (same as the
+  /// `X-Device-Name` header), else the platform.
+  static String get pushDeviceName {
+    final raw = deviceHeaders['X-Device-Name'];
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        return Uri.decodeComponent(raw);
+      } catch (_) {
+        return raw;
+      }
+    }
+    return defaultTargetPlatform.name;
+  }
+
   Future<void> registerDeviceToken({
     required String token,
     required String platform,

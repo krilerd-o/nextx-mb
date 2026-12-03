@@ -384,7 +384,6 @@ class _PunchBodyState extends State<_PunchBody> {
           style: FilledButton.styleFrom(
             backgroundColor: accent,
             foregroundColor: AppTheme.onColor(accent),
-            shape: const StadiumBorder(),
             minimumSize: const Size.fromHeight(54),
             textStyle: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
@@ -466,7 +465,7 @@ class _PunchBodyState extends State<_PunchBody> {
         const SizedBox(height: 22),
         FilledButton(
           key: const ValueKey('punch-finish'),
-          style: FilledButton.styleFrom(shape: const StadiumBorder(), minimumSize: const Size.fromHeight(52)),
+          style: FilledButton.styleFrom( minimumSize: const Size.fromHeight(52)),
           onPressed: () => Navigator.pop(context, r),
           child: Text(tr('เสร็จสิ้น')),
         ),

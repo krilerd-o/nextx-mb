@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'nx_press_scale.dart';
+import '../core/app_theme.dart';
 import '../core/i18n.dart';
 
 class NxHeroCta extends StatelessWidget {
@@ -24,12 +25,7 @@ class NxHeroCta extends StatelessWidget {
         width: double.infinity,
         height: 52,
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: onPressed == null || busy
-                ? theme.colorScheme.primary.withValues(alpha: 0.45)
-                : theme.colorScheme.primary,
-            borderRadius: BorderRadius.circular(26),
-          ),
+          decoration: _decoration(theme, enabled: onPressed != null && !busy),
           child: Center(
             child: busy
                 ? SizedBox(
@@ -49,6 +45,26 @@ class NxHeroCta extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// A lit-from-above accent fill with a soft accent glow; flat when disabled.
+  static BoxDecoration _decoration(ThemeData theme, {required bool enabled}) {
+    final c = theme.colorScheme.primary;
+    const radius = BorderRadius.all(Radius.circular(AppTheme.buttonRadius));
+    if (!enabled) return BoxDecoration(color: c.withValues(alpha: 0.45), borderRadius: radius);
+    final dark = theme.brightness == Brightness.dark;
+    return BoxDecoration(
+      borderRadius: radius,
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color.lerp(c, Colors.white, 0.14)!, c],
+      ),
+      border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.08 : 0.18)),
+      boxShadow: [
+        BoxShadow(color: (dark ? Colors.black : c).withValues(alpha: dark ? 0.5 : 0.38), blurRadius: 14, offset: const Offset(0, 5)),
+      ],
     );
   }
 }
