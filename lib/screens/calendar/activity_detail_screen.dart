@@ -34,6 +34,8 @@ import '../../widgets/nx_refresh.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../widgets/nx_record_dock.dart';
 import '../journey/record_photos_screen.dart';
+import '../crm/record_files_screen.dart';
+import '../../widgets/app_bottom_sheet.dart' show showAppBottomSheet;
 
 class ActivityDetailScreen extends StatefulWidget {
   const ActivityDetailScreen({super.key, required this.row, this.initialTab, this.focusCommentId});
@@ -466,7 +468,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         _visit?['checked_out'] == true ||
         (_visit?['checkoutdate']?.toString().isNotEmpty ?? false);
     final photos = extractMapList(_visit?['photos']);
-    final dock = _tab == 0 && context.select((AppConfig c) => c.isLoggedIn) ? NxRecordDock(items: _dockItems(photos, checkedIn: checkedIn, checkedOut: checkedOut)) : null;
+    final dock = _tab == 0 && context.select((AppConfig c) => c.isLoggedIn) ? NxRecordDock(items: _dockItems(photos, checkedIn: checkedIn, checkedOut: checkedOut), prefsKey: 'activity') : null;
     return NxScrollScaffold(
       insetBody: false,
       bottomNavigationBar: _tab == 1 && context.select((AppConfig c) => c.isLoggedIn) ? NxCommentComposer(controller: _commentsCtl, sticky: true) : null,
@@ -510,6 +512,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       body: Builder(
         builder: (context) => NxRecordDockHost(
           dock: dock,
+          recordKey: _id,
           child: Stack(children: [
           NxRefresh(
           onRefresh: () => Future.wait([_loadRecord(), _loadVisit()]),
@@ -524,7 +527,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             16,
             8 + NxScrollScaffold.topInset(context),
             16,
-            dock == null ? 32 : NxRecordDock.reserve + MediaQuery.paddingOf(context).bottom,
+            dock == null ? 32 : NxRecordDock.reserveOf(context) + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             // Same profile-style head as every record page.
@@ -845,12 +848,50 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       else
         NxDockItem('edit', NxI.pencilSimple, 'แก้ไข', _edit),
       NxDockItem('share', NxI.shareNetwork, 'ส่งออก / แชร์', _export, moreOnly: true),
-      NxDockItem('attach', NxI.paperclip, 'แนบไฟล์', _quickAttach, moreOnly: true),
+      NxDockItem('rsvp', _rsvpIcons[_myRsvp] ?? NxI.calendarCheck, 'ตอบรับนัด', _pickRsvp, moreOnly: true),
+      NxDockItem('files', NxI.paperclip, 'ไฟล์', _openFiles, badge: [for (final c in _comments) ...commentAttachments(c)].length, moreOnly: true),
+      NxDockItem('attach', NxI.camera, 'แนบไฟล์', _quickAttach, moreOnly: true),
       if (!(checkedIn && checkedOut)) NxDockItem('edit', NxI.pencilSimple, 'แก้ไข', _edit, moreOnly: true),
       NxDockItem('duplicate', NxI.copySimple, 'ทำซ้ำ', _duplicate, moreOnly: true),
       NxDockItem('delete', NxI.trash, 'ลบ', _delete, danger: true),
     ];
   }
+
+  /// RSVP from the dock: the three answers in a sheet.
+  Future<void> _pickRsvp() async {
+    final picked = await showAppBottomSheet<String>(
+      context: context,
+      title: tr('ตอบรับนัด'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final e in _rsvpLabels.entries)
+            ListTile(
+              key: ValueKey('dock-rsvp-${e.key}'),
+              leading: Icon(_rsvpIcons[e.key], color: _rsvpColors[e.key]),
+              title: Text(tr(e.value)),
+              trailing: _myRsvp == e.key ? Icon(NxI.check, color: _rsvpColors[e.key]) : null,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              onTap: () => Navigator.of(context).pop(e.key),
+            ),
+        ]),
+      ),
+    );
+    if (picked != null && mounted && picked != _myRsvp) await _rsvp(picked);
+  }
+
+  /// Every file of the visit (from its comments) on one page.
+  Future<void> _openFiles() => nxPush<void>(
+        context,
+        RecordFilesScreen(
+          title: '${_row['subject'] ?? tr('กิจกรรม')}',
+          files: () => _comments,
+          onAdd: () async {
+            await _quickAttach();
+            await _reloadComments();
+          },
+        ),
+      );
 
   final _scroll = ScrollController();
   final _tabsAnchor = GlobalKey();

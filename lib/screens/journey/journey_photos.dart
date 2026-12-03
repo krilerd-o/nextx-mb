@@ -8,6 +8,7 @@ import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../services/api_client.dart';
 import '../../services/photo_pipeline.dart';
+import '../../services/photo_upload_center.dart';
 import '../../widgets/nx_icons.dart';
 import '../calendar/fast_take_screen.dart';
 import '../calendar/visit_photo_flow.dart' show askPhotoTagMode, PhotoSource, PhotoTagMode;
@@ -43,7 +44,10 @@ Future<String?> finishJourneyPhotoBatch(ApiClient api, PhotoBatch b, {required S
     } catch (_) {}
   }
   final v = b.value;
-  if (v.uploaded > 0) HapticFeedback.mediumImpact();
+  if (v.uploaded > 0) {
+    HapticFeedback.mediumImpact();
+    PhotoUploadCenter.instance.notifyUploaded(PhotoTarget(module, id));
+  }
   if (v.uploaded == 0 && v.failed == 0) return null;
   return v.failed == 0 ? tr('อัปโหลด ${v.uploaded} รูปแล้ว') : tr('อัปโหลดสำเร็จ ${v.uploaded} รูป ค้าง ${v.failed} รูป — แตะลองใหม่');
 }
@@ -54,7 +58,7 @@ Future<void> takeJourneyPhotos(BuildContext context, PhotoSource source, {requir
   if (source == PhotoSource.gallery) {
     final files = debugJourneyPick != null
         ? await debugJourneyPick!(source)
-        : await ImagePicker().pickMultiImage(imageQuality: 90, maxWidth: 2560, requestFullMetadata: false);
+        : await ImagePicker().pickMultiImage(imageQuality: 85, maxWidth: 2048, requestFullMetadata: false);
     if (files.isEmpty || !context.mounted) return;
     final mode = await askPhotoTagMode(context, source: source, count: files.length);
     if (mode == null || !context.mounted) return;
@@ -73,7 +77,7 @@ Future<void> takeJourneyPhotos(BuildContext context, PhotoSource source, {requir
     return;
   }
   if (source == PhotoSource.camera) {
-    final shot = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 90, maxWidth: 2560, requestFullMetadata: false);
+    final shot = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 2048, requestFullMetadata: false);
     if (shot != null) b.add(shot);
     b.close();
     return;
@@ -499,6 +503,7 @@ class _JourneyPhotoGridState extends State<JourneyPhotoGrid> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final urls = [for (final a in widget.items) api.absoluteUrl(nxAttachmentUrl(a))];
+    final thumbs = [for (final a in widget.items) api.absoluteUrl(nxPhotoThumbUrl(a))];
     final names = [for (final a in widget.items) nxAttachmentName(a)];
     final extra = widget.pending + widget.failed;
     final fold = widget.columns * widget.foldRows;
@@ -541,7 +546,7 @@ class _JourneyPhotoGridState extends State<JourneyPhotoGrid> {
         for (var i = 0; i < shownPhotos; i++)
           square(_PhotoThumb(
             key: ValueKey('journey-photo-$i'),
-            url: urls[i],
+            url: thumbs[i],
             heroTag: 'nx-att-${urls[i]}-$i',
             cacheWidth: (side * dpr).round(),
             index: i,
@@ -567,7 +572,7 @@ class _JourneyPhotoGridState extends State<JourneyPhotoGrid> {
                   Opacity(
                     opacity: 0.35,
                     child: Image(
-                      image: ResizeImage(CachedNetworkImageProvider(urls[shownPhotos]), width: (side * dpr).round()),
+                      image: ResizeImage(CachedNetworkImageProvider(thumbs[shownPhotos]), width: (side * dpr).round()),
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => const SizedBox(),
                     ),
@@ -674,6 +679,16 @@ List<Map<String, dynamic>> jobEvidencePhotos(Map<String, dynamic> row) {
           'name': p['name'] ?? p['caption'] ?? 'photo.jpg',
           'mime': p['mime'] ?? 'image/jpeg',
           if (p['id'] != null) 'id': p['id'],
+          // Small copy made by the server for grids (1,000+ photos stay light).
+          if ((p['thumb_url'] ?? p['thumb_path']) != null) 'thumb': (p['thumb_url'] ?? '/uploads/${p['thumb_path']}').toString(),
+          for (final k in const ['taken_at', 'uploaded_at', 'uploaded_by', 'location_lat', 'location_lng', 'caption'])
+            if (p[k] != null) k: p[k],
         },
   ];
+}
+
+/// Grid image of a photo: the server's small copy when there is one.
+String nxPhotoThumbUrl(Map<String, dynamic> a) {
+  final t = '${a['thumb'] ?? a['thumb_url'] ?? a['thumbnail_url'] ?? ''}'.trim();
+  return t.isNotEmpty ? t : nxAttachmentUrl(a);
 }

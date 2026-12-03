@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../omni/omni_record_chats_section.dart';
@@ -12,6 +14,8 @@ import '../../core/menu_access.dart';
 import '../../core/session_state.dart';
 import '../../core/nx_page_route.dart';
 import '../../services/api_client.dart';
+import '../../services/photo_pipeline.dart' show PhotoTarget;
+import '../../services/photo_upload_center.dart';
 import '../../widgets/fields/field_ui_type.dart';
 import '../../widgets/fields/nx_entity_form.dart';
 import '../../widgets/fields/field_validate.dart';
@@ -50,7 +54,8 @@ import 'entity_share_sheet.dart';
 import '../fsm/inspection_lines.dart';
 import '../fsm/inspection_summary.dart';
 import '../journey/job_journey.dart';
-import '../journey/job_report_signatures.dart' show handleJobCloseSignatureError;
+import '../journey/job_report_signatures.dart' show handleJobCloseSignatureError, jobSignerTitle, signJobReport;
+import '../journey/job_sign_link.dart' show openJobSignLink;
 import '../journey/journey_controller.dart';
 import '../journey/journey_widgets.dart';
 import '../../widgets/nx_scroll_tabs.dart';
@@ -63,12 +68,15 @@ import '../../widgets/nx_refresh_bar.dart';
 import '../../core/nx_swr_cache.dart';
 import '../lead_register/lead_responses_of_lead_section.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../widgets/nx_attachments.dart' show nxIsImageAttachment;
+import '../../widgets/nx_attachments.dart' show nxIsImageAttachment, nxAttachmentUrl;
 import '../../widgets/nx_record_dock.dart';
+import '../../widgets/app_bottom_sheet.dart' show showAppBottomSheet;
 import '../docs/doc_email_sheet.dart';
 import '../journey/journey_photos.dart' show jobEvidencePhotos;
 import '../journey/record_photos_screen.dart';
 import 'deal_pipeline_screen.dart';
+
+import 'record_files_screen.dart';
 
 part 'entity_dock_items.dart';
 
@@ -163,6 +171,15 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       _loading = false;
     }
     _commentsCtl = entityCommentsController(context, module: widget.module, id: _id, onChanged: _reloadComments);
+    // Photos sent in the background (photos page closed, saved queue drained):
+    // refresh the record so its photo count and grid follow.
+    _uploadedSub = PhotoUploadCenter.instance.uploaded.listen((t) {
+      if (!mounted || t.module != widget.module || t.id != _id) return;
+      _uploadReload?.cancel();
+      _uploadReload = Timer(const Duration(milliseconds: 600), () {
+        if (mounted) _reload();
+      });
+    });
     _reload();
     // Opened straight on the history tab (deep link / "ดูประวัติ"): load it now,
     // since only switching tabs loads it otherwise.
@@ -188,8 +205,13 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   final _paneScroll = ScrollController();
   final _leftScroll = ScrollController();
 
+  StreamSubscription<PhotoTarget>? _uploadedSub;
+  Timer? _uploadReload;
+
   @override
   void dispose() {
+    _uploadedSub?.cancel();
+    _uploadReload?.cancel();
     _heroScroll.dispose();
     _paneScroll.dispose();
     _leftScroll.dispose();
@@ -1049,7 +1071,13 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
 
     // The dock: on the record's main tab only (comments have their composer).
     final showDock = dockItems.isNotEmpty && (_wide || _tabsResolved() == _primaryTab);
-    final dock = showDock ? NxRecordDock(items: dockItems) : null;
+    final dock = showDock
+        ? ListenableBuilder(
+            // Photos not on the server yet: orange count on the photos button.
+            listenable: PhotoUploadCenter.instance,
+            builder: (context, _) => NxRecordDock(items: _withPendingPhotos(dockItems), prefsKey: widget.module),
+          )
+        : null;
 
     return NxScrollScaffold(
       insetBody: false,
@@ -1108,6 +1136,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
           if (wide) return Stack(children: [Positioned.fill(child: _wideBody(context, box.maxWidth, detailParts, dock: dock)), bar]);
           return NxRecordDockHost(
             dock: dock,
+            recordKey: _id,
             child: Stack(
             children: [
               NxRefresh(
@@ -1121,7 +1150,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                   child: ListView(
                     controller: _heroScroll,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(16, 8 + NxScrollScaffold.topInset(context), 16, dock == null ? 28 : NxRecordDock.reserve + MediaQuery.paddingOf(context).bottom),
+                    padding: EdgeInsets.fromLTRB(16, 8 + NxScrollScaffold.topInset(context), 16, dock == null ? 28 : NxRecordDock.reserveOf(context) + MediaQuery.paddingOf(context).bottom),
                     children: detailParts(),
                   ),
                 ),
@@ -1150,6 +1179,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
           width: left,
           child: NxRecordDockHost(
             dock: dock,
+            recordKey: _id,
             child: NxRefresh(
               edgeOffset: top,
               color: theme.colorScheme.primary,
@@ -1158,7 +1188,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                 key: const ValueKey('detail-pane-left'),
                 controller: _leftScroll,
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(16, 8 + top, 8, dock == null ? 28 : NxRecordDock.reserve + MediaQuery.paddingOf(context).bottom),
+                padding: EdgeInsets.fromLTRB(16, 8 + top, 8, dock == null ? 28 : NxRecordDock.reserveOf(context) + MediaQuery.paddingOf(context).bottom),
                 children: parts(pane: 'left'),
               ),
             ),

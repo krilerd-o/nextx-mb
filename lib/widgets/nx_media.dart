@@ -47,6 +47,65 @@ Future<void> nxSaveMedia(BuildContext context, String url, {required bool video}
   }
 }
 
+/// Test hook: replaces download + save/share of [nxSaveMediaMany] /
+/// [nxShareMediaMany] (`share` true → share sheet, false → gallery).
+@visibleForTesting
+Future<void> Function(List<String> urls, {required bool share})? debugNxMediaMany;
+
+/// Downloads [urls] (4 at a time) into the temp folder; failed ones are skipped.
+Future<List<String>> _downloadMany(List<String> urls, void Function(int done) onProgress) async {
+  final dir = await getTemporaryDirectory();
+  final out = List<String?>.filled(urls.length, null);
+  var next = 0, done = 0;
+  final dio = Dio();
+  Future<void> worker() async {
+    while (next < urls.length) {
+      final i = next++;
+      final name = '${i.toString().padLeft(4, '0')}_${_fileName(urls[i], video: false)}';
+      final path = '${dir.path}/nx_batch_$name';
+      try {
+        await dio.download(urls[i], path);
+        out[i] = path;
+      } catch (_) {}
+      onProgress(++done);
+    }
+  }
+
+  await Future.wait([for (var w = 0; w < 4; w++) worker()]);
+  return [for (final p in out) ?p];
+}
+
+/// Saves many photos to the phone's gallery (falls back to the share sheet).
+Future<void> nxSaveMediaMany(BuildContext context, List<String> urls) => _many(context, urls, share: false);
+
+/// Shares many photos in one share sheet (LINE, mail, Files …).
+Future<void> nxShareMediaMany(BuildContext context, List<String> urls) => _many(context, urls, share: true);
+
+Future<void> _many(BuildContext context, List<String> urls, {required bool share}) async {
+  if (urls.isEmpty) return;
+  if (debugNxMediaMany != null) return debugNxMediaMany!(urls, share: share);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void say(String m) => messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(m)));
+  say(tr('กำลังดาวน์โหลด ${urls.length} รูป…'));
+  final paths = await _downloadMany(urls, (n) {
+    if (n % 10 == 0 && n < urls.length) say(tr('กำลังดาวน์โหลด $n/${urls.length} รูป…'));
+  });
+  if (paths.isEmpty) return say(tr('ดาวน์โหลดไม่สำเร็จ'));
+  if (!share) {
+    try {
+      if (!await Gal.hasAccess()) await Gal.requestAccess();
+      for (final p in paths) {
+        await Gal.putImage(p);
+      }
+      return say(tr('บันทึก ${paths.length} รูปลงคลังภาพแล้ว'));
+    } catch (_) {}
+  }
+  messenger?.hideCurrentSnackBar();
+  await Share.shareXFiles([for (final p in paths) XFile(p)]);
+}
+
 /// Full-screen video player: play / pause, seek, time, download and share.
 Future<void> openNxVideoPlayer(BuildContext context, String url, {String? name}) {
   return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(

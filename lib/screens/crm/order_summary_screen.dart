@@ -146,7 +146,7 @@ class _OrderSummaryScreenState extends State<OrderSummaryScreen> {
           onRefresh: _load,
           child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(16, 16, 16, NxRecordDock.reserve + MediaQuery.paddingOf(context).bottom),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, NxRecordDock.reserveOf(context) + MediaQuery.paddingOf(context).bottom),
               children: [
                 if (_busy) const LinearProgressIndicator(minHeight: 2),
                 if (_error != null) Text(tr(formatApiError(_error!)), style: TextStyle(color: theme.colorScheme.error)),

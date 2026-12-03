@@ -1005,7 +1005,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
     final pickedRows = [for (final c in children) if (_picked.contains('${c['id']}')) c];
     // Floating commands (hidden while sub-tasks are picked: the bulk dock shows then).
-    final dock = _online && _picked.isEmpty ? NxRecordDock(items: _dockItems()) : null;
+    final dock = _online && _picked.isEmpty ? NxRecordDock(items: _dockItems(), prefsKey: 'ws-task') : null;
     final scaffold = NxScrollScaffold(
       bottomNavigationBar: _online && !_isEpic && _picked.isEmpty ? _timeBar(context) : null,
       // Board in the header; the key shows once, in the path below.
@@ -1032,7 +1032,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           await _activity.currentState?.reload();
         },
         child: ListView(
-          padding: EdgeInsets.fromLTRB(0, 12, 0, dock == null ? 40 : NxRecordDock.reserve),
+          padding: EdgeInsets.fromLTRB(0, 12, 0, dock == null ? 40 : NxRecordDock.reserveOf(context)),
           // Everything gets the page gutter except the full-width status stepper.
           children: [
             for (final c in <Widget>[
