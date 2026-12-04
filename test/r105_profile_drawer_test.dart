@@ -76,6 +76,19 @@ void main() {
     expect(find.byKey(const ValueKey('profile-drawer')), findsNothing);
   });
 
+  testWidgets('rail shows only businesses the user belongs to (server sent is_member: false rows)', (tester) async {
+    await _open(tester, extra: {
+      'GET /api/me/businesses': [
+        {'id': 1, 'business_name': 'QA Co', 'business_code': 'QA', 'role': 'member', 'is_default': true, 'is_member': true},
+        {'id': 2, 'business_name': 'Second Shop', 'business_code': 'SS', 'role': 'member', 'is_member': true},
+        {'id': 3, 'business_name': 'Someone Else', 'business_code': 'SE', 'role': 'member', 'is_member': false},
+      ],
+    });
+    expect(find.byKey(const ValueKey('drawer-biz-main-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-biz-main-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-biz-main-3')), findsNothing);
+  });
+
   testWidgets('package pill switches the package', (tester) async {
     final (config, _) = await _open(tester);
     await tester.tap(find.byKey(const ValueKey('drawer-pkg-next_s')));

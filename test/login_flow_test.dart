@@ -80,6 +80,16 @@ void main() {
       expect(defaultBusiness(list)?['id'], 5);
     });
 
+    test('hides businesses the user is not a member of; keeps rows without the flag', () {
+      final list = visibleBusinesses([
+        {'id': 1, 'is_member': true},
+        {'id': 2, 'is_member': false},
+        {'id': 3},
+        {'id': 4, 'is_member': 0},
+      ]);
+      expect(list.map((b) => b['id']), [1, 3]);
+    });
+
     test('packages: enabled only, no all_package', () {
       final list = visiblePackages([
         {'id': 1, 'code': 'next_s', 'enabled': true},

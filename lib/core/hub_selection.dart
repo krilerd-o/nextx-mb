@@ -4,9 +4,13 @@ library;
 
 bool _truthy(dynamic v) => v == true || v == 1 || v?.toString() == '1' || v?.toString() == 'true';
 
-/// Drops cancelled and sandbox businesses (`is_sandbox`, code `-SBX`/`_SBX`).
+/// Drops cancelled and sandbox businesses (`is_sandbox`, code `-SBX`/`_SBX`) and any the user
+/// is not a member of (`is_member: false` — a server listing every business, e.g. a superadmin's
+/// admin list). Rows without `is_member` (older servers) are kept.
 List<Map<String, dynamic>> visibleBusinesses(List<Map<String, dynamic>> all) {
   return all.where((b) {
+    final member = b['is_member'];
+    if (member == false || member == 0 || member?.toString() == 'false' || member?.toString() == '0') return false;
     final status = (b['status']?.toString() ?? '').toLowerCase();
     if (status == 'cancelled' || status == 'canceled') return false;
     if (_truthy(b['is_sandbox'])) return false;
