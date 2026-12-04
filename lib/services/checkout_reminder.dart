@@ -3,8 +3,9 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'device_push_service.dart' show ensureLocalNotifications;
+
 import '../core/i18n.dart';
-import '../core/navigation/push_tap.dart';
 import '../core/thai_time.dart';
 
 /// "อย่าลืมเช็คเอาท์เพื่อรับ +N คะแนน" — a local notification 15 minutes after
@@ -42,13 +43,9 @@ class CheckoutReminder {
     try {
       tzdata.initializeTimeZones();
       tz.setLocalLocation(tz.getLocation('Asia/Bangkok'));
-      await _plugin.initialize(
-        const InitializationSettings(
-          android: AndroidInitializationSettings('@drawable/ic_stat_notify'),
-          iOS: DarwinInitializationSettings(),
-        ),
-        onDidReceiveNotificationResponse: (r) => handleNotificationPayload(r.payload),
-      );
+      // Shared initialiser: one tap handler for every local notification, and iOS
+      // permission is not asked here (re-initialising reset both).
+      await ensureLocalNotifications();
       await _plugin
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
           ?.createNotificationChannel(const AndroidNotificationChannel(

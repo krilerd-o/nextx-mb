@@ -84,7 +84,10 @@ import '../../screens/doc_form/doc_form_launcher.dart';
 import '../../screens/review/review_queue_screen.dart';
 
 GoRouter createAppRouter(AppConfig config) {
-  return GoRouter(
+  // The redirect below pushes a tapped notification; GoRouter.of(context) throws inside a redirect
+  // (go_router: "throws when it is called during redirects"), so keep our own reference.
+  late final GoRouter router;
+  return router = GoRouter(
     navigatorKey: appAliceNavigatorKey ?? GlobalKey<NavigatorState>(),
     refreshListenable: Listenable.merge([config, PushNavigation.instance]),
     initialLocation: AppRoutes.splash,
@@ -144,8 +147,9 @@ GoRouter createAppRouter(AppConfig config) {
         // A tapped notification opens ON TOP of the app (home stays below),
         // so back returns into the app instead of closing it.
         final target = accessRedirectFor(config.session, pending) ?? pending;
-        final router = GoRouter.of(context);
         WidgetsBinding.instance.addPostFrameCallback((_) => router.push(target));
+        // A refresh that keeps the same route schedules no frame → make sure the push runs now.
+        WidgetsBinding.instance.scheduleFrame();
         final current = accessRedirectFor(config.session, loc);
         if (loc == AppRoutes.splash) return AppRoutes.mainShell;
         return current;
@@ -382,7 +386,7 @@ GoRouter createAppRouter(AppConfig config) {
         path: AppRoutes.aiChat,
         builder: (_, state) {
           final q = state.uri.queryParameters;
-          return AiConsentGate(child: AiAssistantScreen(contextModule: q['ctx_module'], contextId: q['ctx_id'], contextTitle: q['ctx_title'], initialPrompt: q['prompt'] ?? q['share_text'], initialChatId: q['chat'], initialCommand: q['cmd']));
+          return AiConsentGate(child: AiAssistantScreen(contextModule: q['ctx_module'], contextId: q['ctx_id'], contextTitle: q['ctx_title'], initialPrompt: q['prompt'] ?? q['share_text'], initialChatId: q['chat'] ?? q['c'], initialCommand: q['cmd']));
         },
       ),
       GoRoute(

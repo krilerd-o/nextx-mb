@@ -174,20 +174,34 @@ class CallService extends ChangeNotifier {
     final f = _mediaFactory;
     if (f == null) return true;
     final m = f();
+    final gen = _gen;
     try {
       final cameraOk = await m.openLocal(video: video);
+      if (gen != _gen) {
+        // Hung up while the mic/camera was opening → release it, don't attach to an ended call.
+        await m.closeLocal().catchError((_) {});
+        return false;
+      }
       media = m;
       videoOn = video && m.hasVideo;
       speakerOn = videoOn;
       if (video && !cameraOk) _setNotice('เปิดกล้องไม่ได้ — เข้าร่วมด้วยเสียง');
       await m.setMuted(muted);
+      notifyListeners(); // mic is open → the ongoing-call notification may show now
       return true;
     } catch (e) {
+      await m.closeLocal().catchError((_) {});
+      if (identical(media, m)) media = null;
       error = callErrorText('media');
       notifyListeners();
       return false;
     }
   }
+
+  /// Bumped on every cleanup: an await that resumes with another value belongs to an ended attempt.
+  int _gen = 0;
+  bool _accepting = false;
+  final Map<String, Future<CallParticipant?>> _pendingPeers = {};
 
   // ---- peers --------------------------------------------------------------
 
@@ -203,9 +217,31 @@ class CallService extends ChangeNotifier {
       _applyInfo(existing, info);
       return existing;
     }
+    // rtc:joined and the first offer arrive together: share one peer connection instead of creating two.
+    final pending = _pendingPeers[sid];
+    if (pending != null) {
+      final p = await pending;
+      if (p != null) _applyInfo(p, info);
+      return p;
+    }
+    final f = _createPeer(sid, info, answerer: answerer);
+    _pendingPeers[sid] = f;
+    try {
+      return await f;
+    } finally {
+      _pendingPeers.remove(sid);
+    }
+  }
+
+  Future<CallParticipant?> _createPeer(String sid, Map<String, dynamic> info, {required bool answerer}) async {
     final m = media;
     if (m == null) return null;
+    final gen = _gen;
     final peer = await m.createPeer(_ice, relayOnly: _relayOnly);
+    if (gen != _gen || !identical(media, m)) {
+      await peer.close().catchError((_) {});
+      return null;
+    }
     final p = CallParticipant(socketId: sid, peer: peer)
       ..answerer = answerer
       ..polite = (_signal.socketId ?? '').compareTo(sid) < 0;
@@ -317,6 +353,8 @@ class CallService extends ChangeNotifier {
   }
 
   Future<void> _cleanup() async {
+    _gen++;
+    _accepting = false;
     final id = callId;
     final talked = startedAt != null;
     for (final sid in [...participants.keys]) {
@@ -356,7 +394,9 @@ class CallService extends ChangeNotifier {
     phase = CallPhase.outgoing;
     call = {'media': video ? 'video' : 'audio', 'room_name': roomTitle, 'chat_room_id': roomId, 'caller_id': myUserId, 'invitees': const []};
     notifyListeners();
+    final gen = _gen;
     if (!await _openMedia(video: video)) {
+      if (gen != _gen) return 'cancelled';
       phase = CallPhase.idle;
       call = null;
       notifyListeners();
@@ -367,6 +407,7 @@ class CallService extends ChangeNotifier {
       'media': video ? 'video' : 'audio',
       if (userIds != null && userIds.isNotEmpty) 'user_ids': [for (final u in userIds) int.tryParse(u) ?? u],
     });
+    if (res['ok'] != true && gen != _gen) return 'cancelled';
     if (res['ok'] != true) {
       final code = res['error']?.toString();
       if (code == 'call_in_progress' && res['call'] is Map) {
@@ -385,6 +426,12 @@ class CallService extends ChangeNotifier {
       if (code != 'too_many') error = callErrorText(code, max: (res['max'] as num?)?.toInt() ?? 4);
       notifyListeners();
       return code ?? 'server_error';
+    }
+    if (gen != _gen) {
+      // Hung up while the server was starting the call → end it there too (no ghost ringing).
+      final id = res['call'] is Map ? (res['call'] as Map)['call_id'] : null;
+      if (res['ok'] == true && id != null) _signal.emit('rtc:leave', {'call_id': id});
+      return 'cancelled';
     }
     _loadIce(res['ice']);
     call = Map<String, dynamic>.from(res['call'] as Map);
@@ -409,12 +456,31 @@ class CallService extends ChangeNotifier {
     await _connectTo(res['peers'] is List ? res['peers'] as List : const []);
   }
 
+  /// True while an answer is being set up (buttons disabled; a second tap / CallKit accept is ignored).
+  bool get accepting => _accepting;
+
   Future<void> accept({bool? video}) async {
     final inc = incoming;
-    if (inc == null) return;
+    if (inc == null || _accepting) return;
+    _accepting = true;
+    notifyListeners();
+    try {
+      await _accept(inc, video: video);
+    } finally {
+      _accepting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _accept(Map<String, dynamic> inc, {bool? video}) async {
     final withVideo = video ?? inc['media'] == 'video';
+    final gen = _gen;
     if (!await _openMedia(video: withVideo)) return;
     final res = await _signal.emitAck('rtc:accept', {'call_id': inc['call_id']});
+    if (gen != _gen) {
+      if (res['ok'] == true) _signal.emit('rtc:leave', {'call_id': inc['call_id']});
+      return;
+    }
     incoming = null;
     if (res['ok'] != true) {
       await media?.closeLocal();

@@ -56,7 +56,14 @@ Future<void> openLocalNotificationThatLaunchedApp() async {
 
 Future<void>? _localInit;
 
-Future<void> _ensureLocalNotifications() => _localInit ??= _initLocalNotifications();
+Future<void> _ensureLocalNotifications() => _localInit ??= _initLocalNotifications().catchError((Object e) {
+      _localInit = null; // try again next time instead of keeping a failed start-up forever
+      throw e;
+    });
+
+/// The one place that initialises the shared local-notifications plugin (one tap handler,
+/// iOS permission not asked at start). Reminder services call this instead of `initialize`.
+Future<void> ensureLocalNotifications() => _ensureLocalNotifications();
 
 Future<void> _initLocalNotifications() async {
   const android = AndroidInitializationSettings('@drawable/ic_stat_notify');
@@ -209,22 +216,18 @@ Future<void> initFirebasePush() => _firebaseInit ??= _initFirebasePush();
 
 Future<void> _initFirebasePush() async {
   if (kIsWeb) return;
+  // Each step on its own: one failing step (iOS timeout, local notifications) must not
+  // stop taps from being handled — that left "tap does nothing" for the whole session.
   try {
     if (Firebase.apps.isEmpty) {
-      await Firebase.initializeApp();
+      await Firebase.initializeApp().timeout(const Duration(seconds: 15));
     }
-    await _ensureLocalNotifications();
-    // iOS: the app draws foreground banners itself (so the open chat stays
-    // quiet); the system only updates the badge. Set before any push arrives.
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      await FirebaseMessaging.instance
-          .setForegroundNotificationPresentationOptions(alert: false, badge: true, sound: false)
-          .timeout(const Duration(seconds: 8));
-    }
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-    await openLocalNotificationThatLaunchedApp();
-    final initial = await FirebaseMessaging.instance.getInitialMessage();
-    if (initial != null) await handlePushTap(Map<String, dynamic>.from(initial.data));
+  } catch (e) {
+    debugPrint('[push] Firebase init skipped: $e');
+    return;
+  }
+  // Tap listener first, so a tap made while the rest starts up is not lost.
+  try {
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
       handlePushTap(Map<String, dynamic>.from(message.data));
     });
@@ -239,8 +242,32 @@ Future<void> _initFirebasePush() async {
     FirebaseMessaging.instance.onTokenRefresh.listen((value) {
       DevicePushService.instance.onTokenRefreshed(value);
     });
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   } catch (e) {
-    debugPrint('[push] Firebase init skipped: $e');
+    debugPrint('[push] listeners: $e');
+  }
+  try {
+    await _ensureLocalNotifications();
+  } catch (e) {
+    debugPrint('[push] local notifications: $e');
+  }
+  // iOS: the app draws foreground banners itself (so the open chat stays
+  // quiet); the system only updates the badge. Set before any push arrives.
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    try {
+      await FirebaseMessaging.instance
+          .setForegroundNotificationPresentationOptions(alert: false, badge: true, sound: false)
+          .timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint('[push] iOS presentation options: $e');
+    }
+  }
+  await openLocalNotificationThatLaunchedApp();
+  try {
+    final initial = await FirebaseMessaging.instance.getInitialMessage();
+    if (initial != null) await handlePushTap(Map<String, dynamic>.from(initial.data));
+  } catch (e) {
+    debugPrint('[push] initial message: $e');
   }
 }
 

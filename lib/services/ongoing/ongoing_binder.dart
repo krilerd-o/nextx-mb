@@ -73,7 +73,9 @@ class OngoingSessionsBinder {
 
   void _syncCall() {
     final c = call;
-    final on = c != null && (c.phase == CallPhase.active || c.phase == CallPhase.outgoing);
+    // Only once the mic is open: the Android call notification is a microphone foreground service,
+    // which Android 14+ refuses (and kills the app) before the mic permission is granted.
+    final on = c != null && c.media != null && (c.phase == CallPhase.active || c.phase == CallPhase.outgoing);
     if (!on) {
       if (_callShown != null) {
         _callShown = null;
