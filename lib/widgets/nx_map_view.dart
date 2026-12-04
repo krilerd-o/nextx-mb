@@ -9,7 +9,6 @@ import 'package:latlong2/latlong.dart' as ll;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'nx_icons.dart';
-import '../core/i18n.dart';
 import '../core/build_target.dart';
 import '../core/i18n.dart';
 
@@ -35,7 +34,8 @@ class NxMapTiles {
     final t = cfg?['tile_url']?.toString() ?? '';
     final ok = t.startsWith('https://') && t.contains('{z}') && t.contains('{x}') && t.contains('{y}');
     _url = ok ? t : null;
-    attribution = ok ? cfg?['attribution']?.toString() : null;
+    final attr = cfg?['attribution']?.toString();
+    attribution = ok ? attr : null;
   }
 }
 

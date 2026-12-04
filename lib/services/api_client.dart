@@ -1256,7 +1256,7 @@ class ApiClient {
   }) async {
     return _dataMap(await _send('POST', '/api/hr/attendance/clock-in', data: {
       'source': 'app',
-      if (workMode != null) 'work_mode': workMode,
+      'work_mode': ?workMode,
       'latitude': latitude,
       'longitude': longitude,
       if (address != null) 'address': address,
@@ -1273,7 +1273,7 @@ class ApiClient {
   }) async {
     return _dataMap(await _send('POST', '/api/hr/attendance/clock-out', data: {
       'source': 'app',
-      if (workMode != null) 'work_mode': workMode,
+      'work_mode': ?workMode,
       'latitude': latitude,
       'longitude': longitude,
       if (address != null) 'address': address,
