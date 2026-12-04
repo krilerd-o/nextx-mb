@@ -232,7 +232,25 @@ void main() {
         'GET /api/workspace/items': {'list': items},
         'GET /api/me/recent-boards': {'items': [{'board_id': 2, 'opened_at': '2026-11-20T10:00:00Z'}]},
         'PUT /api/boards/1': {'id': 1, 'archived': true},
+        'GET /api/users': {'list': [{'id': 5, 'first_name': 'QA', 'last_name': 'Tester'}, {'id': 6, 'first_name': 'Nok'}]},
+        'GET /api/workspace/board-meta': {
+          'statuses': {
+            '1': [{'id': 11, 'board_id': 1, 'label_th': 'To do', 'sequence': 1}],
+            '2': [{'id': 21, 'board_id': 2, 'label_th': 'To do', 'sequence': 1}, {'id': 22, 'board_id': 2, 'label_th': 'Done', 'sequence': 3, 'is_done': 1}],
+          },
+        },
       });
+      // Stand-in for the server's filters on /api/workspace/items.
+      adapter.onRequest = (o) {
+        if (o.path != '/api/workspace/items') return;
+        final p = o.queryParameters.map((k, v) => MapEntry(k, '$v'));
+        var list = [...items];
+        if (p['exclude_done'] == '1') list = list.where((t) => t['status_is_done'] != 1).toList();
+        if (p['progress'] == 'done') list = list.where((t) => t['status_is_done'] == 1).toList();
+        if (p['assignee_ids'] != null) list = list.where((t) => p['assignee_ids']!.split(',').contains('${t['assignee_id']}')).toList();
+        if (p['board_ids'] != null) list = list.where((t) => p['board_ids']!.split(',').contains('${t['board_id']}')).toList();
+        adapter.replies['GET /api/workspace/items'] = {'list': p['count_only'] == '1' ? [] : list, 'total': list.length};
+      };
       final config = AppConfig()..debugOverrideSession(_session);
       config.apiClient.debugSetHttpAdapter(adapter);
       tester.view.physicalSize = const Size(430, 1600);
@@ -282,13 +300,16 @@ void main() {
     });
 
     testWidgets('All Space: open work from every board, calendar view', (tester) async {
-      await pumpHome(tester);
+      final a = await pumpHome(tester);
       await tester.tap(find.byKey(const ValueKey('ws-home-tab-items')));
       await _settle(tester);
       expect(find.byKey(const ValueKey('ws-allspace-list')), findsOneWidget);
       expect(find.text('[QA] งาน Alpha'), findsOneWidget);
       expect(find.text('[QA] งาน Beta'), findsOneWidget);
       expect(find.text('[QA] งาน Beta เสร็จ'), findsNothing, reason: 'done work is hidden by default');
+      final first = a.calls.lastWhere((c) => c.path == '/api/workspace/items').queryParameters;
+      expect(first['exclude_done'], '1', reason: 'done work is left out by the server, not after loading 500 rows');
+      expect(first['sort_column'], 'updated_at');
       await tester.ensureVisible(find.byKey(const ValueKey('ws-view-kanban')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('ws-view-kanban')));
@@ -301,6 +322,36 @@ void main() {
       expect(find.byKey(const ValueKey('ws-calendar')), findsOneWidget);
       expect(find.text('[QA] งาน Alpha'), findsOneWidget, reason: 'due today');
     });
+    testWidgets('งานทุกบอร์ด filter sheet: people by name, live count, filters on the server', (tester) async {
+      final a = await pumpHome(tester);
+      expect(find.text('งานทุกบอร์ด'), findsOneWidget, reason: 'All Space has a Thai name');
+      await tester.tap(find.byKey(const ValueKey('ws-home-tab-items')));
+      await _settle(tester);
+      await tester.tap(find.byTooltip('ตัวกรอง').first);
+      await _settle(tester, 10);
+      expect(find.byKey(const ValueKey('wsf-done')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('wsf-field-assignee')));
+      await _settle(tester, 10);
+      expect(find.text('QA Tester (ฉัน)'), findsOneWidget, reason: 'names, not #5');
+      expect(find.text('#5'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('wsf-opt-6')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('wsf-pick-done')));
+      await _settle(tester, 10);
+      expect(find.text('Nok'), findsOneWidget, reason: 'field summary');
+      // Live count from the server (count_only).
+      expect(a.calls.any((c) => c.path == '/api/workspace/items' && c.queryParameters['count_only'] == '1' && c.queryParameters['assignee_ids'] == '6'), isTrue);
+      await tester.tap(find.byKey(const ValueKey('wsf-due-overdue')));
+      await _settle(tester, 6);
+      await tester.tap(find.byKey(const ValueKey('wsf-apply')));
+      await _settle(tester, 10);
+      final q = a.calls.lastWhere((c) => c.path == '/api/workspace/items' && c.queryParameters['count_only'] == null).queryParameters;
+      expect(q['assignee_ids'], '6');
+      expect(q['overdue'], '1');
+      expect(q['exclude_done'], '1');
+      expect(find.text('[QA] งาน Alpha'), findsNothing, reason: 'Alpha belongs to QA Tester, not Nok');
+    });
+
     testWidgets('pinned boards: drag to reorder on the Mine tab', (tester) async {
       SharedPreferences.setMockInitialValues({});
       await pumpHome(tester);

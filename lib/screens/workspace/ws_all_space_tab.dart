@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,11 +9,15 @@ import '../../core/i18n.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/workspace_models.dart';
 import '../../services/api_client.dart';
+import '../../core/nx_number.dart';
+import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_list_toolbar.dart';
 import '../../widgets/nx_refresh.dart';
+import '../../widgets/nx_refresh_bar.dart';
 import '../../widgets/nx_skeleton.dart';
 import 'task_detail_screen.dart';
+import 'ws_all_space_filter.dart';
 import 'ws_views.dart';
 
 /// Views of the All Space tab (web `/workspace/all-space`).
@@ -22,7 +28,7 @@ const kWsAllSpaceViews = <WsViewDef>[
   WsViewDef('timeline', 'Timeline', NxI.chartGantt),
 ];
 
-/// All Space: work items from every board in one place (`GET /api/workspace/items`),
+/// งานทุกบอร์ด (All Space): work items from every board in one place (`GET /api/workspace/items`),
 /// as a list grouped by board, columns by status, a calendar or a timeline; filters by
 /// board, person, status and due date.
 class WsAllSpaceTab extends StatefulWidget {
@@ -40,12 +46,20 @@ class WsAllSpaceTab extends StatefulWidget {
 
 class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
   List<Map<String, dynamic>>? _items;
+  int? _total;
   Object? _error;
+  bool _loading = false;
   String _view = 'list';
   NxListQuery _q = const NxListQuery();
+  List<WsStatusChoice> _statuses = const [];
+  List<Map<String, dynamic>> _users = const [];
+  Timer? _debounce;
+  int _gen = 0;
   static const _kView = 'ws_allspace_view';
+  static const _scopeGroup = NxFilterGroup(key: WsF.scope, label: 'ขอบเขต', multi: false, options: [NxFilterOption('mine', 'ของฉัน')]);
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
+  String get _me => context.read<AppConfig>().session.userId ?? '';
 
   @override
   void initState() {
@@ -55,19 +69,71 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
       if (v != null && kWsAllSpaceViews.any((d) => d.id == v) && mounted) setState(() => _view = v);
     }).catchError((_) {});
     _load();
+    _loadLookups();
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  /// Statuses (by name, for the status filter) and people (names + photos).
+  Future<void> _loadLookups() async {
     try {
-      final r = await _api.getWorkspaceItems(limit: 500);
-      if (!mounted) return;
+      final users = await _api.getUsersCached();
+      nxRememberUserPhotos(users, _api.absoluteUrl);
+      if (mounted) setState(() => _users = users);
+    } catch (_) {}
+    try {
+      final st = WsAllSpaceFilterData.mergeStatuses(await _api.getWorkspaceBoardStatuses());
+      if (mounted) setState(() => _statuses = st);
+    } catch (_) {}
+  }
+
+  /// The filters run on the server (every board, done work excluded there), so a
+  /// business with thousands of finished items still shows its open work.
+  Future<void> _load() async {
+    final g = ++_gen;
+    if (mounted) setState(() => _loading = true);
+    try {
+      final r = await _api.queryWorkspaceItems(wsAllSpaceParams(_q, me: _me, statuses: _statuses));
+      if (!mounted || g != _gen) return;
+      final list = [...r.list];
+      if (_q.sort == 'priority') {
+        int rank(Map<String, dynamic> t) {
+          final i = kWsPriorities.indexOf('${t['priority'] ?? 'medium'}'.toLowerCase());
+          return i < 0 ? 2 : i;
+        }
+
+        list.sort((a, b) => rank(a).compareTo(rank(b)));
+      }
       setState(() {
-        _items = r;
+        _items = list;
+        _total = r.total;
         _error = null;
+        _loading = false;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && g == _gen) {
+        setState(() {
+          _error = e;
+          _loading = false;
+        });
+      }
     }
+  }
+
+  void _setQuery(NxListQuery q) {
+    final textOnly = q.q != _q.q && q.filters.toString() == _q.filters.toString() && q.sort == _q.sort;
+    setState(() => _q = q);
+    _debounce?.cancel();
+    _debounce = Timer(Duration(milliseconds: textOnly ? 350 : 0), _load);
+  }
+
+  Future<int?> _count(NxListQuery q) async {
+    final r = await _api.queryWorkspaceItems(wsAllSpaceParams(q, me: _me, statuses: _statuses), countOnly: true);
+    return r.total;
   }
 
   void _setView(String v) {
@@ -82,84 +148,27 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
     _load();
   }
 
-  List<NxFilterGroup> get _groups {
-    final items = _items ?? const [];
-    final people = <String, String>{};
-    for (final it in items) {
-      final id = '${it['assignee_id'] ?? ''}';
-      final name = '${it['assignee_name'] ?? ''}'.trim();
-      if (id.isNotEmpty && id != 'null') people[id] = name.isEmpty ? '#$id' : name;
-    }
-    final boardIds = {for (final it in items) '${it['board_id']}'};
-    return [
-      const NxFilterGroup(key: 'scope', label: 'ขอบเขต', multi: false, options: [NxFilterOption('mine', 'ของฉัน')]),
-      // Finished work is hidden unless asked for (not a "filter" the user has to clear).
-      const NxFilterGroup(key: 'status', label: 'งานที่เสร็จแล้ว', multi: false, options: [
-        NxFilterOption('with_done', 'แสดงรวมด้วย'),
-        NxFilterOption('done', 'เฉพาะที่เสร็จ'),
-      ]),
-      NxFilterGroup(key: 'board', label: 'บอร์ด', options: [
-        for (final b in widget.boards)
-          if (boardIds.contains('${b['id']}')) NxFilterOption('${b['id']}', '${b['name'] ?? b['code'] ?? b['id']}'),
-      ]),
-      const NxFilterGroup(key: 'due', label: 'ครบกำหนด', multi: false, options: [
-        NxFilterOption('overdue', 'เลยกำหนด'),
-        NxFilterOption('today', 'วันนี้'),
-        NxFilterOption('week', '7 วันข้างหน้า'),
-        NxFilterOption('none', 'ไม่กำหนดส่ง'),
-      ]),
-      if (people.isNotEmpty)
-        NxFilterGroup(key: 'assignee', label: 'ผู้รับผิดชอบ', options: [for (final e in people.entries) NxFilterOption(e.key, e.value)]),
-      NxFilterGroup(key: 'priority', label: 'ความสำคัญ', options: [for (final p in kWsPriorities) NxFilterOption(p, wsPriorityStyle(p).label)]),
-    ];
-  }
-
-  List<Map<String, dynamic>> get _shown {
-    final me = context.read<AppConfig>().session.userId ?? '';
-    final hideDone = _q.values('status').isEmpty;
-    return nxApplyLocalQuery<Map<String, dynamic>>(
-      [for (final t in _items ?? const <Map<String, dynamic>>[]) if (!hideDone || !wsIsDone(t, const {})) t],
-      _q,
-      text: (t) => '${wsKey(t)} ${t['title'] ?? ''} ${t['board_name'] ?? ''}',
-      filters: {
-        'scope': (t, v) => !v.contains('mine') || '${t['assignee_id']}' == me,
-        'status': (t, v) => v.contains('done') ? wsIsDone(t, const {}) : true,
-        'board': (t, v) => v.contains('${t['board_id']}'),
-        'assignee': (t, v) => v.contains('${t['assignee_id']}'),
-        'priority': (t, v) => v.contains('${t['priority'] ?? 'medium'}'),
-        'due': (t, v) {
-          final d = wsDueIn(t['due_date']);
-          if (v.contains('none')) return d == null;
-          if (d == null) return false;
-          return (v.contains('overdue') && d < 0) || (v.contains('today') && d == 0) || (v.contains('week') && d >= 0 && d <= 7);
-        },
-      },
-      sorts: {
-        'due': (a, b) => '${a['due_date'] ?? '9999'}'.compareTo('${b['due_date'] ?? '9999'}'),
-        'priority': (a, b) => kWsPriorities.indexOf('${a['priority'] ?? 'medium'}').compareTo(kWsPriorities.indexOf('${b['priority'] ?? 'medium'}')),
-        'updated': (a, b) => '${b['updated_at'] ?? ''}'.compareTo('${a['updated_at'] ?? ''}'),
-      },
-    );
-  }
+  Map<String, String> get _userNames => {for (final u in _users) '${u['id']}': wsUserName(u)};
 
   @override
   Widget build(BuildContext context) {
     final items = _items;
-    final shown = items == null ? const <Map<String, dynamic>>[] : _shown;
+    final shown = items ?? const <Map<String, dynamic>>[];
     final toolbar = NxListToolbar(
       key: const ValueKey('ws-allspace-toolbar'),
       query: _q,
       liveSearch: true,
       allowSavedViews: false,
       searchHint: 'ค้นหางานทุกบอร์ด',
-      groups: _groups,
-      resultCount: items == null || _q.isEmpty ? null : shown.length,
-      sorts: const [
-        NxSortOption('due', 'ครบกำหนดก่อน'),
-        NxSortOption('priority', 'ความสำคัญสูงก่อน'),
-        NxSortOption('updated', 'แก้ไขล่าสุด'),
-      ],
-      onChanged: (q) => setState(() => _q = q),
+      resultCount: items == null || _q.isEmpty ? null : (_total ?? shown.length),
+      sorts: kWsAllSpaceSorts,
+      openFilters: (ctx, q) => showWsAllSpaceFilter(
+        ctx,
+        query: q,
+        count: _count,
+        data: WsAllSpaceFilterData(boards: widget.boards, statuses: _statuses, users: _users, me: _me, resolve: _api.absoluteUrl),
+      ),
+      onChanged: _setQuery,
     );
     Widget body;
     if (items == null && _error == null) {
@@ -189,11 +198,21 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
             key: const ValueKey('ws-allspace-mine'),
             label: 'ของฉัน',
             icon: NxI.user,
-            on: _q.has('scope', 'mine'),
-            onTap: () => setState(() => _q = _q.toggle(_groups.firstWhere((g) => g.key == 'scope'), 'mine')),
+            on: _q.has(WsF.scope, 'mine'),
+            onTap: () => _setQuery(_q.toggle(_scopeGroup, 'mine')),
           ),
         ],
       ),
+      NxRefreshBar(visible: _loading && items != null),
+      if (items != null && _total != null && _total! > shown.length)
+        Padding(
+          key: const ValueKey('ws-allspace-more'),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Text(
+            '${tr('แสดง')} ${nxInt(shown.length)} ${tr('จาก')} ${nxInt(_total)} ${tr('งาน')} · ${tr('ใช้ตัวกรองเพื่อหาเพิ่ม')}',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ),
       Expanded(child: body),
     ]);
   }
@@ -239,7 +258,7 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
                 Text('${groups[id]!.length}', style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
               ]),
             ),
-            for (final it in groups[id]!) WsItemRow(item: it, onTap: () => _open(it)),
+            for (final it in groups[id]!) WsItemRow(item: it, users: _userNames, onTap: () => _open(it)),
           ],
         ],
       ),
@@ -298,7 +317,7 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
                     for (final it in cols[k]!)
                       Card(
                         margin: const EdgeInsets.only(bottom: 6),
-                        child: WsItemRow(item: it, showBoard: true, onTap: () => _open(it)),
+                        child: WsItemRow(item: it, showBoard: true, users: _userNames, onTap: () => _open(it)),
                       ),
                   ],
                 ),

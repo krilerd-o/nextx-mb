@@ -214,7 +214,12 @@ class NxListToolbar extends StatefulWidget {
     this.collapsible = true,
     this.extraActions = const [],
     this.iconMode = true,
+    this.openFilters,
   });
+
+  /// Opens a screen's own filter sheet instead of the generic one (returns the
+  /// new query, or null when dismissed).
+  final Future<NxListQuery?> Function(BuildContext context, NxListQuery query)? openFilters;
 
   /// Search and filter / sort live as header icons (search box opens on tap,
   /// ready to type); only the quick (status) chips stay under the header.
@@ -408,6 +413,11 @@ class _NxListToolbarState extends State<NxListToolbar> {
   }
 
   Future<void> _openFilters() async {
+    if (widget.openFilters != null) {
+      final custom = await widget.openFilters!(context, widget.query);
+      if (custom != null) widget.onChanged(custom);
+      return;
+    }
     final next = await showNxSnapSheet<NxListQuery>(
       context: context,
       title: 'ตัวกรอง',

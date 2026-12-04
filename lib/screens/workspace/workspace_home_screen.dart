@@ -384,7 +384,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     );
   }
 
-  /// Top tabs: ของฉัน / บอร์ด / All Space — short labels, no counts, so they
+  /// Top tabs: ของฉัน / บอร์ด / งานทุกบอร์ด (All Space) — short labels, no counts, so they
   /// never squeeze (counts live inside each tab).
   Widget _tabs(BuildContext context) {
     final theme = Theme.of(context);
@@ -392,7 +392,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     const tabs = [
       ('mine', 'ของฉัน', NxI.user),
       ('all', 'บอร์ด', NxI.squaresFour),
-      ('items', 'All Space', NxI.rows),
+      ('items', 'งานทุกบอร์ด', NxI.rows),
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),

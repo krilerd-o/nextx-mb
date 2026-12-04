@@ -6319,6 +6319,12 @@ const Map<String, String> enStrings = {
   'เปิดตัวเลือกไฟล์ไม่ได้ ลองอีกครั้ง': 'Could not open the file picker. Please try again.',
   'อ่านไฟล์ที่เลือกไม่ได้ ลองเลือกใหม่อีกครั้ง': 'Could not read the selected file. Please pick it again.',
   'กดค้างเพื่อเรียง': 'Hold to reorder',
+  'งานทุกบอร์ด': 'All Space',
+  'แสดงงาน': 'Show',
+  'ยังไม่เสร็จ': 'Not done',
+  'กรองตาม': 'Filter by',
+  'แสดงผล': 'Show results',
+  'ใช้ตัวกรองเพื่อหาเพิ่ม': 'use filters to find more',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

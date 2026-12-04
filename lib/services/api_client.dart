@@ -1574,6 +1574,38 @@ class ApiClient {
     return extractMapList(env['data']);
   }
 
+  /// `GET /api/workspace/items` with the web's own filter params (board_ids,
+  /// status_ids, assignee_ids, priorities, overdue, exclude_done, sort_column, …).
+  /// [countOnly] asks only for the total (the filter sheet's live "show N").
+  Future<({List<Map<String, dynamic>> list, int? total})> queryWorkspaceItems(
+    Map<String, String> params, {
+    bool countOnly = false,
+    CancelToken? cancel,
+  }) async {
+    final env = await _send('GET', '/api/workspace/items', cancel: cancel, query: {
+      ...params,
+      if (countOnly) 'count_only': '1',
+    });
+    final d = env['data'];
+    final total = d is Map ? int.tryParse('${d['total'] ?? ''}') : null;
+    return (list: countOnly ? const <Map<String, dynamic>>[] : extractMapList(d), total: total);
+  }
+
+  /// Statuses of every board in the business (`GET /api/workspace/board-meta`):
+  /// board id → its status rows.
+  Future<Map<String, List<Map<String, dynamic>>>> getWorkspaceBoardStatuses() async {
+    final env = await _send('GET', '/api/workspace/board-meta');
+    final d = env['data'];
+    final raw = d is Map ? d['statuses'] : null;
+    final out = <String, List<Map<String, dynamic>>>{};
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        out['$k'] = [for (final r in v is List ? v : const []) if (r is Map) Map<String, dynamic>.from(r)];
+      });
+    }
+    return out;
+  }
+
   Future<Map<String, dynamic>> putBoardTask(
     String boardId,
     String taskId,
