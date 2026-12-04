@@ -6314,6 +6314,8 @@ const Map<String, String> enStrings = {
   'ครบกำหนดติดตาม': 'Follow up by',
   'จำเป็น': 'required',
   'รีวิว': 'Reviews',
+  'โบนัสสัปดาห์': 'Weekly bonus',
+  'เตือนให้เช็คเอาท์เพื่อรับคะแนนลงเวลา': 'Reminds you to check out to earn attendance points',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
