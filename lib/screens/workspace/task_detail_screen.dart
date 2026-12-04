@@ -173,6 +173,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     _live?.cancel();
     _debounce?.cancel();
     if (_boardId.isNotEmpty && _live != null) RealtimeService.instance.leaveWorkspaceBoard(_boardId, businessId: _businessId);
+    _scroll.dispose();
     _titleCtrl.dispose();
     _subtaskCtrl.dispose();
     _logComment?.dispose();
@@ -687,12 +688,25 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   List<Map<String, dynamic>> get _attachments => taskAttachments(_item['attachments']);
 
   Future<void> _addAttachment() async {
-    final picked = await FilePicker.platform.pickFiles(withData: true, allowMultiple: true);
+    FilePickerResult? picked;
+    try {
+      picked = await FilePicker.platform.pickFiles(withData: true, allowMultiple: true);
+    } catch (e) {
+      // e.g. a picker already open, or no app to pick with: say so instead of doing nothing.
+      debugPrint('task attachment picker: $e');
+      _snack('เปิดตัวเลือกไฟล์ไม่ได้ ลองอีกครั้ง');
+      return;
+    }
+    final chosen = picked?.files ?? const <PlatformFile>[];
     final files = [
-      for (final f in picked?.files ?? const <PlatformFile>[])
+      for (final f in chosen)
         if (f.bytes != null) MultipartFile.fromBytes(f.bytes!, filename: f.name),
     ];
-    if (files.isEmpty || !mounted) return;
+    if (!mounted) return;
+    if (files.isEmpty) {
+      if (chosen.isNotEmpty) _snack('อ่านไฟล์ที่เลือกไม่ได้ ลองเลือกใหม่อีกครั้ง');
+      return;
+    }
     setState(() => _saving = true);
     try {
       final uploaded = await _api.uploadBoardAttachments(_boardId, files);
@@ -958,12 +972,32 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
   final _checklistKey = GlobalKey();
 
-  void _scrollTo(GlobalKey key) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+  final _scroll = ScrollController();
+
+  /// Scrolls a section into view. The list builds lazily, so a section far
+  /// below (checklist, comments) has no context yet: page down until it is
+  /// built, then settle it at the top. Before, the dock buttons did nothing then.
+  Future<void> _scrollTo(GlobalKey key) async {
+    await WidgetsBinding.instance.endOfFrame;
+    var fromTop = false;
+    for (var i = 0; i < 60 && mounted; i++) {
       final ctx = key.currentContext;
-      if (ctx == null || !mounted) return;
-      Scrollable.ensureVisible(ctx, alignment: 0.06, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
-    });
+      if (ctx != null && ctx.mounted) {
+        await Scrollable.ensureVisible(ctx, alignment: 0.06, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
+        return;
+      }
+      if (!_scroll.hasClients) return;
+      final p = _scroll.position;
+      if (p.pixels >= p.maxScrollExtent - 1) {
+        // Already scrolled past it (built list items above were disposed): retry from the top once.
+        if (fromTop) return;
+        fromTop = true;
+        p.jumpTo(0);
+      } else {
+        p.jumpTo((p.pixels + p.viewportDimension * 0.9).clamp(0.0, p.maxScrollExtent));
+      }
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   /// The floating command dock: files, sub-tasks, checklist, comments; the
@@ -1032,6 +1066,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           await _activity.currentState?.reload();
         },
         child: ListView(
+          controller: _scroll,
           padding: EdgeInsets.fromLTRB(0, 12, 0, dock == null ? 40 : NxRecordDock.reserveOf(context)),
           // Everything gets the page gutter except the full-width status stepper.
           children: [

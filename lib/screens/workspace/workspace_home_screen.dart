@@ -384,63 +384,61 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     );
   }
 
-  /// Top tabs: ของฉัน / พื้นที่ทั้งหมด / All Space.
+  /// Top tabs: ของฉัน / บอร์ด / All Space — short labels, no counts, so they
+  /// never squeeze (counts live inside each tab).
   Widget _tabs(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final boards = _boards ?? const [];
-    final active = boards.where((b) => !_isArchived(b)).length;
-    final tabs = [
-      ('mine', 'ของฉัน', NxI.user, _mine?.length),
-      ('all', 'พื้นที่ทั้งหมด', NxI.squaresFour, _boards == null ? null : active),
-      ('items', 'All Space', NxI.rows, null),
+    const tabs = [
+      ('mine', 'ของฉัน', NxI.user),
+      ('all', 'บอร์ด', NxI.squaresFour),
+      ('items', 'All Space', NxI.rows),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
       child: Container(
-        height: 42,
-        padding: const EdgeInsets.all(3),
+        height: 44,
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(21),
-          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+          color: cs.onSurface.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(22),
         ),
         child: Row(children: [
-          for (final (id, label, icon, n) in tabs)
+          for (final (id, label, icon) in tabs)
             Expanded(
               child: Semantics(
                 button: true,
                 selected: _tab == id,
                 child: GestureDetector(
                   key: ValueKey('ws-home-tab-$id'),
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => _setTab(id),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 220),
                     curve: Curves.easeOutCubic,
                     alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                     decoration: BoxDecoration(
                       color: _tab == id ? cs.surface : Colors.transparent,
                       borderRadius: BorderRadius.circular(18),
-                      boxShadow: _tab == id ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))] : null,
+                      boxShadow: _tab == id ? [BoxShadow(color: Colors.black.withValues(alpha: 0.10), blurRadius: 8, offset: const Offset(0, 2))] : null,
                     ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(icon, size: 16, color: _tab == id ? cs.primary : cs.onSurfaceVariant),
-                        const SizedBox(width: 5),
-                        Text(
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(icon, size: 16, color: _tab == id ? cs.primary : cs.onSurfaceVariant),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
                           tr(label),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.1),
                           style: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: _tab == id ? FontWeight.w800 : FontWeight.w500,
+                            fontWeight: _tab == id ? FontWeight.w800 : FontWeight.w600,
                             color: _tab == id ? cs.onSurface : cs.onSurfaceVariant,
                           ),
                         ),
-                        if (n != null && n > 0) ...[
-                          const SizedBox(width: 4),
-                          Text(nxInt(n), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-                        ],
-                      ]),
-                    ),
+                      ),
+                    ]),
                   ),
                 ),
               ),
@@ -476,7 +474,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
         if (_error != null && _boards == null)
           Padding(padding: const EdgeInsets.all(24), child: Text(tr(_error!), textAlign: TextAlign.center)),
         if (_mine != null) _myWork(context),
-        heading('ปักหมุด', NxI.pushPin, trailing: pinned.isEmpty ? null : '${pinned.length}'),
+        heading('ปักหมุด', NxI.pushPin, trailing: pinned.length > 1 ? tr('กดค้างเพื่อเรียง') : null),
         if (pinned.isEmpty)
           Container(
             key: const ValueKey('ws-pins-empty'),
@@ -493,7 +491,8 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
           )
         else
           SizedBox(
-            height: 128,
+            // Picture + name + count; the text part grows with the user's text size.
+            height: _pinSide + 14 + 44 * MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.6).scale(1),
             // Hold and drag to reorder (like the web's pin handle); the order is remembered.
             child: ReorderableListView(
               key: const ValueKey('ws-pins'),
@@ -508,10 +507,6 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
               children: [for (final b in pinned) KeyedSubtree(key: ValueKey('ws-pin-slot-${b['id']}'), child: _pinCard(context, b))],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(tr('กดค้างแล้วลากเพื่อจัดลำดับ'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-          ),
         if (recent.isNotEmpty) ...[
           heading('เปิดล่าสุด', NxI.clock),
           for (final b in recent) _boardCard(context, b),
@@ -525,6 +520,9 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     );
   }
 
+  static const double _pinSide = 104;
+
+  /// Pinned board: a square picture, the name and done/total under it.
   Widget _pinCard(BuildContext context, Map<String, dynamic> b) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -532,46 +530,26 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     final total = wsInt(b['task_count']) ?? 0;
     final done = wsInt(b['done_count']) ?? 0;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 2, 10, 6),
+      padding: const EdgeInsets.fromLTRB(0, 2, 12, 4),
       child: WsPressScale(
-        child: Container(
-          width: 150,
-          decoration: _cardDeco(cs, dark, 18),
-          clipBehavior: Clip.antiAlias,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              key: ValueKey('ws-pin-${b['id']}'),
-              onTap: () => _openBoard(b),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                SizedBox(
-                  height: 64,
-                  child: Stack(fit: StackFit.expand, children: [
-                    WsBoardVisual(board: b, resolve: _api.absoluteUrl),
-                    Positioned(
-                      top: 4,
-                      right: 4,
-                      child: Builder(
-                        builder: (bc) => _glass(
-                          context,
-                          Icon(NxI.dotsThree, size: 16, color: cs.onSurface),
-                          tooltip: tr('เพิ่มเติม'),
-                          onTap: NxTapTracker.from(bc, () => _boardMenu(b)),
-                        ),
-                      ),
-                    ),
-                  ]),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-                  child: Text('${b['name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
-                  child: Text('${nxInt(done)}/${nxInt(total)} ${tr('งาน')}', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-                ),
-              ]),
-            ),
+        child: SizedBox(
+          width: _pinSide,
+          child: GestureDetector(
+            key: ValueKey('ws-pin-${b['id']}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openBoard(b),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: _pinSide,
+                height: _pinSide,
+                decoration: _cardDeco(cs, dark, 22),
+                clipBehavior: Clip.antiAlias,
+                child: WsBoardVisual(board: b, resolve: _api.absoluteUrl),
+              ),
+              const SizedBox(height: 6),
+              Text('${b['name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.6), style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+              Text('${nxInt(done)}/${nxInt(total)} ${tr('งาน')}', maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.6), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
           ),
         ),
       ),
@@ -614,14 +592,12 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     bool match(Map<String, dynamic> b) => words.isEmpty || words.every('${b['name'] ?? ''} ${b['code'] ?? ''} ${b['description'] ?? ''}'.toLowerCase().contains);
     final counts = {
       'active': boards.where((b) => !_isArchived(b)).length,
-      'pinned': boards.where((b) => _pins.contains('${b['id']}')).length,
       'archived': boards.where(_isArchived).length,
     };
     final shown = [
       for (final b in boards)
         if (match(b) &&
             switch (_boardFilter) {
-              'pinned' => _pins.contains('${b['id']}'),
               'archived' => _isArchived(b),
               _ => !_isArchived(b),
             })
@@ -642,7 +618,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
         _ => '${b['updated_at'] ?? ''}'.compareTo('${a['updated_at'] ?? ''}'),
       };
     });
-    const filterLabels = {'active': 'ใช้งาน', 'pinned': 'ปักหมุด', 'archived': 'เก็บถาวร'};
+    const filterLabels = {'active': 'ใช้งาน', 'archived': 'เก็บถาวร'};
     const sortLabels = _sortLabels;
     return ListView(
       key: const ValueKey('ws-tab-all'),
@@ -657,7 +633,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(children: [
-            for (final f in const ['active', 'pinned', 'archived'])
+            for (final f in const ['active', 'archived'])
               Padding(
                 padding: const EdgeInsets.only(right: 4),
                 child: InkWell(
@@ -725,15 +701,16 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
           ),
         if (_grid && shown.isNotEmpty)
           LayoutBuilder(builder: (context, c) {
-            final cols = c.maxWidth >= 720 ? 3 : 2;
-            return GridView.count(
+            final cols = c.maxWidth >= 720 ? 4 : c.maxWidth >= 520 ? 3 : 2;
+            const gap = 12.0;
+            final side = (c.maxWidth - gap * (cols - 1)) / cols;
+            // Square picture + a fixed info block (name, counts, progress).
+            final info = 70 * MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3).scale(1);
+            return GridView(
               key: const ValueKey('ws-board-grid'),
-              crossAxisCount: cols,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.76,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: gap, crossAxisSpacing: gap, mainAxisExtent: side + info),
               children: [for (final b in shown) _gridCard(context, b)],
             );
           })
@@ -744,13 +721,13 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
   }
 
   /// Member photos of a board (`members_preview` up to 4) as overlapping avatars.
-  Widget _members(BuildContext context, Map<String, dynamic> b, {double size = 22}) {
+  Widget _members(BuildContext context, Map<String, dynamic> b, {double size = 22, int max = 4}) {
     final cs = Theme.of(context).colorScheme;
     final list = b['members_preview'] is List ? [for (final m in b['members_preview'] as List) if (m is Map) Map<String, dynamic>.from(m)] : const <Map<String, dynamic>>[];
     if (list.isEmpty) return const SizedBox.shrink();
     nxRememberUserPhotos(list, _api.absoluteUrl);
     final total = wsInt(b['member_count']) ?? list.length;
-    final shown = list.take(4).toList();
+    final shown = list.take(max).toList();
     return SizedBox(
       height: size,
       width: size + (shown.length - 1) * size * 0.62 + (total > shown.length ? size * 0.9 : 0),
@@ -793,29 +770,8 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
               ],
       );
 
-  /// Small round button on top of a picture (pin badge / ⋯), frosted.
-  Widget _glass(BuildContext context, Widget child, {VoidCallback? onTap, String? tooltip, Key? key}) {
-    final cs = Theme.of(context).colorScheme;
-    final dot = Container(
-      width: 30,
-      height: 30,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: cs.surface.withValues(alpha: 0.88),
-        shape: BoxShape.circle,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.10), blurRadius: 6, offset: const Offset(0, 2))],
-      ),
-      child: child,
-    );
-    if (onTap == null) return dot;
-    return Tooltip(
-      message: tooltip ?? '',
-      child: InkResponse(key: key, radius: 20, onTap: onTap, child: dot),
-    );
-  }
-
-  /// Grid card like the web hub: ONE picture (cover → icon → letter), then name,
-  /// tasks + members and a thin progress line. Pin badge and ⋯ sit on the picture.
+  /// Grid card: ONE square picture (cover → icon → letter), then the name with ⋯,
+  /// done/total + members, and a thin progress line. Only a small pin mark sits on the picture.
   Widget _gridCard(BuildContext context, Map<String, dynamic> b) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -824,7 +780,6 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     final done = wsInt(b['done_count']) ?? 0;
     final color = boardColor(b['color'], cs.primary);
     final pinned = _pins.contains('${b['id']}');
-    final pct = total == 0 ? null : (done * 100 / total).round();
     return WsPressScale(
       child: Container(
         decoration: _cardDeco(cs, dark, 22),
@@ -837,7 +792,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
             onLongPress: () => _boardMenu(b),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               AspectRatio(
-                aspectRatio: 1.45,
+                aspectRatio: 1,
                 child: Stack(fit: StackFit.expand, children: [
                   WsBoardVisual(board: b, resolve: _api.absoluteUrl),
                   if (pinned)
@@ -846,57 +801,66 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
                       left: 8,
                       child: Container(
                         key: ValueKey('ws-board-pinned-${b['id']}'),
-                        width: 24,
-                        height: 24,
-                        decoration: const BoxDecoration(color: Color(0xFFFBBF24), shape: BoxShape.circle),
-                        child: const Icon(NxI.pushPin, size: 13, color: Color(0xFF451A03)),
-                      ),
-                    ),
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: Builder(
-                      builder: (bc) => _glass(
-                        context,
-                        Icon(NxI.dotsThree, size: 18, color: cs.onSurface),
-                        tooltip: tr('เพิ่มเติม'),
-                        onTap: NxTapTracker.from(bc, () => _boardMenu(b)),
-                      ),
-                    ),
-                  ),
-                  if (pct != null)
-                    Positioned(
-                      right: 8,
-                      bottom: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(color: cs.surface.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(10)),
-                        child: Text('$pct%', style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800, color: pct == 100 ? const Color(0xFF059669) : cs.onSurface)),
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFBBF24),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        child: const Icon(NxI.pushPin, size: 11, color: Color(0xFF451A03)),
                       ),
                     ),
                 ]),
               ),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Text(
-                      '${b['name'] ?? tr('บอร์ด')}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.25, letterSpacing: -0.1),
-                    ),
-                    const Spacer(),
+                  padding: const EdgeInsets.fromLTRB(12, 6, 2, 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                     Row(children: [
-                      Icon(NxI.checkSquare, size: 13, color: cs.onSurfaceVariant),
-                      const SizedBox(width: 4),
-                      Expanded(child: Text('${nxInt(done)}/${nxInt(total)}', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant))),
-                      _members(context, b, size: 20),
+                      Expanded(
+                        child: Text(
+                          '${b['name'] ?? tr('บอร์ด')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.1),
+                        ),
+                      ),
+                      Builder(
+                        builder: (bc) => SizedBox(
+                          width: 32,
+                          height: 28,
+                          child: IconButton(
+                            key: ValueKey('ws-board-more-${b['id']}'),
+                            tooltip: tr('เพิ่มเติม'),
+                            padding: EdgeInsets.zero,
+                            iconSize: 18,
+                            icon: Icon(NxI.dotsThreeVertical, color: cs.onSurfaceVariant),
+                            onPressed: NxTapTracker.from(bc, () => _boardMenu(b)),
+                          ),
+                        ),
+                      ),
                     ]),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 4, color: color, backgroundColor: color.withValues(alpha: 0.12)),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Row(children: [
+                        Expanded(
+                          child: Text(
+                            '${nxInt(done)}/${nxInt(total)} ${tr('งาน')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                        ),
+                        _members(context, b, size: 18, max: 3),
+                      ]),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 4, color: color, backgroundColor: color.withValues(alpha: 0.12)),
+                      ),
                     ),
                   ]),
                 ),

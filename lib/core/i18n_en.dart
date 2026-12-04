@@ -6316,6 +6316,9 @@ const Map<String, String> enStrings = {
   'รีวิว': 'Reviews',
   'โบนัสสัปดาห์': 'Weekly bonus',
   'เตือนให้เช็คเอาท์เพื่อรับคะแนนลงเวลา': 'Reminds you to check out to earn attendance points',
+  'เปิดตัวเลือกไฟล์ไม่ได้ ลองอีกครั้ง': 'Could not open the file picker. Please try again.',
+  'อ่านไฟล์ที่เลือกไม่ได้ ลองเลือกใหม่อีกครั้ง': 'Could not read the selected file. Please pick it again.',
+  'กดค้างเพื่อเรียง': 'Hold to reorder',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
