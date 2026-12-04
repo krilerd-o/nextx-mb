@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart' as ll;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'nx_icons.dart';
+import '../core/i18n.dart';
 import '../core/build_target.dart';
 import '../core/i18n.dart';
 
@@ -19,6 +20,24 @@ const bool kMapsEnabled = bool.fromEnvironment('NX_MAPS', defaultValue: false);
 /// OpenStreetMap tile URL (Huawei build, or no Google Maps key). Can point to
 /// your own tile server with `--dart-define=NX_OSM_TILES=https://.../{z}/{x}/{y}.png`.
 const String kOsmTiles = String.fromEnvironment('NX_OSM_TILES', defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+
+/// Tiles from the company's Map API Config (web: ตั้งค่า › แผนที่) — overrides
+/// [kOsmTiles] when the server returns a non-Google provider tile URL.
+class NxMapTiles {
+  NxMapTiles._();
+  static String? _url;
+  static String? attribution;
+
+  static String get url => _url ?? kOsmTiles;
+
+  /// Applies `GET /api/settings/map-config`; ignores Google/Apple (native SDK / OSM fallback).
+  static void apply(Map<String, dynamic>? cfg) {
+    final t = cfg?['tile_url']?.toString() ?? '';
+    final ok = t.startsWith('https://') && t.contains('{z}') && t.contains('{x}') && t.contains('{y}');
+    _url = ok ? t : null;
+    attribution = ok ? cfg?['attribution']?.toString() : null;
+  }
+}
 
 /// Which map NxMapView draws.
 enum NxMapKind { google, osm, card }
@@ -60,7 +79,7 @@ final fm.TileProvider _osmTiles = fm.NetworkTileProvider(
 
 /// The one OSM tile layer every map uses (cache, buffers, sensible zoom limits).
 fm.TileLayer nxOsmTileLayer() => fm.TileLayer(
-      urlTemplate: kOsmTiles,
+      urlTemplate: NxMapTiles.url,
       userAgentPackageName: 'com.moai.nextt.mobile',
       tileProvider: _osmTiles,
       maxNativeZoom: 19,
@@ -80,7 +99,11 @@ class NxMapView extends StatelessWidget {
     this.rangeMeters,
     this.height = 220,
     this.lite = false,
+    this.destLabel,
   });
+
+  /// Name on the destination pin (e.g. the office name); default "สถานที่นัด".
+  final String? destLabel;
 
   /// Small preview (forms, detail panels): Google's lite mode on Android — a light still
   /// map that opens fast — and no live "my location" layer.
@@ -123,7 +146,7 @@ class NxMapView extends StatelessWidget {
                 markerId: const MarkerId('dest'),
                 position: d,
                 icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueViolet),
-                infoWindow: const InfoWindow(title: 'สถานที่นัด'),
+                infoWindow: InfoWindow(title: tr(destLabel ?? 'สถานที่นัด')),
               ),
           },
           circles: {
@@ -200,7 +223,7 @@ class _OsmMap extends StatelessWidget {
               fm.Marker(point: _p(me), width: 40, height: 40, alignment: Alignment.topCenter, child: pin(cs.primary, NxI.mapPin)),
             ]),
             // OpenStreetMap licence: attribution must stay visible.
-            const fm.SimpleAttributionWidget(source: Text('© OpenStreetMap contributors')),
+            fm.SimpleAttributionWidget(source: Text(NxMapTiles.attribution ?? '© OpenStreetMap contributors')),
           ],
         ),
       ),

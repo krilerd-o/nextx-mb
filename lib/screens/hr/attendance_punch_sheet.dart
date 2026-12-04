@@ -109,6 +109,9 @@ class _PunchBodyState extends State<_PunchBody> {
   PunchResult? _result;
   List<Map<String, dynamic>> _places = const [];
 
+  /// ที่บริษัท (ค่าเริ่มต้น) | นอกสถานที่ — นอกสถานที่ไม่ตรวจรัศมีตอนให้คะแนน (ยังต้องตรงเวลา)
+  String _workMode = 'office';
+
   static double _num(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
   String get _verb => widget.clockIn ? 'ลงเวลาเข้า' : 'ลงเวลาออก';
@@ -181,7 +184,7 @@ class _PunchBodyState extends State<_PunchBody> {
     final config = context.read<AppConfig>();
     final at = DateTime.now();
     try {
-      final queued = await config.punch(clockIn: widget.clockIn, lat: fix.latitude, lng: fix.longitude, address: fix.address);
+      final queued = await config.punch(clockIn: widget.clockIn, lat: fix.latitude, lng: fix.longitude, address: fix.address, workMode: _workMode);
       // Time is recorded first; photos follow (a failed upload never loses the punch).
       var sent = 0;
       var photoError = false;
@@ -296,6 +299,35 @@ class _PunchBodyState extends State<_PunchBody> {
             accuracy: fix.accuracy,
             dest: near == null ? null : LatLng(_num(near['place']['lat']), _num(near['place']['lng'])),
             rangeMeters: near == null ? null : _num(near['place']['radius_m']),
+            destLabel: near?['place']['name']?.toString(),
+          ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Text(tr('ทำงานที่'), style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SegmentedButton<String>(
+                key: const ValueKey('punch-work-mode'),
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(value: 'office', icon: const Icon(NxI.buildings, size: 16), label: Text(tr('ที่บริษัท'))),
+                  ButtonSegment(value: 'offsite', icon: const Icon(NxI.briefcase, size: 16), label: Text(tr('นอกสถานที่'))),
+                ],
+                selected: {_workMode},
+                onSelectionChanged: sending ? null : (v) => setState(() => _workMode = v.first),
+              ),
+            ),
+          ],
+        ),
+        if (_workMode == 'offsite')
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 2),
+            child: Text(
+              tr('นอกสถานที่ — ไม่ตรวจรัศมี (ยังต้องตรงเวลา)'),
+              key: const ValueKey('punch-offsite-hint'),
+              style: theme.textTheme.bodySmall?.copyWith(color: cs.primary),
+            ),
           ),
         if (near != null) ...[
           const SizedBox(height: 10),
@@ -303,7 +335,7 @@ class _PunchBodyState extends State<_PunchBody> {
             alignment: Alignment.centerLeft,
             child: AttendancePlacePill(check: near),
           ),
-          if (near['inside'] != true)
+          if (near['inside'] != true && _workMode != 'offsite')
             Padding(
               padding: const EdgeInsets.only(top: 6, left: 2),
               child: Text(tr('ยังลงเวลาได้ ระบบจะบันทึกระยะไว้ให้ HR'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
@@ -442,6 +474,18 @@ class _PunchBodyState extends State<_PunchBody> {
             ),
           ),
         if (r.points != null) Center(child: PointsEarnedBadge(points: r.points!)),
+        if (r.points != null && pointsPendingText(r.points!['pending'], nowHm: hmOf(toThai(r.at))) != null)
+          PointsPendingHint(text: pointsPendingText(r.points!['pending'], nowHm: hmOf(toThai(r.at)))!),
+        if (r.points != null && pointsInt(r.points!['total']) <= 0 && (r.points!['reasons'] as List? ?? const []).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              '${tr('วันนี้ยังไม่ได้คะแนน')}: ${(r.points!['reasons'] as List).map(pointsReasonText).join(' · ')}',
+              key: const ValueKey('punch-no-points'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
         if (r.location != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),

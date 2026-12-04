@@ -3,6 +3,20 @@
 
 /// Exact Thai → English.
 const Map<String, String> enStrings = {
+  'ทำงานที่': 'Working at',
+  'ที่บริษัท': 'Office',
+  'นอกสถานที่': 'Off-site',
+  'นอกสถานที่ — ไม่ตรวจรัศมี (ยังต้องตรงเวลา)': 'Off-site — no radius check (time rules still apply)',
+  'วันนี้ยังไม่ได้คะแนน': 'No points today',
+  'ปรับย้อนหลัง': 'Backdated fix',
+  'ของวันที่': 'For',
+  'ลงเวลาครบตามเงื่อนไข': 'Attendance day',
+  'คำนวณย้อนหลัง': 'Recalculated',
+  'ครบทั้งวัน': 'Full day',
+  'ปรับโดยผู้ดูแล': 'Adjusted by admin',
+  'เตือนเช็คเอาท์': 'Check-out reminder',
+  'เลยเวลาเลิกงานแล้ว — แตะเพื่อลงเวลาออก': 'It\'s past the end of the workday — tap to check out',
+  'เลือก "นอกสถานที่" ตอนลงเวลา → ไม่ตรวจรัศมี (ยังต้องตรงเวลา)': 'Choose "Off-site" when punching → no radius check (time rules still apply)',
   // Omni Chat ↔ CRM (cases, members, mentions)
   'คนกำลังใช้งาน': 'active now',
   'ครบจาก LINE': 'Full from LINE',
@@ -6304,6 +6318,12 @@ const Map<String, String> enStrings = {
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
 const Map<String, String> enPatterns = {
+  'อย่าลืมเช็คเอาท์เพื่อรับ +{} คะแนน': 'Don\'t forget to check out for +{} points',
+  'เช็คเอาท์ตั้งแต่ {} น. เพื่อรับ +{} คะแนน': 'Check out from {} to earn +{} points',
+  'บันทึกเมื่อ {} {}': 'Recorded {} {}',
+  'ปรับย้อนหลัง #{}': 'Backdated fix #{}',
+  'เช็คอินไม่เกิน {} น. ในรัศมีบริษัท แล้วเช็คเอาท์ (ที่ไหนก็ได้) รับ +{}': 'Check in by {} inside the office radius, then check out (anywhere): +{}',
+  'เช็คอินไม่เกิน {} น. และเช็คเอาท์ตั้งแต่ {} น. ในรัศมีบริษัท รับ +{}': 'Check in by {} and check out from {}, inside the office radius: +{}',
   // R89 job form
   'ตรงทักษะ {}/{}': 'Skills {}/{}',
   'ชนเวลา {} นัด': 'Clashes: {}',

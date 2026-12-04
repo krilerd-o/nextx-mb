@@ -13,6 +13,8 @@ import 'package:nextx_mobile/screens/hr/attendance_punch_sheet.dart';
 import 'package:nextx_mobile/screens/hr/attendance_screen.dart';
 import 'package:nextx_mobile/screens/hr/points_screen.dart';
 import 'package:nextx_mobile/services/location_service.dart';
+import 'package:nextx_mobile/services/checkout_reminder.dart';
+import 'package:nextx_mobile/screens/hr/points_widgets.dart';
 
 import 'support/fake_api.dart';
 
@@ -223,6 +225,110 @@ void main() {
     await _settle(tester);
     expect(find.byKey(const ValueKey('att-points')), findsNothing);
     expect(find.text('ลงเวลาเข้า'), findsWidgets);
+  });
+
+  testWidgets('punch sheet: off-site toggle is sent as work_mode and the check-out hint shows', (tester) async {
+    final (_, adapter) = await _pump(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showAttendancePunchSheet(context, clockIn: true, location: _FakeGps()),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+      {
+        'POST /api/hr/attendance/clock-in': {
+          'attendance': {'id': 1},
+          'points': {
+            'enabled': true,
+            'total': 0,
+            'awarded': [],
+            'pending': {'needs': 'checkout', 'potential': 10},
+          },
+        },
+      },
+    );
+    await tester.tap(find.text('open'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('punch-work-mode')), findsOneWidget);
+    await tester.tap(find.text('นอกสถานที่'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('punch-offsite-hint')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('punch-confirm')));
+    await _settle(tester);
+    final call = adapter.calls.firstWhere((c) => c.path == '/api/hr/attendance/clock-in');
+    expect((call.data as Map)['work_mode'], 'offsite');
+    expect(find.byKey(const ValueKey('points-pending')), findsOneWidget);
+    expect(find.text('อย่าลืมเช็คเอาท์เพื่อรับ +10 คะแนน'), findsOneWidget);
+  });
+
+  testWidgets('points history: grouped by work day, backdated fix badge', (tester) async {
+    await _pump(tester, const HrPointsScreen(), {
+      'GET /api/hr/points/me/summary': {'summary': _summary},
+      'GET /api/hr/points/me/history': {
+        'items': [
+          {
+            'id': 9,
+            'delta': -10,
+            'balance_after': 0,
+            'entry_type': 'recalc',
+            'ref_entry_type': 'attendance_day',
+            'recalc_run_id': 4,
+            'entry_date': '2026-11-27',
+            'work_date': '2026-11-27',
+            'note': 'หักคืนย้อนหลัง: ลงเวลาครบตามเงื่อนไข',
+            'created_at': '2026-12-04T07:00:00.000Z',
+          },
+          {
+            'id': 8,
+            'delta': 10,
+            'balance_after': 10,
+            'entry_type': 'attendance_day',
+            'entry_date': '2026-11-27',
+            'work_date': '2026-11-27',
+            'note': 'ลงเวลาครบตามเงื่อนไข',
+            'created_at': '2026-11-27T11:00:00.000Z',
+          },
+        ],
+        'has_more': false,
+      },
+    });
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('points-recalc-badge')), findsOneWidget);
+    expect(find.text('ปรับย้อนหลัง #4'), findsOneWidget);
+    expect(find.textContaining('ของวันที่'), findsOneWidget);
+  });
+
+  test('points helpers: work-day grouping, pending text, reasons, mode rules', () {
+    final g = groupPointsByWorkDay([
+      {'id': 3, 'entry_date': '2026-12-01', 'created_at': '2026-12-04T10:00:00Z'},
+      {'id': 2, 'work_date': '2026-12-01', 'created_at': '2026-12-01T03:00:00Z'},
+      {'id': 1, 'week_start': '2026-11-23', 'created_at': '2026-11-28T03:00:00Z'},
+    ]);
+    expect([for (final x in g) '${x.date}:${x.items.length}'], ['2026-12-01:2', '2026-11-23:1']);
+    expect(pointsPendingText({'needs': 'checkout', 'potential': 10}), 'อย่าลืมเช็คเอาท์เพื่อรับ +10 คะแนน');
+    expect(pointsPendingText({'needs': 'checkout', 'potential': 10, 'checkout_from': '18:00'}, nowHm: '17:00'), 'เช็คเอาท์ตั้งแต่ 18:00 น. เพื่อรับ +10 คะแนน');
+    expect(pointsPendingText({'needs': 'checkout', 'potential': 0}), isNull);
+    expect(pointsReasonText({'code': 'late', 'th': 'เช็คอินเกิน 09:05', 'en': 'Checked in after 09:05'}), 'เช็คอินเกิน 09:05');
+    final lines = pointsRuleLines({
+      'rule_mode': 'office_checkout',
+      'points_day': 10,
+      'start': '09:00',
+      'end': '18:00',
+      'weekdays': [1, 2, 3, 4, 5],
+      'checkin': {'grace_minutes': 5},
+    }).map((e) => e.$2).toList();
+    expect(lines, contains('เช็คอินไม่เกิน 09:05 น. ในรัศมีบริษัท แล้วเช็คเอาท์ (ที่ไหนก็ได้) รับ +10'));
+    expect(lines.last, contains('นอกสถานที่'));
+  });
+
+  test('check-out reminder: end + 15 min today, only when points are pending', () {
+    final now = DateTime(2026, 12, 4, 9, 2);
+    expect(CheckoutReminder.remindAt(now: now, end: '18:00', potential: 10), DateTime(2026, 12, 4, 18, 15));
+    expect(CheckoutReminder.remindAt(now: now, end: '18:00', potential: 0), isNull);
+    expect(CheckoutReminder.remindAt(now: DateTime(2026, 12, 4, 19), end: '18:00', potential: 10), isNull);
   });
 
   test('points notification opens the points screen; same access as attendance', () {

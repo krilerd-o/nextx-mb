@@ -1643,13 +1643,14 @@ class AppConfig extends ChangeNotifier {
 
   /// Clock in/out. Without network, on a server with feature `offline_attendance`,
   /// the device time is saved and sent later — returns `true` when queued.
-  Future<bool> punch({required bool clockIn, required double lat, required double lng, String? address}) async {
+  /// [workMode]: `office` (ค่าเริ่มต้น) | `offsite` — นอกสถานที่ไม่ตรวจรัศมีตอนให้คะแนน
+  Future<bool> punch({required bool clockIn, required double lat, required double lng, String? address, String workMode = 'office'}) async {
     _lastPunchPoints = null;
     _lastPunchLocation = null;
     try {
       final res = clockIn
-          ? await apiClient.clockIn(latitude: lat, longitude: lng, address: address)
-          : await apiClient.clockOut(latitude: lat, longitude: lng, address: address);
+          ? await apiClient.clockIn(latitude: lat, longitude: lng, address: address, workMode: workMode)
+          : await apiClient.clockOut(latitude: lat, longitude: lng, address: address, workMode: workMode);
       _lastPunchPoints = asStringKeyedMap(res['points']);
       _lastPunchLocation = asStringKeyedMap(res['location_check']);
       return false;
@@ -1662,6 +1663,7 @@ class AppConfig extends ChangeNotifier {
         'lat': lat,
         'lng': lng,
         'address': ?address,
+        'work_mode': workMode,
         'user_id': _session.userId,
         'business_id': _session.businessId,
       });
@@ -1727,9 +1729,9 @@ class AppConfig extends ChangeNotifier {
         try {
           if (at == null) throw ApiException(400, 'เวลาที่บันทึกไว้ไม่ถูกต้อง');
           if (item['dir'] == 'out') {
-            await apiClient.clockOut(latitude: lat, longitude: lng, address: item['address']?.toString(), offlineAt: at);
+            await apiClient.clockOut(latitude: lat, longitude: lng, address: item['address']?.toString(), offlineAt: at, workMode: item['work_mode']?.toString());
           } else {
-            await apiClient.clockIn(latitude: lat, longitude: lng, address: item['address']?.toString(), offlineAt: at);
+            await apiClient.clockIn(latitude: lat, longitude: lng, address: item['address']?.toString(), offlineAt: at, workMode: item['work_mode']?.toString());
           }
         } catch (e) {
           final status = e is ApiException ? e.statusCode : (e is ApiEnvelopeException ? e.statusCode : 0);

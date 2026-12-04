@@ -1252,9 +1252,11 @@ class ApiClient {
     required double longitude,
     String? address,
     DateTime? offlineAt,
+    String? workMode,
   }) async {
     return _dataMap(await _send('POST', '/api/hr/attendance/clock-in', data: {
       'source': 'app',
+      if (workMode != null) 'work_mode': workMode,
       'latitude': latitude,
       'longitude': longitude,
       if (address != null) 'address': address,
@@ -1267,9 +1269,11 @@ class ApiClient {
     required double longitude,
     String? address,
     DateTime? offlineAt,
+    String? workMode,
   }) async {
     return _dataMap(await _send('POST', '/api/hr/attendance/clock-out', data: {
       'source': 'app',
+      if (workMode != null) 'work_mode': workMode,
       'latitude': latitude,
       'longitude': longitude,
       if (address != null) 'address': address,
@@ -1288,6 +1292,13 @@ class ApiClient {
   Future<Map<String, dynamic>?> getHrPointsSummary() async {
     final data = _dataMap(await _send('GET', '/api/hr/points/me/summary'));
     return asStringKeyedMap(data['summary']);
+  }
+
+  /// Map API Config ที่บริษัทใช้ (NEXTX `GET /api/settings/map-config`):
+  /// `{provider, render, tile_url, attribution, default_center, …}` — ไม่มีความลับ
+  Future<Map<String, dynamic>?> getMapConfig() async {
+    final data = _dataMap(await _send('GET', '/api/settings/map-config'));
+    return asStringKeyedMap(data['config']);
   }
 
   /// Points history, newest first (`items` + `has_more`).
