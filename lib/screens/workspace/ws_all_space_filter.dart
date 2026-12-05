@@ -5,11 +5,11 @@ import 'package:flutter/services.dart';
 
 import '../../core/board_branding.dart';
 import '../../core/i18n.dart';
-import '../../core/nx_number.dart';
 import '../../core/thai_time.dart';
 import '../../core/workspace_models.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_avatar.dart';
+import '../../widgets/nx_filter_parts.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_list_toolbar.dart';
 
@@ -227,25 +227,15 @@ class _WsFilterSheetState extends State<_WsFilterSheet> {
   void _single(String key, String? v) => _set(_with(key, v == null || _q.has(key, v) ? {} : {v}));
 
   // ── field pickers
-  Future<void> _pick({
-    required String key,
-    required String title,
-    required List<_Opt> options,
-    bool search = true,
-  }) async {
-    final picked = await showNxSnapSheet<Set<String>>(
-      context: context,
-      title: title,
-      snaps: const [0.7, 0.92],
-      builder: (ctx, c) => _OptionPicker(options: options, selected: _q.values(key), controller: c, search: search && options.length > 7),
-    );
-    if (picked != null) _set(_with(key, picked));
+  Future<void> _pick({required String key, required String title, required List<NxPickOption> options}) async {
+    final picked = await showNxOptionPicker(context, title: title, options: options, selected: _q.values(key));
+    if (picked != null) _set(_with(key, picked.$1));
   }
 
-  List<_Opt> get _boardOpts => [
+  List<NxPickOption> get _boardOpts => [
         for (final b in widget.data.boards)
           if (b['archived'] != true && b['archived'] != 1)
-            _Opt(
+            NxPickOption(
               '${b['id']}',
               '${b['name'] ?? b['code'] ?? b['id']}',
               leading: widget.data.resolve == null
@@ -254,21 +244,21 @@ class _WsFilterSheetState extends State<_WsFilterSheet> {
             ),
       ];
 
-  List<_Opt> get _statusOpts => [
+  List<NxPickOption> get _statusOpts => [
         for (final s in widget.data.statuses)
-          _Opt(s.label, s.label, leading: Container(width: 12, height: 12, decoration: BoxDecoration(color: s.color, shape: BoxShape.circle))),
+          NxPickOption(s.label, s.label, leading: Container(width: 12, height: 12, decoration: BoxDecoration(color: s.color, shape: BoxShape.circle))),
       ];
 
-  List<_Opt> get _typeOpts => [
+  List<NxPickOption> get _typeOpts => [
         for (final t in kWsTypes)
-          if (t != 'checklist') _Opt(t, wsTypeStyle(t).label, leading: Icon(wsTypeStyle(t).icon, size: 20, color: wsTypeStyle(t).color)),
+          if (t != 'checklist') NxPickOption(t, wsTypeStyle(t).label, leading: Icon(wsTypeStyle(t).icon, size: 20, color: wsTypeStyle(t).color)),
       ];
 
-  List<_Opt> get _priorityOpts => [
-        for (final p in kWsPriorities) _Opt(p, wsPriorityStyle(p).label, leading: Icon(wsPriorityStyle(p).icon, size: 20, color: wsPriorityStyle(p).color)),
+  List<NxPickOption> get _priorityOpts => [
+        for (final p in kWsPriorities) NxPickOption(p, wsPriorityStyle(p).label, leading: Icon(wsPriorityStyle(p).icon, size: 20, color: wsPriorityStyle(p).color)),
       ];
 
-  List<_Opt> get _peopleOpts {
+  List<NxPickOption> get _peopleOpts {
     final me = widget.data.me;
     final users = [...widget.data.users]..sort((a, b) {
         if ('${a['id']}' == me) return -1;
@@ -276,9 +266,9 @@ class _WsFilterSheetState extends State<_WsFilterSheet> {
         return wsUserName(a).toLowerCase().compareTo(wsUserName(b).toLowerCase());
       });
     return [
-      _Opt('none', 'ไม่มีผู้รับผิดชอบ', leading: const _Round(icon: NxI.userCircle)),
+      NxPickOption('none', 'ไม่มีผู้รับผิดชอบ', leading: const NxRoundIcon(icon: NxI.userCircle)),
       for (final u in users)
-        _Opt(
+        NxPickOption(
           '${u['id']}',
           '${u['id']}' == me ? '${wsUserName(u)} (${tr('ฉัน')})' : wsUserName(u),
           leading: NxAvatar(label: wsUserName(u), size: 30, imageUrl: nxUserPhotos['${u['id']}']),
@@ -287,78 +277,27 @@ class _WsFilterSheetState extends State<_WsFilterSheet> {
     ];
   }
 
-  String _summary(String key, String Function(String v) label) {
-    final v = _q.values(key);
-    if (v.isEmpty) return tr('ทั้งหมด');
-    final names = [for (final x in v.take(2)) label(x)];
-    return v.length > 2 ? '${names.join(', ')} +${v.length - 2}' : names.join(', ');
-  }
+  String _summary(String key, String Function(String v) label) => nxFilterSummary(_q.values(key), label);
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
     final d = widget.data;
     final boardName = {for (final b in d.boards) '${b['id']}': '${b['name'] ?? b['code'] ?? ''}'};
     final doneMode = _q.single(WsF.done) ?? '';
     final sort = _q.sort ?? kWsAllSpaceSorts.first.key;
 
-    Widget section(String title, Widget child) => Padding(
-          padding: const EdgeInsets.only(bottom: 18),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 8),
-              child: Text(tr(title), style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
-            ),
-            child,
-          ]),
+    Widget section(String title, Widget child) => NxFilterSection(title: title, child: child);
+
+    Widget field(String key, IconData icon, String title, List<NxPickOption> Function() opts, String Function(String) label) => NxFilterFieldRow(
+          key: ValueKey('wsf-field-$key'),
+          icon: icon,
+          title: title,
+          summary: _summary(key, label),
+          active: _q.values(key).isNotEmpty,
+          onTap: () => _pick(key: key, title: title, options: opts()),
+          onClear: () => _set(_with(key, {})),
         );
 
-    Widget field(String key, IconData icon, String title, List<_Opt> Function() opts, String Function(String) label) {
-      final on = _q.values(key).isNotEmpty;
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey('wsf-field-$key'),
-          onTap: () => _pick(key: key, title: title, options: opts()),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(color: (on ? cs.primary : cs.onSurfaceVariant).withValues(alpha: on ? 0.14 : 0.08), borderRadius: BorderRadius.circular(10)),
-                child: Icon(icon, size: 18, color: on ? cs.primary : cs.onSurfaceVariant),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(tr(title), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  Text(
-                    _summary(key, label),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(color: on ? cs.primary : cs.onSurfaceVariant, fontWeight: on ? FontWeight.w700 : null),
-                  ),
-                ]),
-              ),
-              if (on)
-                IconButton(
-                  key: ValueKey('wsf-clear-$key'),
-                  tooltip: tr('ล้าง'),
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(NxI.x, size: 16, color: cs.onSurfaceVariant),
-                  onPressed: () => _set(_with(key, {})),
-                )
-              else
-                Icon(NxI.caretRight, size: 16, color: cs.onSurfaceVariant),
-            ]),
-          ),
-        ),
-      );
-    }
-
-    final divider = Divider(height: 1, indent: 60, color: cs.outlineVariant.withValues(alpha: 0.4));
     const dueChoices = [
       ('overdue', 'เลยกำหนด', NxI.warningCircle, Color(0xFFDC2626)),
       ('today', 'วันนี้', NxI.sun, Color(0xFFD97706)),
@@ -392,7 +331,7 @@ class _WsFilterSheetState extends State<_WsFilterSheet> {
               'ครบกำหนด',
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final (v, label, icon, color) in dueChoices)
-                  _PillChoice(
+                  NxPillChoice(
                     key: ValueKey('wsf-due-$v'),
                     label: label,
                     icon: icon,
@@ -404,31 +343,19 @@ class _WsFilterSheetState extends State<_WsFilterSheet> {
             ),
             section(
               'กรองตาม',
-              Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
-                ),
-                child: Column(children: [
-                  field(WsF.assignee, NxI.user, 'ผู้รับผิดชอบ', () => _peopleOpts, d.userName),
-                  divider,
-                  field(WsF.board, NxI.kanban, 'บอร์ด', () => _boardOpts, (v) => boardName[v] ?? '#$v'),
-                  divider,
-                  field(WsF.status, NxI.chartPie, 'สถานะ', () => _statusOpts, (v) => v),
-                  divider,
-                  field(WsF.type, NxI.squaresFour, 'ประเภท', () => _typeOpts, (v) => tr(wsTypeStyle(v).label)),
-                  divider,
-                  field(WsF.priority, NxI.flag, 'ความสำคัญ', () => _priorityOpts, (v) => tr(wsPriorityStyle(v).label)),
-                ]),
-              ),
+              NxFilterFieldCard(children: [
+                field(WsF.assignee, NxI.user, 'ผู้รับผิดชอบ', () => _peopleOpts, d.userName),
+                field(WsF.board, NxI.kanban, 'บอร์ด', () => _boardOpts, (v) => boardName[v] ?? '#$v'),
+                field(WsF.status, NxI.chartPie, 'สถานะ', () => _statusOpts, (v) => v),
+                field(WsF.type, NxI.squaresFour, 'ประเภท', () => _typeOpts, (v) => tr(wsTypeStyle(v).label)),
+                field(WsF.priority, NxI.flag, 'ความสำคัญ', () => _priorityOpts, (v) => tr(wsPriorityStyle(v).label)),
+              ]),
             ),
             section(
               'เรียงตาม',
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final s in kWsAllSpaceSorts)
-                  _PillChoice(
+                  NxPillChoice(
                     key: ValueKey('wsf-sort-${s.key}'),
                     label: s.label,
                     on: sort == s.key,
@@ -439,167 +366,14 @@ class _WsFilterSheetState extends State<_WsFilterSheet> {
           ],
         ),
       ),
-      SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4)))),
-          child: Row(children: [
-            TextButton(
-              key: const ValueKey('wsf-clear'),
-              onPressed: active == 0 ? null : () => _set(NxListQuery(q: _q.q)),
-              child: Text(tr('ล้างทั้งหมด')),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton(
-                key: const ValueKey('wsf-apply'),
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()),
-                onPressed: () => Navigator.of(context).pop(_q),
-                child: _counting && _count == null
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : Text(_count == null ? tr('แสดงผล') : '${tr('แสดง')} ${nxInt(_count!)} ${tr('งาน')}'),
-              ),
-            ),
-          ]),
-        ),
+      NxFilterFooter(
+        onClear: active == 0 ? null : () => _set(NxListQuery(q: _q.q)),
+        onApply: () => Navigator.of(context).pop(_q),
+        count: _count,
+        counting: _counting,
+        unit: 'งาน',
       ),
     ]);
   }
 }
 
-class _Opt {
-  const _Opt(this.value, this.label, {this.leading, this.raw = false});
-  final String value;
-  final String label;
-  final Widget? leading;
-
-  /// [label] is a name (not translated).
-  final bool raw;
-}
-
-class _Round extends StatelessWidget {
-  const _Round({required this.icon});
-  final IconData icon;
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      width: 30,
-      height: 30,
-      decoration: BoxDecoration(color: cs.onSurfaceVariant.withValues(alpha: 0.1), shape: BoxShape.circle),
-      child: Icon(icon, size: 18, color: cs.onSurfaceVariant),
-    );
-  }
-}
-
-class _PillChoice extends StatelessWidget {
-  const _PillChoice({super.key, required this.label, required this.on, required this.onTap, this.icon, this.color});
-  final String label;
-  final bool on;
-  final VoidCallback onTap;
-  final IconData? icon;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final c = color ?? cs.primary;
-    return Semantics(
-      button: true,
-      selected: on,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(99),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: on ? c.withValues(alpha: 0.14) : cs.surfaceContainerHighest.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(color: on ? c : cs.outlineVariant.withValues(alpha: 0.5), width: on ? 1.5 : 1),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (icon != null) ...[Icon(icon, size: 16, color: on ? c : cs.onSurfaceVariant), const SizedBox(width: 6)],
-            Text(tr(label), style: TextStyle(fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? c : cs.onSurface)),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-/// Checkbox list with a search box; returns the chosen values on "เสร็จ".
-class _OptionPicker extends StatefulWidget {
-  const _OptionPicker({required this.options, required this.selected, required this.controller, required this.search});
-  final List<_Opt> options;
-  final Set<String> selected;
-  final ScrollController controller;
-  final bool search;
-
-  @override
-  State<_OptionPicker> createState() => _OptionPickerState();
-}
-
-class _OptionPickerState extends State<_OptionPicker> {
-  late final Set<String> _on = {...widget.selected};
-  String _find = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final f = _find.toLowerCase();
-    final shown = [
-      for (final o in widget.options)
-        if (f.isEmpty || o.label.toLowerCase().contains(f) || tr(o.label).toLowerCase().contains(f)) o,
-    ];
-    return Column(children: [
-      if (widget.search)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: TextField(
-            key: const ValueKey('wsf-pick-search'),
-            onChanged: (v) => setState(() => _find = v.trim()),
-            decoration: InputDecoration(hintText: tr('ค้นหา'), prefixIcon: const Icon(NxI.magnifyingGlass, size: 18), isDense: true),
-          ),
-        ),
-      Expanded(
-        child: ListView(
-          controller: widget.controller,
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          children: [
-            for (final o in shown)
-              CheckboxListTile(
-                key: ValueKey('wsf-opt-${o.value}'),
-                value: _on.contains(o.value),
-                controlAffinity: ListTileControlAffinity.trailing,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                secondary: o.leading,
-                title: Text(o.raw ? o.label : tr(o.label), maxLines: 1, overflow: TextOverflow.ellipsis),
-                onChanged: (v) => setState(() => v == true ? _on.add(o.value) : _on.remove(o.value)),
-              ),
-            if (shown.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(tr('ไม่พบรายการ'), style: TextStyle(color: cs.onSurfaceVariant)))),
-          ],
-        ),
-      ),
-      SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-          child: Row(children: [
-            TextButton(onPressed: _on.isEmpty ? null : () => setState(_on.clear), child: Text(tr('ล้าง'))),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton(
-                key: const ValueKey('wsf-pick-done'),
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: const StadiumBorder()),
-                onPressed: () => Navigator.of(context).pop(Set<String>.of(_on)),
-                child: Text(_on.isEmpty ? tr('เสร็จ') : '${tr('เลือก')} ${_on.length}'),
-              ),
-            ),
-          ]),
-        ),
-      ),
-    ]);
-  }
-}

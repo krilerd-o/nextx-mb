@@ -1593,6 +1593,14 @@ class ApiClient {
 
   /// Statuses of every board in the business (`GET /api/workspace/board-meta`):
   /// board id → its status rows.
+  /// Activity labels this user can see (`/api/activity-labels` → `{list}`).
+  Future<List<Map<String, dynamic>>> getActivityLabels() async {
+    final env = await _send('GET', '/api/activity-labels');
+    final d = env['data'];
+    final raw = d is Map ? d['list'] : d;
+    return [for (final r in raw is List ? raw : const []) if (r is Map) Map<String, dynamic>.from(r)];
+  }
+
   Future<Map<String, List<Map<String, dynamic>>>> getWorkspaceBoardStatuses() async {
     final env = await _send('GET', '/api/workspace/board-meta');
     final d = env['data'];

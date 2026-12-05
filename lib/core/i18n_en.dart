@@ -6325,6 +6325,14 @@ const Map<String, String> enStrings = {
   'กรองตาม': 'Filter by',
   'แสดงผล': 'Show results',
   'ใช้ตัวกรองเพื่อหาเพิ่ม': 'use filters to find more',
+  'ถูกเชิญ': 'Invited',
+  'ซิงก์มา': 'Synced',
+  'ที่ผ่านมา': 'Past',
+  'หลังจากนั้น': 'Later',
+  'ตัวกรองด่วน': 'Quick filters',
+  'วันที่นัด': 'Date',
+  'เป็น': 'Is',
+  'ไม่เป็น': 'Is not',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

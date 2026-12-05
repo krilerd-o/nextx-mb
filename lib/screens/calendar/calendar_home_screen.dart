@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_config.dart';
 import '../../core/entity_display.dart';
-import '../../core/activity_guests.dart' show activityStatusLabel, activityTypeLabel;
 import '../../core/i18n.dart';
 import '../../core/menu_access.dart';
 import '../../core/nx_page_route.dart';
@@ -18,6 +17,7 @@ import '../../core/thai_time.dart';
 import '../../services/api_exceptions.dart';
 import '../../services/realtime_service.dart';
 import '../../widgets/nx_app_header.dart';
+import '../../widgets/nx_avatar.dart' show nxRememberUserPhotos;
 import '../../widgets/nx_create_fab.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_list_toolbar.dart';
@@ -29,6 +29,7 @@ import 'activity_form_screen.dart';
 import 'cal/cal_agenda_view.dart';
 import 'cal/cal_birthday_actions.dart';
 import 'cal/cal_birthdays.dart';
+import 'cal/cal_filter.dart';
 import 'cal/cal_model.dart';
 import 'cal/cal_month_view.dart';
 import 'cal/cal_store.dart';
@@ -86,8 +87,11 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
     PendingEntityDeletes.instance.addListener(_store.refreshFilter);
     final key = _prefKey;
     final bdayKey = _bdayKey;
+    final filterKey = _filterKey;
     SharedPreferences.getInstance().then((p) {
       if (p.getBool(bdayKey) == false) _store.birthdays.setEnabled(false);
+      final savedFilter = calFilterFromJson(p.getString(filterKey));
+      if (mounted && savedFilter.activeFilterCount > 0) _applyFilter(savedFilter.copyWith(q: _lq.q), save: false);
       final saved = CalView.values.where((v) => v.name == p.getString(key)).firstOrNull;
       if (saved != null && mounted && saved != _view) {
         setState(() {
@@ -114,41 +118,54 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
     super.dispose();
   }
 
-  // ── filtering
+  // ── filtering (web UI 3.0: quick filters + field rules "เป็น / ไม่ใช่")
+  String get _me => context.read<AppConfig>().session.userId ?? '';
+  String get _filterKey => 'nx_cal_filter_${context.read<AppConfig>().prefsScope}';
+  CalFilterData _filterData = const CalFilterData();
+
   bool _passes(CalEvent e) {
     if (PendingEntityDeletes.instance.isPending('activity', e.id)) return false;
-    final q = _lq.q.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      final r = e.raw;
-      final hay = '${e.title} ${e.location} ${r['account_name'] ?? ''} ${r['contact_name'] ?? ''}'.toLowerCase();
-      if (!hay.contains(q)) return false;
-    }
-    if (_lq.has('scope', 'mine') && '${e.raw['smownerid'] ?? ''}' != (context.read<AppConfig>().session.userId ?? '')) return false;
-    final types = _lq.values('type');
-    if (types.isNotEmpty && !types.contains(e.type)) return false;
-    final statuses = _lq.values('status');
-    if (statuses.isNotEmpty && !statuses.contains(e.status)) return false;
-    final ci = _lq.values('checkin');
-    if (ci.isNotEmpty && !((ci.contains('done') && e.checkedIn) || (ci.contains('not') && !e.checkedIn))) return false;
-    return true;
+    return calMatches(e, _lq, me: _me);
+  }
+
+  void _applyFilter(NxListQuery next, {bool save = true}) {
+    setState(() => _lq = next);
+    _store.refreshFilter();
+    if (!save) return;
+    final key = _filterKey;
+    final raw = calFilterToJson(next.copyWith(q: ''));
+    SharedPreferences.getInstance().then((p) => p.setString(key, raw)).catchError((_) => false);
+  }
+
+  Future<void> _loadFilterData() async {
+    final api = context.read<AppConfig>().apiClient;
+    final me = _me;
+    final res = await Future.wait<List<Map<String, dynamic>>>([
+      api.getUsersCached().catchError((_) => <Map<String, dynamic>>[]),
+      api.getActivityLabels().catchError((_) => <Map<String, dynamic>>[]),
+    ]);
+    nxRememberUserPhotos(res[0], api.absoluteUrl);
+    if (!mounted) return;
+    _filterData = CalFilterData(users: res[0], labels: res[1], me: me, types: _filterData.types);
   }
 
   Future<void> _openFilter() async {
-    final all = _store.between(DateTime(1900), DateTime(2200));
-    final types = {for (final e in all) if (e.type.isNotEmpty) e.type}.toList()..sort();
-    final statuses = {for (final e in all) if (e.status.isNotEmpty) e.status}.toList()..sort();
-    final next = await showNxFilterSheet(context, query: _lq, groups: [
-      const NxFilterGroup(key: 'scope', label: 'ขอบเขต', multi: false, options: [NxFilterOption('mine', 'ของฉัน')]),
-      if (types.isNotEmpty) NxFilterGroup(key: 'type', label: 'ประเภท', options: [for (final t in types) NxFilterOption(t, activityTypeLabel(t))]),
-      if (statuses.isNotEmpty) NxFilterGroup(key: 'status', label: 'สถานะ', options: [for (final t in statuses) NxFilterOption(t, activityStatusLabel(t))]),
-      const NxFilterGroup(key: 'checkin', label: 'เช็คอิน', multi: false, options: [
-        NxFilterOption('done', 'เช็คอินแล้ว'),
-        NxFilterOption('not', 'ยังไม่เช็คอิน'),
-      ]),
-    ]);
+    final lookups = _filterData.users.isEmpty ? _loadFilterData() : Future<void>.value();
+    final (a, b) = _range;
+    final loaded = _store.rawBetween(a, b);
+    final types = {for (final e in loaded) if (e.type.isNotEmpty) e.type}.toList()..sort();
+    await lookups.timeout(const Duration(seconds: 4), onTimeout: () {});
+    if (!mounted) return;
+    final data = CalFilterData(users: _filterData.users, labels: _filterData.labels, me: _me, types: types);
+    final me = _me;
+    final next = await showCalFilterSheet(
+      context,
+      query: _lq,
+      data: data,
+      count: (q) => loaded.where((e) => !PendingEntityDeletes.instance.isPending('activity', e.id) && calMatches(e, q, me: me)).length,
+    );
     if (next == null || !mounted) return;
-    setState(() => _lq = next.copyWith(q: _lq.q));
-    _store.refreshFilter();
+    _applyFilter(next.copyWith(q: _lq.q));
   }
 
   // ── navigation between views
@@ -362,7 +379,7 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
     final session = context.select((AppConfig c) => c.session);
     final showIncoming = MenuAccess.allow(session, MenuAccess.incoming);
     final showPending = MenuAccess.allow(session, MenuAccess.pending);
-    final filterCount = _lq.activeFilterCount;
+    final filterCount = calFilterCount(_lq);
     final title = switch (_mode) {
       _CalMode.incoming => 'งานใกล้ถึง',
       _CalMode.pending => 'งานค้าง',

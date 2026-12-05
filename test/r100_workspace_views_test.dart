@@ -334,16 +334,16 @@ void main() {
       await _settle(tester, 10);
       expect(find.text('QA Tester (ฉัน)'), findsOneWidget, reason: 'names, not #5');
       expect(find.text('#5'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('wsf-opt-6')));
+      await tester.tap(find.byKey(const ValueKey('nxf-opt-6')));
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('wsf-pick-done')));
+      await tester.tap(find.byKey(const ValueKey('nxf-pick-done')));
       await _settle(tester, 10);
       expect(find.text('Nok'), findsOneWidget, reason: 'field summary');
       // Live count from the server (count_only).
       expect(a.calls.any((c) => c.path == '/api/workspace/items' && c.queryParameters['count_only'] == '1' && c.queryParameters['assignee_ids'] == '6'), isTrue);
       await tester.tap(find.byKey(const ValueKey('wsf-due-overdue')));
       await _settle(tester, 6);
-      await tester.tap(find.byKey(const ValueKey('wsf-apply')));
+      await tester.tap(find.byKey(const ValueKey('nxf-apply')));
       await _settle(tester, 10);
       final q = a.calls.lastWhere((c) => c.path == '/api/workspace/items' && c.queryParameters['count_only'] == null).queryParameters;
       expect(q['assignee_ids'], '6');
