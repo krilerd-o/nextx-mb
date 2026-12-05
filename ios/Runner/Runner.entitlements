@@ -16,5 +16,10 @@
 	<array>
 		<string>Default</string>
 	</array>
+	<!-- Home-screen widgets (NextxWidgets extension): the app writes the widget token + data here. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.moai.nextt.mobile</string>
+	</array>
 </dict>
 </plist>

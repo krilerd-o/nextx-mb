@@ -1,0 +1,202 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:nextx_mobile/core/app_config.dart';
+import 'package:nextx_mobile/core/device_widgets/device_widget_sync.dart';
+import 'package:nextx_mobile/core/recent_records.dart';
+import 'package:nextx_mobile/core/session_state.dart';
+import 'package:nextx_mobile/screens/dashboard/device_widget_help_sheet.dart';
+
+import 'support/fake_api.dart';
+
+/// Native side of "nx/device_widgets" (Android NxWidgetChannel.kt / iOS AppDelegate) as a fake.
+class _FakeNative {
+  List<String> placed = const ['today', 'recent'];
+  String? token;
+  final calls = <MethodCall>[];
+
+  Future<Object?> handle(MethodCall c) async {
+    calls.add(c);
+    final a = (c.arguments as Map?)?.cast<String, Object?>() ?? const {};
+    switch (c.method) {
+      case 'placed':
+        return placed;
+      case 'hasToken':
+        return token != null;
+      case 'configure':
+        token = a['token'] as String?;
+        return true;
+      case 'clear':
+        token = null;
+        return true;
+      case 'canPin':
+        return true;
+      case 'pin':
+        return a['id'] == 'today';
+      default:
+        return true;
+    }
+  }
+
+  List<String> get methods => [for (final c in calls) c.method];
+  MethodCall? last(String m) => calls.lastWhere((c) => c.method == m, orElse: () => const MethodCall('none'));
+}
+
+const _channel = MethodChannel('nx/device_widgets');
+
+/// Calls made by the widget code (AppConfig's own health check is not ours).
+List<String> keys(FakeNextxAdapter a) => [for (final k in a.callKeys) if (k != 'GET /api/health') k];
+
+const _session = SessionState(accessToken: 't', userId: '1', businessId: '7', displayName: 'QA', menusLoaded: true, menuKeys: ['attendance', 'calendar']);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late _FakeNative native;
+  late DeviceWidgetSync sync;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    native = _FakeNative();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, native.handle);
+    sync = DeviceWidgetSync.forTest(_channel);
+  });
+
+  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null));
+
+  AppConfig config(FakeNextxAdapter adapter) {
+    final c = AppConfig();
+    c.debugOverrideSession(_session);
+    c.apiClient.debugSetHttpAdapter(adapter);
+    return c;
+  }
+
+  Map<String, Object?> replies() => {
+        'POST /api/me/widget-token': {'token': 'nxw_abc', 'business_id': 7},
+        'GET /api/widgets/data': {
+          'list': [
+            {'id': 'today', 'template': 'stat', 'title': 'วันนี้', 'updated_at': '2026-12-05T01:00:00Z', 'deeplink': '/hr/attendance', 'stat': {'value': 'ยังไม่ลงเวลาเข้า'}, 'punch': {'state': 'in', 'label': 'เข้างาน'}},
+          ],
+        },
+        'DELETE /api/me/widget-token': {'revoked': 1},
+        'PUT /api/widgets/ai-summary': {'saved': true},
+      };
+
+  test('no widget on the phone → no token, no request (zero cost)', () async {
+    native.placed = const [];
+    final adapter = FakeNextxAdapter(replies());
+    final c = config(adapter);
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's');
+    expect(keys(adapter), isEmpty);
+    expect(native.methods, ['placed']);
+  });
+
+  test('first sync: mints a token once, configures native, pushes data for placed ids; next time no token call', () async {
+    final adapter = FakeNextxAdapter(replies());
+    final c = config(adapter);
+    await RecentRecords.instance.add('s', module: 'account', id: '5', title: 'ACME');
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's');
+    expect(keys(adapter), ['POST /api/me/widget-token', 'GET /api/widgets/data']);
+    final tokenCall = adapter.calls.firstWhere((c) => c.path == '/api/me/widget-token');
+    expect((tokenCall.data as Map)['platform'], isNotEmpty);
+    expect(((tokenCall.data as Map)['device_id'] as String).length, 32);
+    expect(adapter.calls.firstWhere((c) => c.path == '/api/widgets/data').queryParameters['ids'], 'today,recent');
+    expect(native.token, 'nxw_abc');
+    expect((native.last('configure')!.arguments as Map)['baseUrl'], 'https://x.test');
+    final saved = jsonDecode((native.last('saveData')!.arguments as Map)['list'] as String) as List;
+    expect(saved.single['id'], 'today');
+    final recent = jsonDecode((native.last('saveRecent')!.arguments as Map)['rows'] as String) as List;
+    expect(recent.first, {'title': 'ACME', 'sub': 'บัญชี', 'deeplink': '/crm/account/5'});
+
+    // within a minute: nothing; forced (pull to refresh): data only, same token
+    adapter.calls.clear();
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's');
+    expect(keys(adapter), isEmpty, reason: 'debounced');
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's', force: true);
+    expect(keys(adapter), ['GET /api/widgets/data']);
+  });
+
+  test('charts: the allowed list goes to the phone picker even before a widget is placed; chart keys are fetched like sections', () async {
+    native.placed = const [];
+    final adapter = FakeNextxAdapter(replies());
+    final c = config(adapter);
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's', allowedCharts: const ['chart_activity']);
+    expect((native.last('setCharts')!.arguments as Map)['allowed'], ['chart_activity']);
+    expect(keys(adapter), isEmpty);
+    native.placed = const ['today', 'chart_activity:week'];
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's', force: true);
+    expect(adapter.calls.firstWhere((c) => c.path == '/api/widgets/data').queryParameters['ids'], 'today,chart_activity:week');
+  });
+
+  test('another business → a new token for it', () async {
+    final adapter = FakeNextxAdapter(replies());
+    final c = config(adapter);
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's');
+    adapter.calls.clear();
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '8', recentScope: 's', force: true);
+    expect(keys(adapter).first, 'POST /api/me/widget-token');
+  });
+
+  test('logout revokes the token and empties the widgets; AI summary only when that widget is placed', () async {
+    final adapter = FakeNextxAdapter(replies());
+    final c = config(adapter);
+    await sync.saveAiSummary(c.apiClient, '- a');
+    expect(keys(adapter), isEmpty, reason: 'ai widget not placed');
+    native.placed = const ['ai'];
+    await sync.saveAiSummary(c.apiClient, '- a\n- b');
+    expect(keys(adapter), ['PUT /api/widgets/ai-summary']);
+    expect((adapter.calls.lastWhere((c) => c.path == '/api/widgets/ai-summary').data as Map)['text'], '- a\n- b');
+
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's');
+    adapter.calls.clear();
+    await sync.signOut(c.apiClient);
+    expect(keys(adapter), ['DELETE /api/me/widget-token']);
+    expect(native.token, isNull);
+    expect(native.methods, contains('clear'));
+  });
+
+  test('deep links for records opened from the widget', () {
+    expect(DeviceWidgetSync.recordDeepLink('lead', '3'), '/crm/lead/3');
+    expect(DeviceWidgetSync.recordDeepLink('job', '9'), '/jobs/9');
+    expect(DeviceWidgetSync.recordDeepLink('activity', '4'), '/calendar/4');
+  });
+
+  testWidgets('help sheet lists the allowed widgets and pins one (Android)', (tester) async {
+    final adapter = FakeNextxAdapter(replies());
+    final c = config(adapter);
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: c,
+      child: MaterialApp(
+        home: Builder(builder: (ctx) => Scaffold(body: TextButton(onPressed: () => showDeviceWidgetHelp(ctx, sync: sync, isIos: false), child: const Text('open')))),
+      ),
+    ));
+    await tester.pump();
+    c.debugOverrideSession(_session); // the secure-storage load ran after the first override
+    await tester.pump();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('device-widget-help')), findsOneWidget);
+    expect(find.byKey(const ValueKey('device-widget-today')), findsOneWidget, reason: 'attendance menu');
+    expect(find.byKey(const ValueKey('device-widget-upcoming')), findsOneWidget, reason: 'calendar menu');
+    expect(find.byKey(const ValueKey('device-widget-sales')), findsNothing, reason: 'no deal / quotation menu');
+    await tester.tap(find.byKey(const ValueKey('device-widget-pin-today')));
+    await tester.pumpAndSettle();
+    expect((native.last('pin')!.arguments as Map)['id'], 'today');
+    // charts: only the allowed ones, pinned with their default period
+    expect(find.byKey(const ValueKey('device-widget-chart_activity')), findsOneWidget, reason: 'calendar menu');
+    expect(find.byKey(const ValueKey('device-widget-chart_won')), findsNothing, reason: 'no deal menu');
+    await tester.ensureVisible(find.byKey(const ValueKey('device-widget-pin-chart_activity')));
+    await tester.tap(find.byKey(const ValueKey('device-widget-pin-chart_activity')));
+    await tester.pumpAndSettle();
+    expect((native.last('pin')!.arguments as Map)['id'], 'chart_activity:week');
+  });
+}

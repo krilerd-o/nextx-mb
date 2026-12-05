@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- 0 = visible, 8 = gone: the light bitmap shows in light mode -->
+  <integer name="nx_vis_light">0</integer>
+  <integer name="nx_vis_dark">8</integer>
+</resources>

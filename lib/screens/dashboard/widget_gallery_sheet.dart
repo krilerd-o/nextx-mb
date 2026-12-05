@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
+import '../../core/device_widgets/device_widget_sync.dart';
 import '../../core/home_layout.dart';
 import '../../core/i18n.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_sliding_segmented.dart';
 import '../../widgets/nx_surface_card.dart';
+import 'device_widget_help_sheet.dart';
 import 'home_charts.dart';
 import 'home_widgets.dart';
 
@@ -77,6 +79,23 @@ class _GalleryState extends State<_Gallery> {
         const SizedBox(height: 10),
         Text(tr('แตะ "เพิ่ม" แล้ววิดเจ็ตจะไปอยู่ท้ายหน้าหลัก ลากเพื่อจัดตำแหน่งได้'),
             maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        if (DeviceWidgetSync.instance.supported)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Material(
+              color: cs.primaryContainer.withValues(alpha: .5),
+              borderRadius: BorderRadius.circular(14),
+              child: ListTile(
+                key: const ValueKey('gallery-device-widgets'),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                leading: Icon(NxI.squaresFour, color: cs.primary),
+                title: Text(tr('วิดเจ็ตบนหน้าจอโทรศัพท์'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(tr('ดูงานและลงเวลาได้จากหน้าจอโฮม ไม่ต้องเปิดแอป'), maxLines: 2),
+                trailing: Icon(NxI.caretRight, color: cs.onSurfaceVariant),
+                onTap: () => showDeviceWidgetHelp(context),
+              ),
+            ),
+          ),
         if (byGroup.isEmpty)
           Padding(
             key: const ValueKey('gallery-empty'),

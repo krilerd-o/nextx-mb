@@ -2066,6 +2066,32 @@ class ApiClient {
     return _dataMap(await _send('GET', '/api/home/work', query: {'bucket': bucket, 'limit': '$limit'}));
   }
 
+  // ——— Home-screen widgets (วิดเจ็ตบนหน้าจอโทรศัพท์) ———
+
+  /// `POST /api/me/widget-token` → raw `nxw_…` token for the phone's widgets (read + clock in/out
+  /// only; accepted by /api/widgets/* alone). A new one replaces this device's older token.
+  Future<String?> createWidgetToken({required String deviceId, required String platform}) async {
+    final data = _dataMap(await _send('POST', '/api/me/widget-token', data: {'device_id': deviceId, 'platform': platform}));
+    final t = data['token'];
+    return t is String && t.isNotEmpty ? t : null;
+  }
+
+  /// `DELETE /api/me/widget-token` (logout): the widgets on this device stop reading data.
+  Future<void> revokeWidgetToken({required String deviceId}) async {
+    await _send('DELETE', '/api/me/widget-token', data: {'device_id': deviceId});
+  }
+
+  /// `GET /api/widgets/data?ids=` — the same payloads the widgets draw (app session works too).
+  Future<List<Map<String, dynamic>>> getWidgetData(List<String> ids, {String lang = 'th'}) async {
+    final data = _dataMap(await _send('GET', '/api/widgets/data', query: {'ids': ids.join(','), 'lang': lang}));
+    return extractMapList(data['list']);
+  }
+
+  /// `PUT /api/widgets/ai-summary` — Isaac's summary for the ไอแซคแนะนำ widget.
+  Future<void> saveWidgetAiSummary(String text, {String lang = 'th'}) async {
+    await _send('PUT', '/api/widgets/ai-summary', data: {'text': text, 'lang': lang});
+  }
+
   Future<Map<String, dynamic>> getNotificationSummary() async {
     return _dataMap(await _send('GET', '/api/notifications/summary'));
   }

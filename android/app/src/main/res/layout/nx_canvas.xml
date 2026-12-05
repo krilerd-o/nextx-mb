@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home-screen widget drawn as the app's Home card: one bitmap per theme (the night resource picks which one shows)
+     plus up to 16 tap areas placed over the drawn buttons / rows with setViewPadding (NxWidgetRenderer). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/nx_root"
+  android:layout_width="match_parent" android:layout_height="match_parent">
+  <ImageView android:id="@+id/nx_img_light" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:scaleType="fitXY" android:visibility="@integer/nx_vis_light" android:importantForAccessibility="no" />
+  <ImageView android:id="@+id/nx_img_dark" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:scaleType="fitXY" android:visibility="@integer/nx_vis_dark" android:importantForAccessibility="no" />
+  <FrameLayout android:id="@+id/nx_hot1" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot1_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot2" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot2_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot3" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot3_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot4" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot4_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot5" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot5_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot6" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot6_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot7" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot7_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot8" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot8_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot9" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot9_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot10" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot10_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot11" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot11_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot12" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot12_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot13" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot13_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot14" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot14_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot15" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot15_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+  <FrameLayout android:id="@+id/nx_hot16" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+    <FrameLayout android:id="@+id/nx_hot16_tap" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/nx_hot_ripple" />
+  </FrameLayout>
+</FrameLayout>

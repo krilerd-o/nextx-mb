@@ -6334,6 +6334,20 @@ const Map<String, String> enStrings = {
   'เป็น': 'Is',
   'ไม่เป็น': 'Is not',
   'จะส่งเมื่อออนไลน์': 'Will send when online',
+  'ลีด': 'Lead',
+  'วิดเจ็ตบนหน้าจอโทรศัพท์': 'Phone home-screen widgets',
+  'กดค้างที่พื้นที่ว่างบนหน้าจอโฮม แล้วแตะ "แก้ไข" › "เพิ่มวิดเจ็ต"': 'Touch and hold an empty area of the Home Screen, then tap "Edit" › "Add Widget"',
+  'ค้นหา "MOAI NEXT" แล้วเลือกวิดเจ็ตที่ต้องการ': 'Search for "MOAI NEXT" and pick a widget',
+  'แตะ "เพิ่มวิดเจ็ต" — ข้อมูลอัปเดตเองทุก ~30 นาที และทันทีเมื่อเปิดแอป': 'Tap "Add Widget" — it updates by itself about every 30 minutes, and right away when you open the app',
+  'แตะ "เพิ่มลงหน้าจอ" ที่วิดเจ็ตด้านล่าง หรือกดค้างที่หน้าจอโฮม › วิดเจ็ต › MOAI NEXT': 'Tap "Add to home screen" below, or touch and hold the home screen › Widgets › MOAI NEXT',
+  'ลากไปวางตำแหน่งที่ต้องการ ปรับขนาดได้': 'Drag it where you want it; it can be resized',
+  'ข้อมูลอัปเดตเองทุก 15 นาที และทันทีเมื่อเปิดแอป': 'It updates by itself every 15 minutes, and right away when you open the app',
+  'เพิ่มวิดเจ็ต NEXTX บนหน้าจอโฮมของโทรศัพท์ ดูงาน นัดหมาย และลงเวลาได้โดยไม่ต้องเปิดแอป': 'Add NEXTX widgets to your phone\'s home screen to see work and appointments and clock in without opening the app',
+  'วิดเจ็ต "ลงเวลา": แตะปุ่มเข้างาน/ออกงาน แอปจะเปิดและลงเวลาให้ทันที แล้วปิดหน้าต่างเอง': '"Clock in" widget: tap Clock in/out and the app opens, clocks you in at once and closes the window by itself',
+  'วิดเจ็ต "ลงเวลา": แตะปุ่มเข้างาน/ออกงานครั้งเดียว ลงเวลาได้เลยโดยไม่ต้องเปิดแอป': '"Clock in" widget: one tap on Clock in/out clocks you in without opening the app',
+  'กดค้างที่หน้าจอโฮม › วิดเจ็ต › MOAI NEXT': 'Touch and hold the home screen › Widgets › MOAI NEXT',
+  'เพิ่มลงหน้าจอ': 'Add to home screen',
+  'ดูงานและลงเวลาได้จากหน้าจอโฮม ไม่ต้องเปิดแอป': 'See work and clock in from the home screen, without opening the app',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
