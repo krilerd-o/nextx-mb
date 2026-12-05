@@ -6333,6 +6333,7 @@ const Map<String, String> enStrings = {
   'วันที่นัด': 'Date',
   'เป็น': 'Is',
   'ไม่เป็น': 'Is not',
+  'จะส่งเมื่อออนไลน์': 'Will send when online',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7181,4 +7182,6 @@ const Map<String, String> enHistory = {
   '{} จาก {} ดาว': '{} of {} stars',
   '{} รอบ': '{} rounds',
   'สร้างเคสติดตาม {} แล้ว': 'Follow-up case {} created',
+  'อยู่ในพื้นที่ {}': 'At {}',
+  'นอกพื้นที่ {}': 'Outside {}',
 };

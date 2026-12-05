@@ -50,14 +50,68 @@ class PunchResult {
   final Map<String, dynamic>? location;
 }
 
+/// How long the ✓ stays before the sheet closes by itself (tests shorten it).
+abstract final class PunchSheetTiming {
+  static Duration autoClose = const Duration(milliseconds: 1100);
+  static Duration autoCloseQueued = const Duration(milliseconds: 2200);
+}
+
 /// "ลงเวลาเข้า / ออก" window: live map, date-time, coordinates and address,
-/// optional photos (camera or gallery), confirm, then a success screen.
+/// optional photos (camera or gallery), confirm, then a short ✓ that closes
+/// by itself — the summary stays in a snackbar ("ดู" reopens the details).
+/// A failed photo upload keeps the sheet open so the user sees it.
 /// [clockedInAt] (clocking out) shows how long the user has worked.
-Future<PunchResult?> showAttendancePunchSheet(BuildContext context, {required bool clockIn, DateTime? clockedInAt, LocationService? location}) {
-  return showNxSnapSheet<PunchResult>(
+/// [autoConfirm] (quick punch from the home-screen widget): punch as soon as a
+/// location is found, no review step.
+Future<PunchResult?> showAttendancePunchSheet(BuildContext context, {required bool clockIn, DateTime? clockedInAt, LocationService? location, bool autoConfirm = false}) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final navigator = Navigator.maybeOf(context);
+  final r = await showNxSnapSheet<PunchResult>(
     context: context,
     snaps: const [0.92],
-    builder: (ctx, controller) => _PunchBody(clockIn: clockIn, clockedInAt: clockedInAt, location: location ?? LocationService(), controller: controller),
+    builder: (ctx, controller) => _PunchBody(clockIn: clockIn, clockedInAt: clockedInAt, location: location ?? LocationService(), controller: controller, autoConfirm: autoConfirm),
+  );
+  if (r != null && messenger != null && messenger.mounted) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        key: const ValueKey('punch-snack'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 5),
+        content: Text(punchSummaryText(r)),
+        action: SnackBarAction(
+          label: tr('ดู'),
+          onPressed: () {
+            final ctx = navigator?.context;
+            if (ctx != null && ctx.mounted) showPunchResultSheet(ctx, r, clockedInAt: clockedInAt);
+          },
+        ),
+      ));
+  }
+  return r;
+}
+
+/// One line for the snackbar: "ลงเวลาเข้า 08:52 · +5 คะแนน · อยู่ในพื้นที่ สำนักงาน".
+String punchSummaryText(PunchResult r) {
+  final verb = r.clockIn ? 'ลงเวลาเข้า' : 'ลงเวลาออก';
+  final parts = <String>[r.queued ? '${tr('บันทึก$verbไว้แล้ว')} ${hmOf(toThai(r.at))}' : '${tr(verb)} ${hmOf(toThai(r.at))}'];
+  final pts = r.points == null ? 0 : pointsInt(r.points!['total']);
+  if (pts > 0) parts.add(tr('+$pts คะแนน'));
+  final loc = r.location;
+  if (loc != null && loc['place'] is Map) {
+    final place = '${(loc['place'] as Map)['name'] ?? ''}';
+    parts.add(loc['inside'] == true ? tr('อยู่ในพื้นที่ $place') : tr('นอกพื้นที่ $place'));
+  }
+  if (r.queued) parts.add(tr('จะส่งเมื่อออนไลน์'));
+  return parts.join(' · ');
+}
+
+/// The success details again (snackbar "ดู").
+Future<void> showPunchResultSheet(BuildContext context, PunchResult r, {DateTime? clockedInAt}) {
+  return showNxSnapSheet<void>(
+    context: context,
+    snaps: const [0.7, 0.92],
+    builder: (ctx, controller) => PunchSuccessView(result: r, clockedInAt: clockedInAt, controller: controller, onDone: () => Navigator.pop(ctx)),
   );
 }
 
@@ -89,8 +143,9 @@ Future<int> uploadPunchPhotos(ApiClient api, List<XFile> photos, {required bool 
 enum _Step { locating, review, sending, done, failed }
 
 class _PunchBody extends StatefulWidget {
-  const _PunchBody({required this.clockIn, required this.location, required this.controller, this.clockedInAt});
+  const _PunchBody({required this.clockIn, required this.location, required this.controller, this.clockedInAt, this.autoConfirm = false});
   final bool clockIn;
+  final bool autoConfirm;
   final DateTime? clockedInAt;
   final LocationService location;
   final ScrollController controller;
@@ -106,6 +161,7 @@ class _PunchBodyState extends State<_PunchBody> {
   final List<XFile> _photos = [];
   DateTime _now = thaiNow();
   Timer? _clock;
+  Timer? _autoClose;
   PunchResult? _result;
   List<Map<String, dynamic>> _places = const [];
 
@@ -137,6 +193,7 @@ class _PunchBodyState extends State<_PunchBody> {
   @override
   void dispose() {
     _clock?.cancel();
+    _autoClose?.cancel();
     super.dispose();
   }
 
@@ -152,6 +209,7 @@ class _PunchBodyState extends State<_PunchBody> {
           _fix = fix;
           _step = _Step.review;
         });
+        if (widget.autoConfirm) unawaited(_confirm());
       }
     } catch (e) {
       if (mounted) {
@@ -218,6 +276,7 @@ class _PunchBodyState extends State<_PunchBody> {
         );
         _step = _Step.done;
       });
+      _scheduleAutoClose();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -226,6 +285,15 @@ class _PunchBodyState extends State<_PunchBody> {
         });
       }
     }
+  }
+
+  /// Close by itself once the ✓ has played — except when a photo failed (the user must see it).
+  void _scheduleAutoClose() {
+    final r = _result;
+    if (r == null || (r.photoError && !r.queued)) return;
+    _autoClose = Timer(r.queued ? PunchSheetTiming.autoCloseQueued : PunchSheetTiming.autoClose, () {
+      if (mounted && _step == _Step.done) Navigator.of(context).pop(r);
+    });
   }
 
   @override
@@ -430,14 +498,35 @@ class _PunchBodyState extends State<_PunchBody> {
     );
   }
 
-  Widget _success(BuildContext context) {
+  Widget _success(BuildContext context) => PunchSuccessView(
+        result: _result!,
+        clockedInAt: widget.clockedInAt,
+        controller: widget.controller,
+        onDone: () {
+          _autoClose?.cancel();
+          Navigator.pop(context, _result);
+        },
+      );
+}
+
+/// ✓ + what was recorded (points, place, time, photos).
+class PunchSuccessView extends StatelessWidget {
+  const PunchSuccessView({super.key, required this.result, required this.onDone, this.clockedInAt, this.controller});
+  final PunchResult result;
+  final DateTime? clockedInAt;
+  final ScrollController? controller;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final r = _result!;
+    final r = result;
+    final verb = r.clockIn ? 'ลงเวลาเข้า' : 'ลงเวลาออก';
     final color = r.queued ? cs.tertiary : (r.clockIn ? const Color(0xFF16A34A) : const Color(0xFFEA580C));
     return ListView(
       key: const ValueKey('punch-done'),
-      controller: widget.controller,
+      controller: controller,
       padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
         Center(
@@ -460,7 +549,7 @@ class _PunchBodyState extends State<_PunchBody> {
         ),
         const SizedBox(height: 18),
         Text(
-          tr(r.queued ? 'บันทึก$_verbไว้แล้ว' : '$_verbสำเร็จ'),
+          tr(r.queued ? 'บันทึก$verbไว้แล้ว' : '$verbสำเร็จ'),
           textAlign: TextAlign.center,
           style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
         ),
@@ -495,8 +584,8 @@ class _PunchBodyState extends State<_PunchBody> {
         CheckInfoRow(icon: NxI.clock, label: 'เวลา', value: thaiDateTime(toThai(r.at)), strong: true),
         CheckInfoRow(icon: NxI.crosshair, label: 'พิกัด', value: '${r.lat.toStringAsFixed(6)}, ${r.lng.toStringAsFixed(6)}'),
         if ((r.address ?? '').isNotEmpty) CheckInfoRow(icon: NxI.mapPin, label: 'สถานที่', value: r.address!),
-        if (!r.clockIn && widget.clockedInAt != null)
-          CheckInfoRow(icon: NxI.timer, label: 'รวมเวลาทำงาน', value: stayDuration(widget.clockedInAt!, toThai(r.at))),
+        if (!r.clockIn && clockedInAt != null)
+          CheckInfoRow(icon: NxI.timer, label: 'รวมเวลาทำงาน', value: stayDuration(clockedInAt!, toThai(r.at))),
         if (r.queued) const CheckInfoRow(icon: NxI.star, label: 'คะแนน', value: 'คะแนนจะคำนวณเมื่อซิงค์'),
         if (r.photos > 0) CheckInfoRow(icon: NxI.image, label: 'รูปถ่าย', value: '${r.photos} รูป · เก็บใน ไฟล์ › หลักฐานลงเวลา'),
         if (r.photoError)
@@ -510,7 +599,7 @@ class _PunchBodyState extends State<_PunchBody> {
         FilledButton(
           key: const ValueKey('punch-finish'),
           style: FilledButton.styleFrom( minimumSize: const Size.fromHeight(52)),
-          onPressed: () => Navigator.pop(context, r),
+          onPressed: onDone,
           child: Text(tr('เสร็จสิ้น')),
         ),
       ],
