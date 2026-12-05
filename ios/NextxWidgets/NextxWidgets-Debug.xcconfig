@@ -1,0 +1,3 @@
+// Widget Extension (NextxWidgets) — Debug. Shares the app's Flutter values (version, team) and Secrets.
+#include "../Flutter/Debug.xcconfig"
+PROVISIONING_PROFILE_SPECIFIER = $(NX_WIDGET_PROFILE_SPECIFIER)
