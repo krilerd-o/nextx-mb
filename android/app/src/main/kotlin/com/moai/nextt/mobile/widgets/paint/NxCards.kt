@@ -197,7 +197,8 @@ class NxCardPainter(private val fonts: NxFonts, private val theme: NxTheme) {
             p.rrect(r, h / 2, if (on) theme.primary else theme.chipBg)
             p.stroke(r, h / 2, if (on) theme.primary else theme.chipBorder, 1f)
             p.text(label, cx + 16f, top + (h - p.lineHeight(label, s)) / 2, s)
-            hot(r, b.optJSONArray("links")?.optString(i))
+            // A chip cut off by the edge is not tappable: the user cannot see what it picks.
+            if (r.right <= x + w) hot(r, b.optJSONArray("links")?.optString(i))
             cx += cw + 6f
             if (cx > x + w) break
         }
@@ -507,7 +508,8 @@ class NxCardPainter(private val fonts: NxFonts, private val theme: NxTheme) {
             } else {
                 p.text(it.optString("mine"), cx + 14f, ty, p.labelSmall(alpha(theme.onSurfaceVariant, 0.8f)))
             }
-            hot(card, it.optString("link"))
+            // Only a card that is fully on the widget opens its page; a peeking one just hints at more.
+            if (card.right <= x + w + 0.5f) hot(card, it.optString("link"))
         }
         p.c.restore()
         return h + 8f
@@ -537,7 +539,7 @@ class NxCardPainter(private val fonts: NxFonts, private val theme: NxTheme) {
                 val ts = p.labelSmall(theme.onSurfaceVariant)
                 p.text(time, cx + 12f, y + h - 12f - p.lineHeight(time, ts), ts, 124f)
             }
-            hot(card, it.optString("link"))
+            if (card.right <= x + w + 0.5f) hot(card, it.optString("link"))
         }
         p.c.restore()
         return h + 24f
