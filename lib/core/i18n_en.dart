@@ -6348,6 +6348,8 @@ const Map<String, String> enStrings = {
   'กดค้างที่หน้าจอโฮม › วิดเจ็ต › MOAI NEXT': 'Touch and hold the home screen › Widgets › MOAI NEXT',
   'เพิ่มลงหน้าจอ': 'Add to home screen',
   'ดูงานและลงเวลาได้จากหน้าจอโฮม ไม่ต้องเปิดแอป': 'See work and clock in from the home screen, without opening the app',
+  'เลือกวิดเจ็ต "กราฟ NEXTX" แล้วกดค้างที่วิดเจ็ต › "แก้ไขวิดเจ็ต" เพื่อเลือกกราฟและช่วงเวลา': 'Add the "NEXTX chart" widget, then touch and hold it › "Edit widget" to choose the chart and period',
+  'เลือกกราฟและช่วงเวลาได้ตอนเพิ่ม และแตะป้ายช่วงเวลาบนวิดเจ็ตเพื่อเปลี่ยนภายหลัง': 'Choose the chart and period when you add it, and tap the period label on the widget to change it later',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

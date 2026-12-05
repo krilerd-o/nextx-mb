@@ -112,7 +112,14 @@ void main() {
     final saved = jsonDecode((native.last('saveData')!.arguments as Map)['list'] as String) as List;
     expect(saved.single['id'], 'today');
     final recent = jsonDecode((native.last('saveRecent')!.arguments as Map)['rows'] as String) as List;
-    expect(recent.first, {'title': 'ACME', 'sub': 'บัญชี', 'deeplink': '/crm/account/5'});
+    expect(recent.first, containsPair('title', 'ACME'));
+    expect(recent.first, containsPair('sub', 'บัญชี'));
+    expect(recent.first, containsPair('deeplink', '/crm/account/5'));
+    // Drawn like the Home "เปิดล่าสุด" card: module icon, colour, label, time and link.
+    expect(recent.first, containsPair('icon', isNotEmpty));
+    expect(recent.first, containsPair('color', startsWith('#')));
+    expect(recent.first, containsPair('link', '/crm/account/5'));
+    expect(recent.first.keys, containsAll(['label', 'time']));
 
     // within a minute: nothing; forced (pull to refresh): data only, same token
     adapter.calls.clear();
