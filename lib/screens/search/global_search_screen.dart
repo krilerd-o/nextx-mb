@@ -77,6 +77,7 @@ const _commands = [
   _Command('รายการลาของฉัน', NxI.calendarCheck, AppRoutes.leaveList, ['ลา', 'leave'], menu: MenuAccess.leave),
   _Command('ปฏิทินกิจกรรม', NxI.calendarBlank, AppRoutes.calendar, ['ปฏิทิน', 'นัด', 'กิจกรรม', 'calendar'], menu: MenuAccess.calendar),
   _Command('รออนุมัติ', NxI.checkCircle, AppRoutes.approvals, ['อนุมัติ', 'approve'], menu: MenuAccess.pendingApprovals),
+  _Command('แคมป์', NxI.hash, AppRoutes.campHome, ['แคมป์', 'camp', 'ช่อง', 'slack', 'เธรด'], menu: MenuAccess.camp),
   _Command('แชท', NxI.chatCircle, AppRoutes.chatHome, ['แชท', 'ข้อความ', 'chat'], menu: MenuAccess.chat),
   _Command('อีเมล', NxI.envelope, AppRoutes.mail, ['เมล', 'อีเมล', 'mail'], menu: MenuAccess.mailbox),
   _Command('ไฟล์', NxI.folder, AppRoutes.files, ['ไฟล์', 'เอกสาร', 'file'], menu: MenuAccess.files),

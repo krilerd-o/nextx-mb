@@ -1,0 +1,744 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/app_config.dart';
+import '../../core/chat_format.dart';
+import '../../core/chat_list_filter.dart';
+import '../../core/i18n.dart';
+import '../../core/nx_breakpoint.dart';
+import '../../core/nx_page_route.dart';
+import '../../core/nx_swr_cache.dart';
+import '../../services/api_client.dart';
+import '../../services/chat_presence.dart';
+import '../../services/realtime_service.dart';
+import '../../widgets/nx_app_header.dart';
+import '../../widgets/nx_avatar.dart';
+import '../../widgets/nx_cached_future.dart';
+import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_overlay_panel.dart';
+import '../../widgets/nx_refresh.dart';
+import '../../widgets/nx_scroll_scaffold.dart';
+import '../../widgets/nx_skeleton.dart';
+import '../../widgets/nx_split_view.dart';
+import '../chat/chat_activity_screen.dart';
+import '../chat/chat_home_screen.dart' show isChatListEvent;
+import '../chat/chat_saved_screen.dart';
+import '../chat/chat_search_screen.dart';
+import '../chat/home/chat_create.dart';
+import '../chat/home/chat_list_widgets.dart';
+import 'camp_channel.dart';
+import 'camp_lists.dart';
+import 'camp_sheets.dart';
+
+enum CampView { all, unread, mentions }
+
+/// แคมป์ — a Slack-style workspace over the same chat rooms: shortcuts
+/// (threads, mentions & reactions, saved, drafts, files), collapsible
+/// starred / channels / direct-message sections, browse & create channels,
+/// my status, and channel tools (Canvas, bookmarks, AI summary).
+class CampHomeScreen extends StatefulWidget {
+  const CampHomeScreen({super.key});
+
+  @override
+  State<CampHomeScreen> createState() => _CampHomeScreenState();
+}
+
+class _CampHomeScreenState extends State<CampHomeScreen> {
+  var _revision = 0;
+  var _view = CampView.all;
+  final _collapsed = <String>{};
+  Map<String, dynamic>? _selected;
+  List<Map<String, dynamic>> _rooms = const [];
+  List<Map<String, dynamic>> _mentions = const [];
+  Map<String, int> _mentionCounts = const {};
+  int _drafts = 0;
+  final Map<String, Map<String, dynamic>> _overrides = {};
+  StreamSubscription<RealtimeEvent>? _sub;
+  StreamSubscription<RealtimeEvent>? _reconnect;
+  Timer? _debounce;
+
+  ApiClient get _api => context.read<AppConfig>().apiClient;
+  bool get _v3 => context.read<AppConfig>().serverInfo?.has('chat_v3') ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = RealtimeService.instance.events.where(isChatListEvent).listen((_) {
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(milliseconds: 1200), _reload);
+    });
+    _reconnect = RealtimeService.instance.on(RealtimeService.connectedEvent).listen((_) => _reload());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ChatPresence.instance.ensure(_api);
+      _loadExtras();
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _reconnect?.cancel();
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _overrides.clear();
+      _revision++;
+    });
+    _loadExtras();
+  }
+
+  Future<void> _loadExtras() async {
+    final scope = context.read<AppConfig>().businessScope;
+    CampDraftsScreen.load(scope)
+        .then((d) {
+          if (mounted) setState(() => _drafts = d.length);
+        })
+        .catchError((_) {});
+    if (!_v3) return;
+    try {
+      final list = await _api.getChatMentions(limit: 60);
+      if (!mounted) return;
+      setState(() {
+        _mentions = list;
+        _mentionCounts = chatUnreadMentionCounts(list, _rooms);
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _open(Map<String, dynamic> room, {String? focus}) async {
+    final id = '${room['id']}';
+    setState(() {
+      _overrides[id] = {...?_overrides[id], 'unread_count': 0};
+      _mentionCounts = {..._mentionCounts}..remove(id);
+    });
+    if (NxBreakpoint.of(context).twoPane && focus == null) {
+      setState(() => _selected = room);
+      return;
+    }
+    await nxPush<void>(context, CampChannelScreen(room: room, focusMessageId: focus));
+    _reload();
+  }
+
+  void _openFrom(BuildContext _, Map<String, dynamic> room, String? focus) => _open(room, focus: focus);
+
+  Future<void> _go(Widget page) async {
+    await nxPush<void>(context, page);
+    _reload();
+  }
+
+  Future<void> _newChannel() async {
+    final room = await showCampCreateChannel(context);
+    if (room == null || !mounted) return;
+    _reload();
+    if (room['id'] != null) await _open(room);
+  }
+
+  Future<void> _newDm() async {
+    final room = await ChatCreate.newDm(context);
+    if (room != null && mounted) await _open(room);
+  }
+
+  Future<void> _composeMenu() async {
+    final pick = await showNxBlurPanel<String>(
+      context: context,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(key: const ValueKey('camp-new-dm'), leading: const Icon(NxI.user), title: Text(tr('ข้อความส่วนตัวใหม่')), onTap: () => Navigator.pop(ctx, 'dm')),
+            ListTile(key: const ValueKey('camp-new-group'), leading: const Icon(NxI.users), title: Text(tr('คุยกลุ่มย่อย')), onTap: () => Navigator.pop(ctx, 'group')),
+            ListTile(key: const ValueKey('camp-new-channel'), leading: const Icon(NxI.hash), title: Text(tr('สร้างช่องใหม่')), onTap: () => Navigator.pop(ctx, 'channel')),
+            if (_v3) ListTile(key: const ValueKey('camp-browse'), leading: const Icon(NxI.globe), title: Text(tr('เรียกดูช่อง')), onTap: () => Navigator.pop(ctx, 'browse')),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || pick == null) return;
+    switch (pick) {
+      case 'dm':
+        await _newDm();
+      case 'group':
+        final room = await ChatCreate.newGroup(context);
+        if (room != null && mounted) {
+          _reload();
+          if (room['id'] != null) await _open(room);
+        }
+      case 'channel':
+        await _newChannel();
+      case 'browse':
+        await _go(const CampBrowseChannelsScreen());
+    }
+  }
+
+  Future<void> _roomMenu(Map<String, dynamic> r) async {
+    final id = '${r['id']}';
+    final starred = r['starred'] == true, muted = r['muted'] == true;
+    final canLeave = _v3 && !chatRoomIsDm(r) && r['is_general'] != true && r['is_general'] != 1;
+    final pick = await showNxBlurPanel<String>(
+      context: context,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(campRoomLabel(r), style: Theme.of(ctx).textTheme.titleMedium),
+            ),
+            ListTile(leading: Icon(starred ? NxI.starFill : NxI.star), title: Text(tr(starred ? 'เลิกติดดาว' : 'ติดดาว')), onTap: () => Navigator.pop(ctx, 'star')),
+            ListTile(leading: Icon(muted ? NxI.bell : NxI.bellSlash), title: Text(tr(muted ? 'เปิดเสียงแจ้งเตือน' : 'ปิดเสียงแจ้งเตือน')), onTap: () => Navigator.pop(ctx, 'mute')),
+            if (chatUnread(r) > 0) ListTile(leading: const Icon(NxI.checks), title: Text(tr('ทำเครื่องหมายว่าอ่านแล้ว')), onTap: () => Navigator.pop(ctx, 'read')),
+            if (canLeave)
+              ListTile(
+                key: const ValueKey('camp-room-leave'),
+                leading: Icon(NxI.signOut, color: Theme.of(ctx).colorScheme.error),
+                title: Text(tr('ออกจากช่อง'), style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                onTap: () => Navigator.pop(ctx, 'leave'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    try {
+      switch (pick) {
+        case 'star':
+          setState(() => _overrides[id] = {...?_overrides[id], 'starred': !starred});
+          await _api.setChatRoomStarred(id, !starred);
+        case 'mute':
+          setState(() => _overrides[id] = {...?_overrides[id], 'muted': !muted});
+          await _api.setChatRoomMuted(id, !muted);
+        case 'read':
+          final last = r['last_message'] is Map ? '${(r['last_message'] as Map)['id']}' : null;
+          if (last != null) await _api.markChatRead(id, last);
+          setState(() {
+            _overrides[id] = {...?_overrides[id], 'unread_count': 0};
+            _mentionCounts = {..._mentionCounts}..remove(id);
+          });
+        case 'leave':
+          await _api.leaveChatRoom(id);
+          if (_selected != null && '${_selected!['id']}' == id) setState(() => _selected = null);
+          _reload();
+      }
+    } catch (e) {
+      _reload();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(formatApiError(e))));
+    }
+  }
+
+  // ---- header --------------------------------------------------------------
+
+  PreferredSizeWidget _header() {
+    final session = context.read<AppConfig>().session;
+    final biz = (session.businessName ?? '').trim();
+    return NxAppHeader(
+      title: biz.isEmpty ? 'แคมป์' : biz,
+      subtitle: biz.isEmpty ? null : tr('แคมป์'),
+      actions: [IconButton(key: const ValueKey('camp-compose'), tooltip: tr('ข้อความใหม่'), icon: const Icon(NxI.squarePen), onPressed: _composeMenu)],
+    );
+  }
+
+  Widget _headerBottom() {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final unread = _rooms.where((r) => chatUnread(r) > 0 && r['muted'] != true).length;
+    final mentions = _mentionCounts.values.fold(0, (a, b) => a + b);
+    Widget chip(CampView v, String label, {int count = 0}) => Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ChoiceChip(
+        key: ValueKey('camp-view-${v.name}'),
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+        label: Text(count > 0 ? '${tr(label)} $count' : tr(label)),
+        selected: _view == v,
+        onSelected: (_) => setState(() => _view = v),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Material(
+                  color: cs.surfaceContainerHigh,
+                  shape: const StadiumBorder(),
+                  child: InkWell(
+                    key: const ValueKey('camp-search'),
+                    customBorder: const StadiumBorder(),
+                    onTap: () => _go(ChatSearchScreen(rooms: _rooms, onOpenRoom: _openFrom)),
+                    child: SizedBox(
+                      height: 44,
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 14),
+                          Icon(NxI.magnifyingGlass, size: 20, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              tr('ค้นหาข้อความ ช่อง คน และไฟล์'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _MyStatusButton(onTap: () => showCampStatusSheet(context)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 36,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  chip(CampView.all, 'หน้าหลัก'),
+                  chip(CampView.unread, 'ยังไม่อ่าน', count: unread),
+                  if (_v3) chip(CampView.mentions, '@กล่าวถึง', count: mentions),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---- body ----------------------------------------------------------------
+
+  Widget _shortcuts() {
+    final mentionTotal = _mentionCounts.values.fold(0, (a, b) => a + b);
+    final items = <Widget>[
+      _Shortcut(
+        key: const ValueKey('camp-short-threads'),
+        icon: NxI.chatsCircle,
+        label: 'เธรด',
+        color: const Color(0xFF6366F1),
+        onTap: () => _go(CampThreadsScreen(rooms: _rooms)),
+      ),
+      if (_v3)
+        _Shortcut(
+          key: const ValueKey('camp-short-activity'),
+          icon: NxI.at,
+          label: 'กิจกรรม',
+          color: const Color(0xFFEF4444),
+          badge: mentionTotal,
+          onTap: () => _go(ChatActivityScreen(onOpenRoom: _openFrom)),
+        ),
+      _Shortcut(
+        key: const ValueKey('camp-short-saved'),
+        icon: NxI.bookmark,
+        label: 'บันทึกไว้',
+        color: const Color(0xFFF59E0B),
+        onTap: () => _go(ChatSavedScreen(rooms: _rooms, onOpenRoom: _openFrom)),
+      ),
+      _Shortcut(
+        key: const ValueKey('camp-short-drafts'),
+        icon: NxI.pencilSimple,
+        label: 'ฉบับร่าง',
+        color: const Color(0xFF10B981),
+        badge: _drafts,
+        onTap: () => _go(CampDraftsScreen(rooms: _rooms)),
+      ),
+      _Shortcut(
+        key: const ValueKey('camp-short-files'),
+        icon: NxI.paperclip,
+        label: 'ไฟล์',
+        color: const Color(0xFF0EA5E9),
+        onTap: () => _go(ChatSearchScreen(rooms: _rooms, onOpenRoom: _openFrom, initialScope: ChatSearchScope.files)),
+      ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+      child: Row(children: [for (final w in items) Expanded(child: w)]),
+    );
+  }
+
+  Widget _section(String id, String title, List<Map<String, dynamic>> rooms, {VoidCallback? onAdd, String addTip = '', List<Widget> footer = const []}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final open = !_collapsed.contains(id);
+    final unread = rooms.where((r) => chatUnread(r) > 0 && r['muted'] != true).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          key: ValueKey('camp-sec-$id'),
+          onTap: () => setState(() => open ? _collapsed.add(id) : _collapsed.remove(id)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 4, 4),
+            child: Row(
+              children: [
+                AnimatedRotation(
+                  turns: open ? 0 : -0.25,
+                  duration: const Duration(milliseconds: 150),
+                  child: Icon(NxI.caretDown, size: 16, color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(width: 6),
+                Text(tr(title), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                if (!open && unread > 0) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
+                  ),
+                ],
+                const Spacer(),
+                if (onAdd != null)
+                  IconButton(
+                    key: ValueKey('camp-add-$id'),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: tr(addTip),
+                    icon: Icon(NxI.plus, size: 18, color: cs.onSurfaceVariant),
+                    onPressed: onAdd,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        // Collapsed: unread rooms stay visible (Slack does the same).
+        for (final r in rooms)
+          if (open || (chatUnread(r) > 0 && r['muted'] != true)) _row(r),
+        if (open) ...footer,
+      ],
+    );
+  }
+
+  Widget _row(Map<String, dynamic> r) => CampRoomRow(
+    key: ValueKey('camp-room-${r['id']}'),
+    room: r,
+    mentions: _mentionCounts['${r['id']}'] ?? 0,
+    selected: _selected != null && '${_selected!['id']}' == '${r['id']}',
+    onTap: () => _open(r),
+    onLongPress: () => _roomMenu(r),
+  );
+
+  Widget _actionRow(String key, IconData icon, String label, VoidCallback onTap) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      key: ValueKey(key),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+        child: Row(
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(7)),
+              child: Icon(icon, size: 15, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _list(List<Map<String, dynamic>> all) {
+    final cs = Theme.of(context).colorScheme;
+    final sorted = chatSortRooms(all);
+    final children = <Widget>[];
+    if (_view == CampView.all) {
+      final starred = [
+        for (final r in sorted)
+          if (r['starred'] == true) r,
+      ];
+      final channels = [
+        for (final r in sorted)
+          if (r['starred'] != true && !chatRoomIsDm(r) && r['room_type'] != 'mpim') r,
+      ];
+      final dms = [
+        for (final r in sorted)
+          if (r['starred'] != true && (chatRoomIsDm(r) || r['room_type'] == 'mpim')) r,
+      ];
+      children.addAll([
+        _shortcuts(),
+        Divider(height: 1, indent: 16, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+        if (starred.isNotEmpty) _section('starred', 'ติดดาว', starred),
+        _section(
+          'channels',
+          'ช่อง',
+          channels,
+          onAdd: _newChannel,
+          addTip: 'สร้างช่องใหม่',
+          footer: [
+            if (_v3) _actionRow('camp-browse-row', NxI.globe, 'เรียกดูช่องทั้งหมด', () => _go(const CampBrowseChannelsScreen())),
+            _actionRow('camp-create-row', NxI.plus, 'สร้างช่องใหม่', _newChannel),
+          ],
+        ),
+        _section('dms', 'ข้อความส่วนตัว', dms, onAdd: _newDm, addTip: 'ข้อความส่วนตัวใหม่', footer: [_actionRow('camp-dm-row', NxI.userPlus, 'เริ่มคุยกับเพื่อนร่วมงาน', _newDm)]),
+      ]);
+    } else {
+      final q = ChatListQuery(filters: {_view == CampView.unread ? ChatFilter.unread : ChatFilter.mentions});
+      final rooms = applyChatListQuery(all, q, mentionCounts: _mentionCounts);
+      if (rooms.isEmpty) {
+        children.add(
+          Padding(
+            padding: const EdgeInsets.all(40),
+            child: Column(
+              children: [
+                Icon(NxI.checks, size: 44, color: cs.primary),
+                const SizedBox(height: 10),
+                Text(tr(_view == CampView.unread ? 'อ่านครบทุกช่องแล้ว 🎉' : 'ไม่มีการกล่าวถึงที่ยังไม่อ่าน'), textAlign: TextAlign.center),
+              ],
+            ),
+          ),
+        );
+      } else {
+        children.addAll([const SizedBox(height: 6), for (final r in rooms) _row(r)]);
+      }
+    }
+    return NxRefresh(
+      onRefresh: () async => _reload(),
+      child: ListView(
+        key: const ValueKey('camp-list'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
+        children: children,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NxScrollScaffold(
+      header: _header(),
+      headerBottom: _headerBottom(),
+      headerBottomHeight: 108,
+      body: NxCachedFuture<List<Map<String, dynamic>>>(
+        revision: _revision,
+        load: () => _api.getChatRooms(),
+        cacheKey: NxSwrCache.key('/api/chat/rooms'),
+        persist: true,
+        skeleton: NxSkeleton(
+          key: const ValueKey('camp-skeleton'),
+          child: NxSkeletonListView(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 24),
+            children: [for (var i = 0; i < 10; i++) NxSkeletonRow(style: NxSkelRowStyle.flat, leadingSize: 26, wide: i.isEven, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8))],
+          ),
+        ),
+        builder: (context, loaded) {
+          final all = [
+            for (final r in loaded) {...r, ...?_overrides['${r['id']}']},
+          ];
+          if (_mentions.isNotEmpty) _mentionCounts = chatUnreadMentionCounts(_mentions, all);
+          if (_rooms.length != all.length) {
+            // The header chips count from this list.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() {});
+            });
+          }
+          _rooms = all;
+          return NxSplitView(
+            onClose: () => setState(() => _selected = null),
+            list: _list(all),
+            detail: _selected == null ? null : CampChannelScreen(key: ValueKey(_selected!['id']), room: _selected!, embedded: true),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A Slack-style sidebar row: `#` / lock / emoji / small avatar, bold when
+/// unread, red @ badge, muted rooms dimmed.
+class CampRoomRow extends StatelessWidget {
+  const CampRoomRow({super.key, required this.room, required this.onTap, this.onLongPress, this.mentions = 0, this.selected = false});
+  final Map<String, dynamic> room;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final int mentions;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final unread = chatUnread(room);
+    final muted = room['muted'] == true;
+    final bold = unread > 0 && !muted;
+    final dm = chatRoomIsDm(room) || room['room_type'] == 'mpim';
+    final emoji = '${room['icon_emoji'] ?? ''}'.trim();
+    final title = dm ? chatRoomTitle(room) : chatRoomTitle(room).replaceFirst(RegExp(r'^#\s*'), '');
+    final color = muted ? cs.onSurfaceVariant.withValues(alpha: 0.6) : (bold ? cs.onSurface : cs.onSurfaceVariant);
+    Widget lead;
+    if (dm) {
+      lead = SizedBox(width: 26, height: 26, child: ChatRoomAvatar(room: room, size: 26));
+    } else if (emoji.isNotEmpty) {
+      lead = SizedBox(
+        width: 26,
+        child: Text(emoji, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17)),
+      );
+    } else {
+      lead = SizedBox(width: 26, child: Icon(campIsPrivate(room) ? NxI.lock : NxI.hash, size: 18, color: color));
+    }
+    final status = dm ? ChatPresence.instance.label(((room['peer'] is Map ? (room['peer'] as Map)['id'] : null) ?? room['peer_user_id'])?.toString()) : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Material(
+        color: selected ? cs.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              children: [
+                lead,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: title,
+                          style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w500, color: color),
+                        ),
+                        if (status != null)
+                          TextSpan(
+                            text: '  $status',
+                            style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                ),
+                if (muted) Icon(NxI.bellSlash, size: 14, color: color),
+                if (mentions > 0)
+                  _Pill(key: ValueKey('camp-mention-${room['id']}'), text: '@$mentions', color: cs.error, on: cs.onError)
+                else if (unread > 0 && !muted)
+                  _Pill(key: ValueKey('camp-unread-${room['id']}'), text: unread > 99 ? '99+' : '$unread', color: cs.primary, on: cs.onPrimary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({super.key, required this.text, required this.color, required this.on});
+  final String text;
+  final Color color, on;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(left: 6),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(10)),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(color: on, fontWeight: FontWeight.w800),
+    ),
+  );
+}
+
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({super.key, required this.icon, required this.label, required this.color, required this.onTap, this.badge = 0});
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          children: [
+            Badge(
+              isLabelVisible: badge > 0,
+              label: Text('$badge'),
+              child: Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+                child: Icon(icon, color: color, size: 22),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// My avatar with presence; opens "ตั้งสถานะ".
+class _MyStatusButton extends StatelessWidget {
+  const _MyStatusButton({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = context.read<AppConfig>();
+    final me = cfg.session.userId;
+    final cs = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: ChatPresence.instance,
+      builder: (context, _) {
+        final p = ChatPresence.instance.of(me);
+        final away = p?['status'] == 'away';
+        final hasType = ChatPresence.instance.label(me) != null;
+        return Tooltip(
+          message: tr(ChatPresence.instance.label(me) ?? 'ตั้งสถานะ'),
+          child: InkWell(
+            key: const ValueKey('camp-my-status'),
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                NxAvatar(label: cfg.session.displayName ?? 'ฉัน', size: 42),
+                Positioned(
+                  right: -1,
+                  bottom: -1,
+                  child: Container(
+                    width: 15,
+                    height: 15,
+                    decoration: BoxDecoration(
+                      color: hasType ? Colors.amber.shade600 : (away ? cs.outline : Colors.green.shade600),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: cs.surface, width: 2.5),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

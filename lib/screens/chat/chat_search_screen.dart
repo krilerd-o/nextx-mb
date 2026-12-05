@@ -52,7 +52,10 @@ TextSpan chatHighlight(String text, String needle, TextStyle base, TextStyle hit
 /// across every room I'm in, with filters (from whom, in which room, when).
 /// [roomId] limits it to one room (search inside a conversation).
 class ChatSearchScreen extends StatefulWidget {
-  const ChatSearchScreen({super.key, required this.rooms, this.initialQuery = '', this.roomId, this.onOpenRoom});
+  const ChatSearchScreen({super.key, required this.rooms, this.initialQuery = '', this.roomId, this.onOpenRoom, this.initialScope = ChatSearchScope.all});
+
+  /// Camp "ไฟล์" opens on the files scope.
+  final ChatSearchScope initialScope;
 
   /// Known rooms, to show names and open the right room.
   final List<Map<String, dynamic>> rooms;
@@ -71,7 +74,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
   final _focus = FocusNode(debugLabel: 'chat-search-screen');
   final _wait = NxSearchDebounce();
   CancelToken? _cancel;
-  var _scope = ChatSearchScope.all;
+  late var _scope = widget.initialScope;
   List<Map<String, dynamic>>? _hits;
   List<Map<String, dynamic>> _people = const [];
   Map<String, Map<String, dynamic>> _usersById = const {};
@@ -93,7 +96,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _loadUsers();
-      if (widget.initialQuery.trim().length >= 2) {
+      if (widget.initialQuery.trim().length >= 2 || (_scope == ChatSearchScope.files && _v3)) {
         _run();
       } else {
         _focus.requestFocus();

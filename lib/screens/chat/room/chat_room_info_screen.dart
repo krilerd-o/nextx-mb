@@ -25,8 +25,11 @@ import 'chat_message_bubble.dart';
 /// pins, mute / star / search / leave, edit name & emoji (admins).
 /// Pops `'left'` after leaving the room.
 class ChatRoomInfoScreen extends StatefulWidget {
-  const ChatRoomInfoScreen({super.key, required this.room, this.onChanged, this.onOpenDm, this.onJumpTo, this.onOpenRoom});
+  const ChatRoomInfoScreen({super.key, required this.room, this.onChanged, this.onOpenDm, this.onJumpTo, this.onOpenRoom, this.initialTab = 0});
   final Map<String, dynamic> room;
+
+  /// 0 members · 1 media · 2 files · 3 pins.
+  final int initialTab;
   final void Function(Map<String, dynamic> room)? onChanged;
 
   /// Open a DM room (from a member). Default: pops back with the room.
@@ -280,6 +283,7 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
     final canLeave = _v3 && !dm && !_isGeneral;
     return DefaultTabController(
       length: 4,
+      initialIndex: widget.initialTab.clamp(0, 3),
       child: Scaffold(
         appBar: NxAppHeader(
           title: tr(dm ? 'ข้อมูลแชท' : 'ข้อมูลห้อง'),

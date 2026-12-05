@@ -34,10 +34,13 @@ import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
 /// A chat room (or one thread when [threadRoot] is set): Slack/LINE-like bubbles for every message type,
 /// long press actions, swipe to reply, rich composer, calls from the header.
 class ChatRoomScreen extends StatefulWidget {
-  const ChatRoomScreen({super.key, required this.room, this.embedded = false, this.threadRoot, this.focusMessageId, this.sourceUi = 'community-chat'});
+  const ChatRoomScreen({super.key, required this.room, this.embedded = false, this.threadRoot, this.focusMessageId, this.sourceUi = 'community-chat', this.topStrip});
   final Map<String, dynamic> room;
   final bool embedded;
   final Map<String, dynamic>? threadRoot;
+
+  /// Camp: a tools strip under the header (canvas, bookmarks, files…), not in threads.
+  final Widget Function(BuildContext context, Map<String, dynamic> room)? topStrip;
   final String? focusMessageId;
 
   /// `community-chat` (แชททีม) or `camp`: where the web opens notification links.
@@ -923,6 +926,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return Scaffold(
       appBar: _header(),
       body: Column(children: [
+        if (widget.topStrip != null && !_isThread) widget.topStrip!(context, _room),
         if (_pins.isNotEmpty && !_isThread)
           Material(
             color: cs.primary.withValues(alpha: 0.08),

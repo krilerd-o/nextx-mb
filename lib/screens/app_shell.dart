@@ -21,6 +21,7 @@ import 'ai/assistant/ai_assistant_screen.dart';
 import 'auth/qr_login_scan_screen.dart';
 import 'approvals/approvals_screen.dart';
 import 'calendar/calendar_home_screen.dart';
+import 'camp/camp_home_screen.dart';
 import 'chat/chat_home_screen.dart';
 import 'omni/omni_inbox_screen.dart';
 import 'commerce/commerce_home_screen.dart';
@@ -61,6 +62,8 @@ Widget shellTabScreen(String id) {
       return const CalendarHomeScreen();
     case 'chat':
       return const ChatHomeScreen();
+    case 'camp':
+      return const CampHomeScreen();
     case 'omni':
       return const OmniInboxScreen();
     case 'mail':
