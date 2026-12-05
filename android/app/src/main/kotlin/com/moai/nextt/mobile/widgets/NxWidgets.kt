@@ -49,7 +49,24 @@ abstract class NxSectionWidget(private val sectionId: String) : AppWidgetProvide
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == NxWidgets.ACTION_REFRESH) NxWidgetRefreshJob.refreshNow(context)
+        when (intent.action) {
+            NxWidgets.ACTION_REFRESH -> NxWidgetRefreshJob.refreshNow(context)
+            // A chip on the card (e.g. งานของฉัน: เมื่อวาน / วันนี้ / พรุ่งนี้ / สัปดาห์นี้): every range is already
+            // in the stored payload, so switching is instant and needs no network.
+            NxWidgets.ACTION_RANGE -> {
+                val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                val range = intent.getStringExtra(NxWidgets.EXTRA_RANGE)
+                if (id != AppWidgetManager.INVALID_APPWIDGET_ID && !range.isNullOrBlank()) {
+                    NxWidgetStore(context).setRange(id, range)
+                    val m = AppWidgetManager.getInstance(context)
+                    m.updateAppWidget(id, NxWidgetRenderer.render(context, sectionId, id, m.getAppWidgetOptions(id)))
+                }
+            }
+        }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        NxWidgetStore(context).removeRanges(appWidgetIds)
     }
 }
 
@@ -67,6 +84,8 @@ class NxUpcomingWidget : NxSectionWidget("upcoming")
 
 object NxWidgets {
     const val ACTION_REFRESH = "com.moai.nextt.mobile.widgets.REFRESH"
+    const val ACTION_RANGE = "com.moai.nextt.mobile.widgets.RANGE"
+    const val EXTRA_RANGE = "nx_range"
 
     /** Section id → provider (same order as Home). */
     val PROVIDERS: List<Pair<String, Class<out NxSectionWidget>>> = listOf(
@@ -118,6 +137,16 @@ object NxWidgets {
         return PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
+    /** A chip that switches widget [widgetId] of [section] to [range] (handled by the section's provider). */
+    fun rangeIntent(context: Context, section: String, widgetId: Int, range: String, requestCode: Int): PendingIntent? {
+        val cls = providerOf(section) ?: return null
+        val intent = Intent(context, cls).setAction(ACTION_RANGE)
+            .setData(Uri.parse("nxwidget://range/$widgetId/$range"))
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            .putExtra(EXTRA_RANGE, range)
+        return PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
     fun punchIntent(context: Context, action: String, requestCode: Int): PendingIntent {
         val intent = Intent(context, NxQuickPunchActivity::class.java)
             .putExtra(NxQuickPunchActivity.EXTRA_ACTION, action)
@@ -164,13 +193,27 @@ object NxWidgetRenderer {
         val store = NxWidgetStore(context)
         val th = store.lang != "en"
         val chart = section == NxCharts.SECTION
-        val base = widgetId * 40
-        val (view, rootLink) = if (chart) chartView(context, store, widgetId, th) else sectionView(context, store, section, th)
-        // portrait size of the widget in dp (the launcher reports min width × max height for portrait)
-        val wDp = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0).takeIf { it > 0 }?.toFloat() ?: 250f
-        val hDp = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0).takeIf { it > 0 }?.toFloat() ?: 180f
+        val (view, rootLink) = if (chart) chartView(context, store, widgetId, th) else sectionView(context, store, section, widgetId, th)
+        // The launcher reports the widget's portrait size (min width × max height) and its landscape
+        // size (max width × min height). Each orientation gets its own picture so nothing is stretched.
+        fun opt(key: String) = (options?.getInt(key, 0) ?: 0).takeIf { it > 0 }?.toFloat()
+        val pw = opt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 250f
+        val ph = opt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 180f
+        val lw = opt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
+        val lh = opt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+        val both = lw != null && lh != null && (kotlin.math.abs(lw - pw) >= 8f || kotlin.math.abs(lh - ph) >= 8f)
+        // RemoteViews may carry about 1.5 × screen × 4 bytes of bitmaps: 4 pictures (2 sizes × light/dark)
+        // get 0.3 × screen pixels each (a 4×2 widget is ~0.7 M px on a 1080×2400 phone, so still full density).
+        val dm = context.resources.displayMetrics
+        val budget = if (both) minOf(MAX_PIXELS, 0.3f * dm.widthPixels * dm.heightPixels) else MAX_PIXELS
+        val portrait = build(context, section, view, rootLink, widgetId, pw, ph, budget, widgetId * 40)
+        return if (both) RemoteViews(build(context, section, view, rootLink, widgetId, lw!!, lh!!, budget, widgetId * 40 + 20), portrait) else portrait
+    }
+
+    /** One picture pair (light / dark) of [view] at [wDp] × [hDp] with its tap areas. */
+    private fun build(context: Context, section: String, view: JSONObject, rootLink: String, widgetId: Int, wDp: Float, hDp: Float, budget: Float, base: Int): RemoteViews {
         val density = context.resources.displayMetrics.density
-        val scale = minOf(density, sqrt(MAX_PIXELS / (wDp * hDp)))
+        val scale = minOf(density, sqrt(budget / (wDp * hDp)))
         val f = fontsOf(context)
         val isChart = view.has("chart")
         fun paint(dark: Boolean): NxDrawn {
@@ -182,7 +225,7 @@ object NxWidgetRenderer {
         val v = RemoteViews(context.packageName, R.layout.nx_canvas)
         v.setImageViewBitmap(R.id.nx_img_light, light.bitmap)
         v.setImageViewBitmap(R.id.nx_img_dark, dark.bitmap)
-        v.setOnClickPendingIntent(R.id.nx_root, linkIntent(context, rootLink, widgetId, base))
+        v.setOnClickPendingIntent(R.id.nx_root, linkIntent(context, section, rootLink, widgetId, base))
         val hots = light.hots.filter { it.link.isNotBlank() }.take(HOTS.size)
         val wPx = wDp * density
         val hPx = hDp * density
@@ -201,26 +244,30 @@ object NxWidgetRenderer {
                 (wPx - r.right * density).roundToInt().coerceAtLeast(0),
                 (hPx - r.bottom * density).roundToInt().coerceAtLeast(0),
             )
-            v.setOnClickPendingIntent(TAPS[i], linkIntent(context, h.link, widgetId, base + 2 + i))
+            v.setOnClickPendingIntent(TAPS[i], linkIntent(context, section, h.link, widgetId, base + 2 + i))
         }
         return v
     }
 
     /** "punch:in|out" → one-tap clock, "configure" → chart picker, anything else = an app route. */
-    private fun linkIntent(context: Context, link: String, widgetId: Int, requestCode: Int): PendingIntent = when {
+    private fun linkIntent(context: Context, section: String, link: String, widgetId: Int, requestCode: Int): PendingIntent = when {
         link.startsWith("punch:") -> NxWidgets.punchIntent(context, link.removePrefix("punch:"), requestCode)
+        link.startsWith("range:") -> NxWidgets.rangeIntent(context, section, widgetId, link.removePrefix("range:"), requestCode)
+            ?: NxWidgets.openApp(context, "/main", requestCode)
         link == "configure" -> NxCharts.configureIntent(context, widgetId, requestCode)
         else -> NxWidgets.openApp(context, link.ifBlank { "/main" }, requestCode)
     }
 
-    private fun sectionView(context: Context, store: NxWidgetStore, section: String, th: Boolean): Pair<JSONObject, String> {
+    private fun sectionView(context: Context, store: NxWidgetStore, section: String, widgetId: Int, th: Boolean): Pair<JSONObject, String> {
         val title = titleOf(context, section)
         if (!store.signedIn) return stateView(section, title, context.getString(R.string.nx_widget_sign_in)) to "/main"
         val w = store.payload(section) ?: return stateView(section, title, context.getString(R.string.nx_widget_loading)) to "/main"
         if (w.optBoolean("locked") || w.optBoolean("error") || w.optJSONObject("view") == null) {
             return stateView(section, w.optString("title", title), w.optString("empty_text", context.getString(R.string.nx_widget_loading))) to w.optString("deeplink", "/main")
         }
-        val view = JSONObject(w.optJSONObject("view")!!.toString())
+        // the range this widget's chips are on (งานของฉัน), else the server's default view
+        val chosen = store.range(widgetId)?.let { w.optJSONObject("views")?.optJSONObject(it) }
+        val view = JSONObject((chosen ?: w.optJSONObject("view")!!).toString())
         if (section == "recent") fillRecent(view, store)
         return view to view.optString("link", w.optString("deeplink", "/main"))
     }

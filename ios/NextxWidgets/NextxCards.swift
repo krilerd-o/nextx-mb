@@ -3,6 +3,7 @@
 //   section: { frame: 'card'|'page', pad: [l,t,r,b], link, blocks: [{ t: 'header'|'chips'|'attend'|… }] }
 //   chart:   { chart: 'won'|'ring'|'semi'|'columns'|'line'|'stack'|'bars'|'donut'|'leave'|'empty', icon, color, title, pill, caret, link, data }
 // Fonts (GoogleSans + IBM Plex Sans Thai, Lucide icons) are the app's own, bundled in NextxWidgets/Fonts.
+import AppIntents
 import CoreText
 import SwiftUI
 import UIKit
@@ -351,13 +352,20 @@ struct NxBlock: View {
   private var chips: some View {
     let sel = Int(b.d("sel", -1))
     let items = b.strs("items")
+    let links = b.strs("links")
     return HStack(spacing: 6) {
       ForEach(Array(items.enumerated()), id: \.offset) { i, label in
         let on = i == sel
-        Text(label).nx(NxStyle(size: 14, weight: 600, spacing: 0.1), on ? .white : t.onSurface).lineLimit(1).fixedSize()
+        let chip = Text(label).nx(NxStyle(size: 14, weight: 600, spacing: 0.1), on ? .white : t.onSurface).lineLimit(1).fixedSize()
           .padding(.horizontal, 16).frame(height: 32)
           .background(Capsule().fill(on ? t.primary : t.chipBg))
           .overlay(Capsule().stroke(on ? t.primary : t.chipBorder, lineWidth: 1))
+        if i < links.count, links[i].hasPrefix("range:"), let section = b["section"] as? String {
+          // งานของฉัน: switch the range right on the widget (every range is in the stored payload).
+          Button(intent: NxSetRangeIntent(section: section, range: String(links[i].dropFirst(6)))) { chip }.buttonStyle(.plain)
+        } else {
+          chip
+        }
       }
     }
     .frame(width: w, height: 40, alignment: .leading)
@@ -1097,6 +1105,9 @@ extension NxStore {
     return all[id] as? NxJSON
   }
 
+  /// The range the chips of [section] are on (all widgets of one kind share it on iOS).
+  static func range(_ section: String) -> String? { defaults?.string(forKey: "range_\(section)") }
+
   /// The card view to draw for a section; "ล่าสุด" gets the rows the app recorded on this phone.
   static func sectionView(_ id: String) -> NxJSON? {
     let th = lang != "en"
@@ -1105,7 +1116,16 @@ extension NxStore {
       "blocks": [["t": "title", "text": th ? "เปิดล่าสุด" : "Recently opened"], ["t": "recent", "rows": []]],
       "empty": th ? "รายการที่เปิดล่าสุดในแอปจะแสดงที่นี่" : "Records you open in the app show here",
     ] : nil
-    guard var v = (raw(id)?["view"] as? NxJSON) ?? local else { return nil }
+    let stored = raw(id)
+    let chosen = range(id).flatMap { (stored?["views"] as? NxJSON)?[$0] as? NxJSON }
+    guard var v = chosen ?? (stored?["view"] as? NxJSON) ?? local else { return nil }
+    // chips that switch range need to know which widget kind they belong to
+    v["blocks"] = (v["blocks"] as? [NxJSON] ?? []).map { b -> NxJSON in
+      guard b["t"] as? String == "chips", b["links"] != nil else { return b }
+      var nb = b
+      nb["section"] = id
+      return nb
+    }
     if id == "recent" {
       let rows = (defaults?.string(forKey: "recent")).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [NxJSON] } ?? []
       v["blocks"] = (v["blocks"] as? [NxJSON] ?? []).map { b -> NxJSON in
@@ -1117,5 +1137,25 @@ extension NxStore {
       }
     }
     return v
+  }
+}
+
+/// Tapping a range chip (iOS 17 interactive widget): remember the range; WidgetKit redraws the widget.
+struct NxSetRangeIntent: AppIntent {
+  static var title: LocalizedStringResource = "Switch range"
+  static var isDiscoverable: Bool = false
+
+  @Parameter(title: "Section") var section: String
+  @Parameter(title: "Range") var range: String
+
+  init() {}
+  init(section: String, range: String) {
+    self.section = section
+    self.range = range
+  }
+
+  func perform() async throws -> some IntentResult {
+    NxStore.defaults?.set(range, forKey: "range_\(section)")
+    return .result()
   }
 }

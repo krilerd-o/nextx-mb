@@ -39,7 +39,7 @@ class NxWidgetStore(context: Context) {
     /** Sign-out: drop token, data and queues; keep which chart each placed widget shows. */
     fun clear() {
         val e = p.edit()
-        for (k in p.all.keys) if (!k.startsWith(K_CHART)) e.remove(k)
+        for (k in p.all.keys) if (!k.startsWith(K_CHART) && !k.startsWith(K_RANGE)) e.remove(k)
         e.apply()
     }
 
@@ -53,6 +53,19 @@ class NxWidgetStore(context: Context) {
     fun removeCharts(ids: IntArray) {
         val e = p.edit()
         for (id in ids) e.remove("$K_CHART$id")
+        e.apply()
+    }
+
+    /** The range chip widget [widgetId] is on ("today", "week", …), or null for the server's default. */
+    fun range(widgetId: Int): String? = p.getString("$K_RANGE$widgetId", null)
+
+    fun setRange(widgetId: Int, range: String) {
+        p.edit().putString("$K_RANGE$widgetId", range).apply()
+    }
+
+    fun removeRanges(ids: IntArray) {
+        val e = p.edit()
+        for (id in ids) e.remove("$K_RANGE$id")
         e.apply()
     }
 
@@ -111,6 +124,7 @@ class NxWidgetStore(context: Context) {
         private const val K_RECENT = "recent"
         private const val K_PENDING = "pending_punch"
         private const val K_CHART = "chart_w_"
+        private const val K_RANGE = "range_w_"
         private const val K_ALLOWED = "allowed_charts"
     }
 }
