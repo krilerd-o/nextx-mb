@@ -25,11 +25,11 @@ void main() {
       tester.view.resetViewInsets();
       await tester.pumpWidget(shotApp(shellLike(const ChatHomeScreen()), c, dark: dark));
       await settleFrames(tester);
-      await tester.tap(find.byTooltip('ค้นหา').first);
+      await tester.tap(find.byKey(const ValueKey('chat-search-input')));
       await tester.pump();
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await settleFrames(tester, 6);
-      await tester.enterText(find.byType(TextField).first, 'สดใส');
+      await tester.enterText(find.byKey(const ValueKey('chat-search-input')), 'สดใส');
       await settleFrames(tester, 6);
       final focused = tester.widget<EditableText>(find.byType(EditableText).first).focusNode.hasFocus;
       expect(focused, isTrue);

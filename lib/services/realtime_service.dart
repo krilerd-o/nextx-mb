@@ -47,6 +47,8 @@ class RealtimeService extends ChangeNotifier {
     'read_receipt',
     'user_typing',
     'user_stopped_typing',
+    // Someone's online / away / status message changed (chat + Camp presence dots).
+    'presence_updated',
     'calendar:activity_upsert',
     'mail:new',
     'mail:updated',

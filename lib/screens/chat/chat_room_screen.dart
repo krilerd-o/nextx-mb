@@ -15,6 +15,7 @@ import '../../core/menu_access.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
+import '../../services/chat_presence.dart';
 import '../../services/realtime_service.dart';
 import '../../services/unread_service.dart';
 import '../../widgets/nx_avatar.dart';
@@ -27,15 +28,20 @@ import '../comm_ai/call_summary_bubble.dart';
 import '../comm_ai/chat_summary_sheet.dart';
 import 'room/chat_message_bubble.dart';
 import 'room/chat_room_info_screen.dart';
+import 'chat_search_screen.dart';
+import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
 
 /// A chat room (or one thread when [threadRoot] is set): Slack/LINE-like bubbles for every message type,
 /// long press actions, swipe to reply, rich composer, calls from the header.
 class ChatRoomScreen extends StatefulWidget {
-  const ChatRoomScreen({super.key, required this.room, this.embedded = false, this.threadRoot, this.focusMessageId});
+  const ChatRoomScreen({super.key, required this.room, this.embedded = false, this.threadRoot, this.focusMessageId, this.sourceUi = 'community-chat'});
   final Map<String, dynamic> room;
   final bool embedded;
   final Map<String, dynamic>? threadRoot;
   final String? focusMessageId;
+
+  /// `community-chat` (แชททีม) or `camp`: where the web opens notification links.
+  final String sourceUi;
 
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
@@ -62,6 +68,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Map<String, dynamic>? _replyTo;
   String? _highlight;
   late Map<String, dynamic> _room = {...widget.room};
+
+  /// Sends in flight / failed (shown at the bottom with a retry), by local id.
+  final List<Map<String, dynamic>> _pending = [];
+  var _localSeq = 0;
+
+  /// "ข้อความใหม่" line: above the first message that was unread on open.
+  String? _firstUnreadId;
+  late final int _unreadOnOpen = chatUnread(widget.room);
+
+  /// Scrolled up reading history: show "jump to latest" with new messages since.
+  bool _awayFromBottom = false;
+  int _newWhileAway = 0;
+
+  /// Upload progress text ("ส่งไฟล์ 1/3").
+  String? _uploading;
 
   String get _id => strId(widget.room['id']);
   String? get _me => context.read<AppConfig>().session.userId;
@@ -126,7 +147,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           return;
         }
         final nearBottom = _isNearBottom();
-        setState(() => _messages = upsertChatMessage(_messages, fillChatSender(e.data, _messages)));
+        final fresh = !_messages.any((m) => '${m['id']}' == '${e.data['id']}');
+        setState(() {
+          _messages = upsertChatMessage(_messages, fillChatSender(e.data, _messages));
+          if (fresh && !nearBottom && !isOwnChatMessage(e.data, _me)) _newWhileAway++;
+        });
         final id = e.data['id']?.toString();
         if (id != null && !_isThread) _markRead(id);
         if (nearBottom || isOwnChatMessage(e.data, _me)) _scrollToBottom();
@@ -195,6 +220,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _onScroll() {
+    final away = _scroll.hasClients && _scroll.offset > 400;
+    if (away != _awayFromBottom) {
+      setState(() {
+        _awayFromBottom = away;
+        if (!away) _newWhileAway = 0;
+      });
+    }
     if (_isThread) return;
     if (_scroll.hasClients && _scroll.position.maxScrollExtent - _scroll.offset < 80 && !_loadingOlder && _hasOlder && !_loading) _loadOlder();
   }
@@ -225,6 +257,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _readers = page.readers;
         _loading = false;
         _hasOlder = list.length >= 50;
+        if (_unreadOnOpen > 0 && list.isNotEmpty) {
+          final others = [for (final m in list) if (!isOwnChatMessage(m, _me)) m];
+          final i = others.length - _unreadOnOpen;
+          _firstUnreadId = i <= 0 ? '${others.isEmpty ? list.first['id'] : others.first['id']}' : '${others[i]['id']}';
+        }
       });
       final lastId = list.isEmpty ? null : list.last['id']?.toString();
       if (lastId != null) _markRead(lastId);
@@ -335,26 +372,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           _messages = upsertChatMessage(_messages, {...editing, ...updated, 'body': text, 'edited_at': updated['edited_at'] ?? DateTime.now().toIso8601String()});
           _editing = null;
         });
+        _controller.clear();
       } else {
         final enc = chatEncodeMentions(text, mentions);
         final reply = _replyTo;
-        final sent = await _api.postChatMessage(
-          _id,
-          enc.body,
-          attachments: attachments,
-          replyToId: reply?['id']?.toString(),
-          threadRootId: _threadId,
-          mentionIds: enc.ids,
-        );
-        if (!mounted) return;
-        if (sent['id'] != null) {
-          final withReply = reply == null ? sent : {...sent, 'reply_to': sent['reply_to'] ?? {...reply, 'sender_name': chatSenderName(reply)}};
-          setState(() => _messages = upsertChatMessage(_messages, fillChatSender({'user_id': _me, ...withReply}, _messages)));
-        }
-        setState(() => _replyTo = null);
+        // Shows at once (clock); the server copy replaces it. On failure it
+        // stays with "ส่งไม่สำเร็จ · ลองใหม่" instead of losing the text.
+        final local = <String, dynamic>{
+          '_local_id': 'l${++_localSeq}',
+          '_status': 'sending',
+          'body': enc.body,
+          'display': text,
+          'mention_ids': enc.ids,
+          'reply_to_id': reply?['id']?.toString(),
+          'attachments': attachments ?? const <Map<String, dynamic>>[],
+        };
+        setState(() {
+          _pending.add(local);
+          _replyTo = null;
+        });
+        _controller.clear();
         _scrollToBottom();
+        await _deliver(local, reply: reply);
       }
-      _controller.clear();
     } catch (e) {
       _snack(formatApiError(e));
     } finally {
@@ -362,19 +402,65 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  Future<void> _deliver(Map<String, dynamic> local, {Map<String, dynamic>? reply}) async {
+    try {
+      final atts = (local['attachments'] as List).cast<Map<String, dynamic>>();
+      final sent = await _api.postChatMessage(
+        _id,
+        '${local['body']}',
+        attachments: atts.isEmpty ? null : atts,
+        replyToId: local['reply_to_id'] as String?,
+        threadRootId: _threadId,
+        mentionIds: (local['mention_ids'] as List?)?.cast<int>(),
+        sourceUi: widget.sourceUi,
+      );
+      if (!mounted) return;
+      setState(() {
+        _pending.removeWhere((p) => p['_local_id'] == local['_local_id']);
+        if (sent['id'] != null) {
+          final withReply = reply == null ? sent : {...sent, 'reply_to': sent['reply_to'] ?? {...reply, 'sender_name': chatSenderName(reply)}};
+          _messages = upsertChatMessage(_messages, fillChatSender({'user_id': _me, ...withReply}, _messages));
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        local['_status'] = 'failed';
+        local['_error'] = formatApiError(e);
+      });
+    }
+  }
+
+  Future<void> _retry(Map<String, dynamic> local) async {
+    setState(() => local['_status'] = 'sending');
+    await _deliver(local);
+  }
+
   Future<void> _sendFiles(List<ChatPickedFile> files, {String text = ''}) async {
     setState(() => _sending = true);
     final uploaded = <Map<String, dynamic>>[];
     try {
-      for (final f in files) {
+      for (var i = 0; i < files.length; i++) {
+        final f = files[i];
+        if (mounted) setState(() => _uploading = files.length == 1 ? 'กำลังส่ง ${f.name}' : 'กำลังส่งไฟล์ ${i + 1}/${files.length}');
         uploaded.add(await _api.uploadChatFile(_id, MultipartFile.fromBytes(f.bytes, filename: f.name)));
       }
     } catch (e) {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _uploading = null;
+        });
+      }
       _snack(formatApiError(e));
       return;
     }
-    if (mounted) setState(() => _sending = false);
+    if (mounted) {
+      setState(() {
+        _sending = false;
+        _uploading = null;
+      });
+    }
     await _send(text, const {}, attachments: uploaded);
   }
 
@@ -398,11 +484,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               _editing = null;
             });
           case ChatActionKind.thread:
-            await nxPush<void>(context, ChatRoomScreen(room: _room, threadRoot: m));
+            await nxPush<void>(context, ChatRoomScreen(room: _room, threadRoot: m, sourceUi: widget.sourceUi));
             _refreshLatest();
           case ChatActionKind.copy:
             await Clipboard.setData(ClipboardData(text: text));
             _snack('คัดลอกข้อความแล้ว');
+          case ChatActionKind.copyLink:
+            final base = context.read<AppConfig>().apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+            final page = widget.sourceUi == 'camp' ? 'camp' : 'community-chat';
+            await Clipboard.setData(ClipboardData(text: '$base/$page?room=$_id&mid=$id'));
+            _snack('คัดลอกลิงก์แล้ว');
           case ChatActionKind.forward:
             final n = await showChatForwardSheet(context, fromRoomId: _id, message: m);
             if (n != null) _snack('ส่งต่อแล้ว $n ห้อง');
@@ -483,6 +574,138 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (jump != null) _jumpTo(jump);
   }
 
+  String _dmStatus() {
+    final peer = _room['peer'] is Map ? _room['peer'] as Map : null;
+    final id = (peer?['id'] ?? _room['peer_user_id'])?.toString();
+    final label = ChatPresence.instance.label(id);
+    if (ChatPresence.instance.isOnline(id)) return label == null ? tr('ออนไลน์') : '${tr('ออนไลน์')} · $label';
+    if (ChatPresence.instance.of(id)?['status'] == 'away') return label ?? tr('ไม่อยู่');
+    return label ?? '';
+  }
+
+  Future<void> _openInfo() async {
+    final result = await Navigator.of(context).push<Object?>(MaterialPageRoute<Object?>(
+      builder: (_) => ChatRoomInfoScreen(
+        room: _room,
+        onChanged: (r) => setState(() => _room = r),
+        onJumpTo: _jumpToLoaded,
+        onOpenRoom: (ctx, room, mid) {
+          Navigator.of(ctx).pop();
+          Navigator.of(ctx).pop();
+          if (mid != null) _jumpToLoaded(mid);
+        },
+      ),
+    ));
+    if (!mounted) return;
+    if (result == 'left') {
+      if (widget.embedded) {
+        _snack('ออกจากห้องแล้ว');
+      } else {
+        Navigator.of(context).maybePop();
+      }
+    } else if (result is Map<String, dynamic>) {
+      await nxPush<void>(context, ChatRoomScreen(room: result, sourceUi: widget.sourceUi));
+    }
+  }
+
+  /// Jump to a message; loads older pages first when it isn't loaded yet.
+  Future<void> _jumpToLoaded(String id) async {
+    for (var i = 0; i < 6 && !_messages.any((m) => '${m['id']}' == id) && _hasOlder && mounted; i++) {
+      await _loadOlder();
+    }
+    if (mounted) await _jumpTo(id);
+  }
+
+  Future<void> _showReaders() async {
+    final last = _messages.lastWhere((m) => isOwnChatMessage(m, _me), orElse: () => const {});
+    final ids = <String>{...?_readers['${last['id']}']}..remove(_me);
+    // Anyone who read a later message also read this one.
+    var after = false;
+    for (final m in _messages) {
+      if ('${m['id']}' == '${last['id']}') after = true;
+      if (after) ids.addAll(_readers['${m['id']}'] ?? const []);
+    }
+    ids.remove(_me);
+    final byId = {for (final m in _members) '${m['user_id']}': m};
+    final unread = [for (final m in _members) if ('${m['user_id']}' != _me && !ids.contains('${m['user_id']}')) m];
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.7),
+            child: ListView(shrinkWrap: true, children: [
+              Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(tr('อ่านแล้ว ${ids.length} คน'), style: theme.textTheme.titleMedium)),
+              for (final id in ids)
+                ListTile(
+                  key: ValueKey('chat-reader-$id'),
+                  leading: NxAvatar(label: byId[id] == null ? id : chatSenderName(byId[id]!), size: 34),
+                  title: Text(byId[id] == null ? tr('สมาชิก #$id') : chatSenderName(byId[id]!)),
+                  trailing: Icon(NxI.checks, color: theme.colorScheme.primary, size: 18),
+                ),
+              if (unread.isNotEmpty && !chatRoomIsDm(_room)) ...[
+                Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Text(tr('ยังไม่อ่าน ${unread.length} คน'), style: theme.textTheme.titleSmall)),
+                for (final m in unread)
+                  ListTile(leading: NxAvatar(label: chatSenderName(m), size: 34), title: Text(chatSenderName(m)), trailing: Icon(NxI.check, size: 18, color: theme.colorScheme.onSurfaceVariant)),
+              ],
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _pendingRow(Map<String, dynamic> p) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final failed = p['_status'] == 'failed';
+    final atts = (p['attachments'] as List?) ?? const [];
+    final text = '${p['display'] ?? ''}'.trim().isEmpty && atts.isNotEmpty ? tr('ไฟล์แนบ ${atts.length} ไฟล์') : '${p['display']}';
+    return Padding(
+      key: ValueKey('chat-pending-${p['_local_id']}'),
+      padding: const EdgeInsets.only(top: 4, left: 60),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: failed ? cs.errorContainer : cs.primary.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Text(text, style: TextStyle(color: failed ? cs.onErrorContainer : cs.onPrimary)),
+        ),
+        const SizedBox(height: 3),
+        if (!failed)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(NxI.clock, size: 12, color: cs.onSurfaceVariant),
+            const SizedBox(width: 3),
+            Text(tr('กำลังส่ง…'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+          ])
+        else
+          Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Icon(NxI.warningCircle, size: 14, color: cs.error),
+            const SizedBox(width: 4),
+            Text(tr('ส่งไม่สำเร็จ'), style: theme.textTheme.labelSmall?.copyWith(color: cs.error)),
+            TextButton(
+              key: ValueKey('chat-retry-${p['_local_id']}'),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: () => _retry(p),
+              child: Text(tr('ลองใหม่')),
+            ),
+            TextButton(
+              key: ValueKey('chat-discard-${p['_local_id']}'),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: cs.onSurfaceVariant),
+              onPressed: () => setState(() => _pending.remove(p)),
+              child: Text(tr('ลบ')),
+            ),
+          ]),
+      ]),
+    );
+  }
+
   // ---- UI -----------------------------------------------------------------
 
   static String _day(dynamic raw) {
@@ -508,20 +731,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             : _isThread
                 ? chatRoomTitle(_room)
                 : chatRoomIsDm(_room)
-                    ? ''
+                    ? _dmStatus()
                     : tr('${_members.isNotEmpty ? _members.length : (_room['member_count'] ?? '')} สมาชิก');
     return AppBar(
       automaticallyImplyLeading: !widget.embedded,
       titleSpacing: widget.embedded ? 16 : 0,
       title: InkWell(
         key: const ValueKey('chat-room-title'),
-        onTap: _isThread
-            ? null
-            : () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => ChatRoomInfoScreen(room: _room, onChanged: (r) => setState(() => _room = r)),
-                )),
+        onTap: _isThread ? null : _openInfo,
         child: Row(children: [
-          if (!_isThread) ...[NxAvatar(label: chatRoomTitle(_room), size: 36), const SizedBox(width: 10)],
+          if (!_isThread) ...[ChatRoomAvatar(room: _room, size: 38), const SizedBox(width: 10)],
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
@@ -535,6 +754,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ]),
       ),
       actions: [
+        IconButton(
+          key: const ValueKey('chat-room-search'),
+          tooltip: tr('ค้นหาในห้อง'),
+          icon: const Icon(NxI.magnifyingGlass),
+          onPressed: () => nxPush<void>(
+            context,
+            ChatSearchScreen(rooms: [_room], roomId: _id, onOpenRoom: (ctx, room, mid) {
+              Navigator.of(ctx).pop();
+              if (mid != null) _jumpToLoaded(mid);
+            }),
+          ),
+        ),
         if (!_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi))
           IconButton(
             key: const ValueKey('chat-ai-summary'),
@@ -578,6 +809,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         prevUser = null;
         continue;
       }
+      if (_firstUnreadId != null && '${m['id']}' == _firstUnreadId) {
+        rows.add(const _ChatRow.unread());
+        prevUser = null;
+      }
       final uid = m['user_id']?.toString();
       final next = i + 1 < _messages.length ? _messages[i + 1] : null;
       final lastOfRun = next == null || next['user_id']?.toString() != uid || _day(next['created_at']) != day || next['kind'] == 'call';
@@ -586,6 +821,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
     if (!_isThread && _messages.isNotEmpty && isOwnChatMessage(_messages.last, _me)) {
       rows.add(_ChatRow.receipt(readCountForLastOwn(_messages, _readers, _me)));
+    }
+    for (final p in _pending) {
+      rows.add(_ChatRow.pending(p));
     }
 
     Widget buildRow(_ChatRow row) {
@@ -606,17 +844,37 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ),
           );
+        case _ChatRowKind.unread:
+          return Padding(
+            key: const ValueKey('chat-unread-divider'),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(children: [
+              Expanded(child: Divider(color: cs.error.withValues(alpha: 0.6))),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text(tr('ข้อความใหม่'), style: theme.textTheme.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700)),
+              ),
+              Expanded(child: Divider(color: cs.error.withValues(alpha: 0.6))),
+            ]),
+          );
+        case _ChatRowKind.pending:
+          return _pendingRow(row.message!);
         case _ChatRowKind.receipt:
           final seen = row.seen;
           return Padding(
             padding: const EdgeInsets.only(top: 2, right: 4),
             child: Align(
               alignment: Alignment.centerRight,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
+              child: InkWell(
+                key: const ValueKey('chat-read-receipt'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: _members.isEmpty ? null : _showReaders,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(seen == 0 ? NxI.check : NxI.checks, size: 14, color: seen == 0 ? cs.onSurfaceVariant : cs.primary),
                 const SizedBox(width: 3),
                 Text(tr(seen == 0 ? 'ส่งแล้ว' : 'อ่านแล้ว${seen > 1 ? ' $seen' : ''}'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
               ]),
+              ),
             ),
           );
         case _ChatRowKind.callSummary:
@@ -651,7 +909,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onJumpTo: _jumpTo,
               onReact: (e) => _react(m, e),
               onOpenThread: () async {
-                await nxPush<void>(context, ChatRoomScreen(room: _room, threadRoot: m));
+                await nxPush<void>(context, ChatRoomScreen(room: _room, threadRoot: m, sourceUi: widget.sourceUi));
                 _refreshLatest();
               },
             ),
@@ -689,6 +947,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           ),
         Expanded(
+          child: Stack(children: [
+            Positioned.fill(
           child: _loading && _messages.isEmpty
               ? const NxSkeletonChat()
               : _messages.isEmpty
@@ -717,7 +977,53 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         return KeyedSubtree(key: ValueKey<String>(row.id), child: buildRow(row));
                       },
                     ),
+            ),
+            // Reading history: one tap back to the newest message (+ how many arrived).
+            Positioned(
+              right: 12,
+              bottom: 12,
+              child: AnimatedScale(
+                scale: _awayFromBottom ? 1 : 0,
+                duration: const Duration(milliseconds: 180),
+                child: _awayFromBottom
+                    ? Material(
+                        key: const ValueKey('chat-jump-latest'),
+                        color: cs.surfaceContainerHighest,
+                        elevation: 3,
+                        shape: const StadiumBorder(),
+                        child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: () {
+                            setState(() => _newWhileAway = 0);
+                            _scrollToBottom();
+                          },
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: _newWhileAway > 0 ? 14 : 10, vertical: 10),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              if (_newWhileAway > 0) ...[
+                                Text(tr('$_newWhileAway ข้อความใหม่'), style: theme.textTheme.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
+                                const SizedBox(width: 6),
+                              ],
+                              Icon(NxI.arrowDown, size: 18, color: cs.primary),
+                            ]),
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ]),
         ),
+        if (_uploading != null)
+          Padding(
+            key: const ValueKey('chat-uploading'),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Row(children: [
+              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(tr(_uploading!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium)),
+            ]),
+          ),
         ChatComposer(
           controller: _controller,
           draftKey: 'chat_draft_${context.read<AppConfig>().businessScope}_$_id${_threadId == null ? '' : '_t$_threadId'}',
@@ -739,7 +1045,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 }
 
-enum _ChatRowKind { loader, day, bubble, callSummary, callLog, receipt }
+enum _ChatRowKind { loader, day, bubble, callSummary, callLog, receipt, unread, pending }
 
 /// One row of the message list (built lazily).
 class _ChatRow {
@@ -762,6 +1068,19 @@ class _ChatRow {
         day = null,
         showName = false,
         showAvatar = false;
+  const _ChatRow.unread()
+      : kind = _ChatRowKind.unread,
+        message = null,
+        day = null,
+        seen = 0,
+        showName = false,
+        showAvatar = false;
+  const _ChatRow.pending(Map<String, dynamic> this.message)
+      : kind = _ChatRowKind.pending,
+        day = null,
+        seen = 0,
+        showName = false,
+        showAvatar = false;
   const _ChatRow.message(Map<String, dynamic> this.message, this.kind, {this.showName = false, this.showAvatar = false})
       : day = null,
         seen = 0;
@@ -778,6 +1097,8 @@ class _ChatRow {
         _ChatRowKind.loader => 'loader',
         _ChatRowKind.day => 'day:$day',
         _ChatRowKind.receipt => 'receipt',
+        _ChatRowKind.unread => 'unread',
+        _ChatRowKind.pending => 'p:${message!['_local_id']}',
         _ => 'm:${message!['id']}',
       };
 }

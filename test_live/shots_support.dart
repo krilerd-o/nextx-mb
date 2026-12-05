@@ -81,9 +81,16 @@ Future<AppConfig> shotConfig(WidgetTester tester, Map<String, Object?> replies,
   final c = AppConfig();
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
   c.debugOverrideSession(SessionState(accessToken: 't', userId: '3', businessId: '1', menusLoaded: menuKeys != null, menuKeys: menuKeys));
-  c.apiClient.debugSetHttpAdapter(FakeNextxAdapter(replies));
+  shotAdapter = FakeNextxAdapter(replies);
+  c.apiClient.debugSetHttpAdapter(shotAdapter);
   return c;
 }
+
+/// The fake server of the last [shotConfig].
+late FakeNextxAdapter shotAdapter;
+
+/// Makes [route] (e.g. `POST /api/x`) fail as if the network dropped.
+void shotAdapterOffline(WidgetTester tester, String route) => shotAdapter.offline.add(route);
 
 Future<void> settleFrames(WidgetTester tester, [int n = 10, int ms = 80]) async {
   for (var i = 0; i < n; i++) {

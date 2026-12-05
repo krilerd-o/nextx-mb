@@ -176,7 +176,11 @@ class ChatMessageBubble extends StatelessWidget {
     final reply = m['reply_to'] is Map ? Map<String, dynamic>.from(m['reply_to'] as Map) : replyFallback;
     final link = body.isEmpty ? null : chatLinks(body).firstOrNull;
     final onlyMedia = body.trim().isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null;
-    final bg = onlyMedia ? Colors.transparent : (mine ? cs.primary : cs.surfaceContainerHighest);
+    // Light theme: the page is surfaceContainerHighest, so incoming bubbles
+    // use the white card with a hairline to stay visible.
+    final light = Theme.of(context).brightness == Brightness.light;
+    final bg = onlyMedia ? Colors.transparent : (mine ? cs.primary : (light ? cs.surface : cs.surfaceContainerHighest));
+    final edge = !onlyMedia && !mine && light ? Border.all(color: cs.outlineVariant.withValues(alpha: 0.6), width: 0.6) : null;
     final fg = mine && !onlyMedia ? cs.onPrimary : cs.onSurface;
     final radius = BorderRadius.only(
       topLeft: const Radius.circular(18),
@@ -189,7 +193,7 @@ class ChatMessageBubble extends StatelessWidget {
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
       padding: onlyMedia ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      decoration: BoxDecoration(color: bg, borderRadius: radius),
+      decoration: BoxDecoration(color: bg, borderRadius: radius, border: edge),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

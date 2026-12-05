@@ -303,6 +303,13 @@ class AppConfig extends ChangeNotifier {
 
   UpdateNeed get updateNeed => updateNeedFor(_serverInfo, AppVersion.value);
 
+  @visibleForTesting
+  void debugSetServerInfo(MobileServerInfo? info) {
+    _serverInfo = info;
+    _serverInfoAt = info == null ? null : DateTime.now();
+    notifyListeners();
+  }
+
   String get _serverInfoKey => '${_keyServerInfo}_${serverLabel(_apiBaseUrl)}';
 
   /// Re-reads the server's mobile info (at most every 30 minutes unless [force]).

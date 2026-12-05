@@ -22,7 +22,7 @@ class ChatReact extends ChatAction {
   final String emoji;
 }
 
-enum ChatActionKind { reply, thread, copy, forward, pin, unpin, save, edit, delete }
+enum ChatActionKind { reply, thread, copy, copyLink, forward, pin, unpin, save, edit, delete }
 
 class ChatSimpleAction extends ChatAction {
   const ChatSimpleAction(this.kind);
@@ -77,6 +77,7 @@ Future<ChatAction?> showChatMessageActions(
           if (canThread) item(ChatActionKind.thread, NxI.thread, 'ตอบในเธรด'),
           item(ChatActionKind.forward, NxI.forward, 'ส่งต่อ'),
           if (hasText) item(ChatActionKind.copy, NxI.copySimple, 'คัดลอกข้อความ'),
+          item(ChatActionKind.copyLink, NxI.link, 'คัดลอกลิงก์ข้อความ'),
           item(pinned ? ChatActionKind.unpin : ChatActionKind.pin, NxI.pushPin, pinned ? 'เลิกปักหมุด' : 'ปักหมุด'),
           item(ChatActionKind.save, NxI.bookmark, 'บันทึกไว้ดูภายหลัง'),
           if (mine && hasText) item(ChatActionKind.edit, NxI.pencilSimple, 'แก้ไข'),

@@ -2732,9 +2732,145 @@ class ApiClient {
   }
 
   /// Full-text search across the rooms I belong to (`GET /api/chat/search`).
-  Future<List<Map<String, dynamic>>> searchChat(String q, {int limit = 30, CancelToken? cancel}) async {
-    final env = await _send('GET', '/api/chat/search', query: {'q': q, 'limit': '$limit'}, cancel: cancel);
+  /// Filters need a `chat_v3` server: [roomId], [fromUserId], [hasFile], [after]/[before].
+  Future<List<Map<String, dynamic>>> searchChat(
+    String q, {
+    int limit = 30,
+    CancelToken? cancel,
+    String? roomId,
+    String? fromUserId,
+    bool hasFile = false,
+    DateTime? after,
+    DateTime? before,
+  }) async {
+    final env = await _send('GET', '/api/chat/search', query: {
+      'q': q,
+      'limit': '$limit',
+      if (roomId != null) 'room_id': roomId,
+      if (fromUserId != null) 'from_user_id': fromUserId,
+      if (hasFile) 'has': 'file',
+      if (after != null) 'after': after.toUtc().toIso8601String(),
+      if (before != null) 'before': before.toUtc().toIso8601String(),
+    }, cancel: cancel);
     return extractMapList(env['data']);
+  }
+
+  /// Messages that @mention me, newest first (`chat_v3`):
+  /// `[{type, at, room:{id,name,...}, message:{..., sender:{id,name,avatar}}}]`.
+  Future<List<Map<String, dynamic>>> getChatMentions({int limit = 30, String? before}) async {
+    final env = await _send('GET', '/api/chat/mentions', query: {'limit': '$limit', if (before != null) 'before': before});
+    return extractMapList(env['data']);
+  }
+
+  /// Activity: mentions, replies in my threads, reactions on my messages (`chat_v3`).
+  Future<List<Map<String, dynamic>>> getChatActivity({int limit = 40, String? before}) async {
+    final env = await _send('GET', '/api/chat/activity', query: {'limit': '$limit', if (before != null) 'before': before});
+    return extractMapList(env['data']);
+  }
+
+  /// Threads I took part in: `[{room_id, thread_root_id, last_activity_at, root_message}]`.
+  Future<List<Map<String, dynamic>>> getMyChatThreads({int limit = 30}) async {
+    final env = await _send('GET', '/api/chat/my-threads', query: {'limit': '$limit'});
+    return extractMapList(env['data']);
+  }
+
+  /// Saved-for-later messages: `[{message_id, saved_at, message}]`.
+  Future<List<Map<String, dynamic>>> getSavedChatMessages({int limit = 50}) async {
+    final env = await _send('GET', '/api/chat/saved', query: {'limit': '$limit'});
+    return extractMapList(env['data']);
+  }
+
+  Future<void> unsaveChatMessage(String messageId) async {
+    await _send('DELETE', '/api/chat/saved/$messageId');
+  }
+
+  /// Public channels of this business I have not joined (`chat_v3`).
+  Future<List<Map<String, dynamic>>> browseChatChannels({String? q}) async {
+    final env = await _send('GET', '/api/chat/channels/browse', query: {if (q != null && q.isNotEmpty) 'q': q});
+    return extractMapList(env['data']);
+  }
+
+  Future<void> joinChatChannel(String roomId) async {
+    await _send('POST', '/api/chat/rooms/$roomId/join');
+  }
+
+  /// Leave a channel / group (`chat_v3`; not the general room or a DM).
+  Future<void> leaveChatRoom(String roomId) async {
+    await _send('POST', '/api/chat/rooms/$roomId/leave');
+  }
+
+  /// Admin removes a member (`chat_v3`).
+  Future<void> removeChatRoomMember(String roomId, String userId) async {
+    await _send('DELETE', '/api/chat/rooms/$roomId/members/$userId');
+  }
+
+  Future<void> setChatMemberRole(String roomId, String userId, {required bool admin}) async {
+    await _send('PATCH', '/api/chat/rooms/$roomId/members/$userId', data: {'role': admin ? 'admin' : 'member'});
+  }
+
+  /// Edit a room (admin): name, description, emoji, colour, # prefix.
+  Future<Map<String, dynamic>> updateChatRoom(String roomId, Map<String, dynamic> patch) async {
+    return _dataMap(await _send('PUT', '/api/chat/rooms/$roomId', data: patch));
+  }
+
+  /// Camp channel: create with type / visibility / emoji / colour.
+  Future<Map<String, dynamic>> createChatChannel({
+    required String name,
+    List<String> memberIds = const [],
+    String? description,
+    bool isPublic = true,
+    String? iconEmoji,
+    String? color,
+  }) async {
+    return _dataMap(await _send('POST', '/api/chat/rooms', data: {
+      'name': name,
+      if (description != null && description.isNotEmpty) 'description': description,
+      'member_ids': memberIds.map(int.tryParse).whereType<int>().toList(),
+      'room_type': 'channel',
+      'visibility': isPublic ? 'public' : 'private',
+      'use_hash_prefix': true,
+      if (iconEmoji != null && iconEmoji.isNotEmpty) 'icon_emoji': iconEmoji,
+      if (color != null && color.isNotEmpty) 'room_color': color,
+    }));
+  }
+
+  /// Room canvas (markdown notes): `{title, body}`.
+  Future<Map<String, dynamic>> getChatCanvas(String roomId) async => _dataMap(await _send('GET', '/api/chat/rooms/$roomId/canvas'));
+
+  Future<Map<String, dynamic>> saveChatCanvas(String roomId, {required String title, required String body}) async =>
+      _dataMap(await _send('PUT', '/api/chat/rooms/$roomId/canvas', data: {'title': title, 'body': body}));
+
+  /// Room bookmarks: `[{id, title, url}]`.
+  Future<List<Map<String, dynamic>>> getChatBookmarks(String roomId) async {
+    final env = await _send('GET', '/api/chat/rooms/$roomId/bookmarks');
+    final data = env['data'];
+    return extractMapList(data is Map ? (data['list'] ?? data) : data);
+  }
+
+  Future<Map<String, dynamic>> addChatBookmark(String roomId, {required String title, required String url}) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/bookmarks', data: {'title': title, 'url': url}));
+
+  Future<void> removeChatBookmark(String roomId, String bookmarkId) async {
+    await _send('DELETE', '/api/chat/rooms/$roomId/bookmarks/$bookmarkId');
+  }
+
+  /// Everyone's status: `{userId: {status, status_type, status_message}}`.
+  Future<Map<String, Map<String, dynamic>>> getPresence() async {
+    final env = await _send('GET', '/api/presence');
+    final data = env['data'];
+    final raw = data is Map ? (data['presence'] ?? data) : null;
+    final out = <String, Map<String, dynamic>>{};
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        if (v is Map) out['$k'] = Map<String, dynamic>.from(v);
+      });
+    }
+    return out;
+  }
+
+  /// My status: `status` online/away, `statusType` busy/sick/leave/vacation, free text.
+  Future<void> setPresence({required String status, String? statusType, String? message}) async {
+    await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message});
   }
 
   /// Creates a group room with [memberIds] (the creator is added by the server).
@@ -2755,6 +2891,8 @@ class ApiClient {
     String? replyToId,
     String? threadRootId,
     List<int>? mentionIds,
+    String sourceUi = 'community-chat',
+    bool alsoToChannel = false,
   }) async {
     return _dataMap(await _send(
       'POST',
@@ -2765,7 +2903,9 @@ class ApiClient {
         if (replyToId != null) 'reply_to_id': int.tryParse(replyToId) ?? replyToId,
         if (threadRootId != null) 'thread_root_id': int.tryParse(threadRootId) ?? threadRootId,
         if (mentionIds != null && mentionIds.isNotEmpty) 'mention_user_ids': mentionIds,
-        'source_ui': 'camp',
+        if (alsoToChannel) 'also_broadcast_to_channel': true,
+        // Where notification links open on the web: /camp or /community-chat.
+        'source_ui': sourceUi,
       },
     ));
   }
