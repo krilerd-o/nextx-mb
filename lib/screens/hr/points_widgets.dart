@@ -29,6 +29,9 @@ String formatWeekdays(List<int> days) {
   return ws.map(weekdayShort).join(', ');
 }
 
+/// "HH:mm" of a (Thai) time.
+String hmOf(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
 String addMinutesHm(String hm, int mins) {
   final p = hm.split(':');
   final total = ((int.tryParse(p.first) ?? 9) * 60 + (int.tryParse(p.length > 1 ? p[1] : '0') ?? 0) + mins).clamp(0, 23 * 60 + 59);
@@ -42,8 +45,107 @@ String addMinutesHm(String hm, int mins) {
   'checkout' => (NxI.signOut, cs.primary),
   'complete_day' => (NxI.calendarCheck, cs.tertiary),
   'weekly_bonus' => (NxI.medal, pointsWarning),
+  'attendance_day' => (NxI.checkCircle, pointsSuccess),
+  'recalc' => (NxI.clockCounterClockwise, pointsWarning),
   _ => (NxI.gear, cs.outline),
 };
+
+/// Ledger row label when it has no note.
+String pointsEntryLabel(String? type) => tr(switch (type) {
+  'checkin' => 'เช็คอิน',
+  'checkout' => 'เช็คเอาท์',
+  'complete_day' => 'ครบทั้งวัน',
+  'weekly_bonus' => 'โบนัสสัปดาห์',
+  'attendance_day' => 'ลงเวลาครบตามเงื่อนไข',
+  'recalc' => 'คำนวณย้อนหลัง',
+  _ => 'ปรับโดยผู้ดูแล',
+});
+
+/// Backdated correction (Re-Cal) row.
+bool pointsIsRecalc(Map<String, dynamic> row) => row['recalc_run_id'] != null || row['entry_type'] == 'recalc';
+
+/// Work day a ledger row belongs to (not the day it was recorded / recalculated).
+String? pointsEntryDate(Map<String, dynamic> row) {
+  for (final k in ['entry_date', 'work_date', 'week_start']) {
+    final v = row[k]?.toString() ?? '';
+    if (v.length >= 10) return v.substring(0, 10);
+  }
+  final c = row['created_at']?.toString() ?? '';
+  return c.length >= 10 ? c.substring(0, 10) : null;
+}
+
+/// History grouped by work day, keeping the server order.
+List<({String date, List<Map<String, dynamic>> items})> groupPointsByWorkDay(List<Map<String, dynamic>> items) {
+  final order = <String>[];
+  final by = <String, List<Map<String, dynamic>>>{};
+  for (final it in items) {
+    final d = pointsEntryDate(it) ?? '—';
+    if (!by.containsKey(d)) order.add(d);
+    (by[d] ??= []).add(it);
+  }
+  return [for (final d in order) (date: d, items: by[d]!)];
+}
+
+/// Server reason `{code, th, en}` in the app language.
+String pointsReasonText(Object? r) {
+  if (r is! Map) return '';
+  final th = r['th']?.toString() ?? r['code']?.toString() ?? '';
+  return L10n.isEn ? (r['en']?.toString() ?? th) : th;
+}
+
+/// Pending award after check-in (`{needs:'checkout', potential, checkout_from}`) → hint text, or null.
+String? pointsPendingText(Object? pending, {String? nowHm}) {
+  if (pending is! Map || pending['needs'] != 'checkout') return null;
+  final n = pointsInt(pending['potential']);
+  if (n <= 0) return null;
+  final from = pending['checkout_from']?.toString();
+  if (from != null && from.isNotEmpty && nowHm != null && nowHm.compareTo(from) < 0) {
+    return tr('เช็คเอาท์ตั้งแต่ $from น. เพื่อรับ +$n คะแนน');
+  }
+  return tr('อย่าลืมเช็คเอาท์เพื่อรับ +$n คะแนน');
+}
+
+/// "อย่าลืมเช็คเอาท์…" banner with a soft pulse.
+class PointsPendingHint extends StatefulWidget {
+  const PointsPendingHint({super.key, required this.text});
+  final String text;
+
+  @override
+  State<PointsPendingHint> createState() => _PointsPendingHintState();
+}
+
+class _PointsPendingHintState extends State<PointsPendingHint> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const ValueKey('points-pending'),
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(color: pointsWarning.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(16)),
+      child: Row(
+        children: [
+          FadeTransition(
+            opacity: Tween<double>(begin: 0.45, end: 1).animate(_c),
+            child: const Icon(NxI.bellRinging, color: pointsWarning, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(widget.text, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700, color: const Color(0xFF92400E))),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Readable rules ("how to earn points") from the server config.
 List<(IconData, String)> pointsRuleLines(Map<String, dynamic>? rules) {
@@ -54,18 +156,27 @@ List<(IconData, String)> pointsRuleLines(Map<String, dynamic>? rules) {
   final end = rules['end']?.toString() ?? '18:00';
   final ci = m(rules['checkin']), co = m(rules['checkout']), cd = m(rules['complete_day']), wb = m(rules['weekly_bonus']);
   final out = <(IconData, String)>[(NxI.clock, tr('วันทำงาน ${formatWeekdays(days)} เวลา $start–$end น.'))];
-  if (ci['enabled'] == true && pointsInt(ci['points']) > 0) {
+  final mode = rules['rule_mode']?.toString() ?? 'custom';
+  final deadline = addMinutesHm(start, pointsInt(ci['grace_minutes']));
+  final day = pointsInt(rules['points_day'] ?? 10);
+  if (mode == 'office_checkout') {
+    out.add((NxI.checkCircle, tr('เช็คอินไม่เกิน $deadline น. ในรัศมีบริษัท แล้วเช็คเอาท์ (ที่ไหนก็ได้) รับ +$day')));
+  } else if (mode == 'office_strict') {
+    out.add((NxI.checkCircle, tr('เช็คอินไม่เกิน $deadline น. และเช็คเอาท์ตั้งแต่ $end น. ในรัศมีบริษัท รับ +$day')));
+  }
+  final custom = mode == 'custom';
+  if (custom && ci['enabled'] == true && pointsInt(ci['points']) > 0) {
     final p = pointsInt(ci['points']);
     out.add((
       NxI.signIn,
       ci['on_time_only'] == true ? tr('เช็คอินไม่เกิน ${addMinutesHm(start, pointsInt(ci['grace_minutes']))} น. รับ +$p') : tr('เช็คอิน รับ +$p'),
     ));
   }
-  if (co['enabled'] == true && pointsInt(co['points']) > 0) {
+  if (custom && co['enabled'] == true && pointsInt(co['points']) > 0) {
     final p = pointsInt(co['points']);
     out.add((NxI.signOut, co['not_before_end'] == true ? tr('เช็คเอาท์ตั้งแต่ $end น. รับ +$p') : tr('เช็คเอาท์ รับ +$p')));
   }
-  if (cd['enabled'] == true && pointsInt(cd['points']) > 0) {
+  if (custom && cd['enabled'] == true && pointsInt(cd['points']) > 0) {
     out.add((NxI.calendarCheck, tr('เข้า-ออกตรงเวลาในวันเดียวกัน รับเพิ่ม +${pointsInt(cd['points'])}')));
   }
   if (wb['enabled'] == true && pointsInt(wb['points']) > 0) {
@@ -77,6 +188,8 @@ List<(IconData, String)> pointsRuleLines(Map<String, dynamic>? rules) {
     out.add((NxI.medal, tr('${tr(req)} ครบทุกวันทำงานในสัปดาห์ รับโบนัส +${pointsInt(wb['points'])}')));
     if ((rules['holidays'] as List? ?? const []).isNotEmpty) out.add((NxI.calendarCheck, tr('ไม่นับวันหยุดที่บริษัทกำหนด')));
   }
+  final radius = !custom || ci['in_radius'] == true || co['in_radius'] == true;
+  if (radius) out.add((NxI.mapPin, tr('เลือก "นอกสถานที่" ตอนลงเวลา → ไม่ตรวจรัศมี (ยังต้องตรงเวลา)')));
   return out;
 }
 

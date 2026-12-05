@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nx_widget_today_label">ลงเวลา · วันนี้</string>
+    <string name="nx_widget_today_desc">สถานะลงเวลา ปุ่มเข้า/ออกงานแตะเดียว นัดถัดไป และงานวันนี้</string>
+    <string name="nx_widget_ai_label">ไอแซคแนะนำ</string>
+    <string name="nx_widget_ai_desc">สรุปสิ่งที่ควรทำวันนี้จากไอแซค</string>
+    <string name="nx_widget_work_label">งานของฉัน</string>
+    <string name="nx_widget_work_desc">งาน Workspace และกิจกรรมที่ต้องทำ</string>
+    <string name="nx_widget_pending_label">งานค้าง</string>
+    <string name="nx_widget_pending_desc">งานที่เลยกำหนด</string>
+    <string name="nx_widget_quick_label">ทางลัด</string>
+    <string name="nx_widget_quick_desc">เปิดลงเวลา ขอลา ปฏิทิน แชท ได้ในแตะเดียว</string>
+    <string name="nx_widget_recent_label">ล่าสุด</string>
+    <string name="nx_widget_recent_desc">รายการที่เปิดล่าสุดในแอป</string>
+    <string name="nx_widget_sales_label">ยอดขาย</string>
+    <string name="nx_widget_sales_desc">ปิดการขายเดือนนี้ ดีลเปิด อัตราปิด</string>
+    <string name="nx_widget_cases_label">เคส</string>
+    <string name="nx_widget_cases_desc">เคสเปิดอยู่และ SLA</string>
+    <string name="nx_widget_stats_label">ภาพรวม</string>
+    <string name="nx_widget_stats_desc">จำนวนข้อมูลของฉันในแต่ละโมดูล</string>
+    <string name="nx_widget_birthdays_label">วันเกิดลูกค้า</string>
+    <string name="nx_widget_birthdays_desc">วันเกิดลูกค้าใน 30 วัน</string>
+    <string name="nx_widget_upcoming_label">นัดหมายถัดไป</string>
+    <string name="nx_widget_upcoming_desc">นัดหมายที่กำลังจะถึง</string>
+    <string name="nx_widget_sign_in">เปิดแอป NEXTX เพื่อเข้าสู่ระบบ</string>
+    <string name="nx_widget_loading">กำลังโหลด…</string>
+    <string name="nx_widget_recent_empty">รายการที่เปิดล่าสุดในแอปจะแสดงที่นี่</string>
+    <string name="nx_widget_refresh">รีเฟรช</string>
+    <string name="nx_qp_title_in">ลงเวลาเข้างาน</string>
+    <string name="nx_qp_title_out">ลงเวลาออกงาน</string>
+    <string name="nx_qp_locating">กำลังหาตำแหน่ง…</string>
+    <string name="nx_qp_sending_in">กำลังลงเวลาเข้า…</string>
+    <string name="nx_qp_sending_out">กำลังลงเวลาออก…</string>
+    <string name="nx_qp_done_in">ลงเวลาเข้าสำเร็จ</string>
+    <string name="nx_qp_done_out">ลงเวลาออกสำเร็จ</string>
+    <string name="nx_qp_points">+%1$d คะแนน</string>
+    <string name="nx_qp_inside">อยู่ในพื้นที่ %1$s</string>
+    <string name="nx_qp_outside">นอกพื้นที่ %1$s</string>
+    <string name="nx_qp_queued_title">บันทึกแล้ว</string>
+    <string name="nx_qp_queued">จะส่งเมื่อออนไลน์</string>
+    <string name="nx_qp_failed_title">ลงเวลาไม่สำเร็จ</string>
+    <string name="nx_qp_failed">ลองใหม่อีกครั้ง หรือเปิดแอปเพื่อลงเวลา</string>
+    <string name="nx_qp_no_permission">ยังไม่ได้อนุญาตตำแหน่ง เปิดแอปเพื่ออนุญาต</string>
+    <string name="nx_qp_gps_off">ตำแหน่ง (GPS) ปิดอยู่ เปิดตำแหน่งแล้วลองใหม่</string>
+    <string name="nx_qp_open_app">เปิดแอป</string>
+    <string name="nx_qp_close">ปิด</string>
+    <!-- Charts (one picker entry, the chart is chosen when it is added) -->
+    <string name="nx_chart_label">กราฟ NEXTX</string>
+    <string name="nx_chart_desc">เลือกกราฟจากหน้า Home: ยอดขาย Win rate Pipeline Lead เคส SLA กิจกรรม งาน วันลา</string>
+    <string name="nx_chart_pick">เลือกกราฟ</string>
+    <string name="nx_chart_period">ช่วงเวลา</string>
+    <string name="nx_chart_add">เพิ่มวิดเจ็ต</string>
+    <string name="nx_chart_cancel">ยกเลิก</string>
+    <string name="nx_chart_tap_to_pick">แตะเพื่อเลือกกราฟ</string>
+</resources>

@@ -16,6 +16,9 @@ class NxGlass extends StatelessWidget {
     this.padding,
     this.tint,
     this.shadow = true,
+    this.fillAlpha,
+    this.shadows,
+    this.sheen = false,
   });
 
   final Widget child;
@@ -25,6 +28,16 @@ class NxGlass extends StatelessWidget {
   final Color? tint;
   final bool shadow;
 
+  /// Fill opacity on [EffectsLevel.full] (default 0.72 light / 0.62 dark).
+  /// Lite never goes below this either, so a solid-looking surface stays solid.
+  final double? fillAlpha;
+
+  /// Replaces the default drop shadow (ignored when [shadow] is false).
+  final List<BoxShadow>? shadows;
+
+  /// Soft light catching the top edge — makes a floating surface read as raised.
+  final bool sheen;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -32,16 +45,24 @@ class NxGlass extends StatelessWidget {
     final level = Effects.of(context);
     final base = tint ?? cs.surface;
     final fill = switch (level) {
-      EffectsLevel.full => base.withValues(alpha: dark ? 0.62 : 0.72),
-      EffectsLevel.lite => base.withValues(alpha: 0.94),
+      EffectsLevel.full => base.withValues(alpha: fillAlpha ?? (dark ? 0.62 : 0.72)),
+      EffectsLevel.lite => base.withValues(alpha: fillAlpha != null && fillAlpha! > 0.94 ? fillAlpha! : 0.94),
       EffectsLevel.off => base,
     };
     final br = BorderRadius.circular(radius);
     Widget body = DecoratedBox(
       decoration: BoxDecoration(
-        color: fill,
+        color: sheen ? null : fill,
         borderRadius: br,
-        border: Border.all(color: (dark ? Colors.white : Colors.black).withValues(alpha: dark ? 0.08 : 0.04)),
+        border: Border.all(color: (dark ? Colors.white : Colors.black).withValues(alpha: dark ? (sheen ? 0.12 : 0.08) : (sheen ? 0.06 : 0.04))),
+        gradient: sheen
+            ? LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0, 0.45],
+                colors: [Color.alphaBlend(Colors.white.withValues(alpha: dark ? 0.07 : 0.6), fill), fill],
+              )
+            : null,
       ),
       child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
     );
@@ -53,7 +74,7 @@ class NxGlass extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: br,
         boxShadow: shadow
-            ? (dark
+            ? shadows ?? (dark
                 ? NxSurfaceCard.shadows(true)
                 : [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 20, offset: const Offset(0, 8))])
             : null,

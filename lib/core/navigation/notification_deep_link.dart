@@ -157,7 +157,8 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     }
     id ??= (open != null && open.isNotEmpty) ? open : linkId;
     final q = _commentQuery(uri);
-    if (module == 'activity' && q.isNotEmpty && id != null && id.isNotEmpty) return '${AppRoutes.activity(id)}$q';
+    // Activities open in the calendar's activity screen (approval results, mentions, shares).
+    if (module == 'activity' && id != null && id.isNotEmpty) return '${AppRoutes.activity(id)}$q';
     if (EntityModules.isFsm(module)) {
       if (id != null && id.isNotEmpty) return '${AppRoutes.fsmRecord(module, id)}$q';
       return AppRoutes.fsmModule(module);
@@ -167,6 +168,10 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   }
 
   if (segs.isNotEmpty && segs.first == 'calendar') {
+    // "X shared their calendar": link_id is the owner's user id, not an activity → open the calendar.
+    if ((uri?.queryParameters['show_person'] ?? '').isNotEmpty && segs.length < 2 && (open == null || open.isEmpty)) {
+      return AppRoutes.calendar;
+    }
     final id = segs.length >= 2 ? segs[1] : (open ?? linkId);
     if (id != null && id.isNotEmpty) return '${AppRoutes.activity(id)}${_commentQuery(uri)}';
     return AppRoutes.calendar;
@@ -276,6 +281,8 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
       path.startsWith('/chat/')) {
     return uri == null ? path : '${uri.path}${uri.hasQuery ? '?${uri.query}' : ''}';
   }
+  // Web-only pages with no screen in the app (user transfer → /business/<id>): the notification list.
+  if (path.startsWith('/business')) return AppRoutes.notifications;
   if (path.startsWith('/')) return path;
   return AppRoutes.notifications;
 }

@@ -4,8 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'device_push_service.dart' show ensureLocalNotifications;
+
 import '../core/i18n.dart';
-import '../core/navigation/push_tap.dart';
 import '../core/thai_time.dart';
 import '../screens/calendar/cal/cal_birthdays.dart';
 import '../screens/calendar/cal/cal_model.dart';
@@ -60,15 +61,9 @@ class BirthdayReminders {
     try {
       tzdata.initializeTimeZones();
       tz.setLocalLocation(tz.getLocation('Asia/Bangkok'));
-      // Same plugin instance as push: keep the same tap → deep link handler.
-      await _plugin.initialize(
-        const InitializationSettings(
-          android: AndroidInitializationSettings('@drawable/ic_stat_notify'),
-          iOS: DarwinInitializationSettings(),
-        ),
-        // Push banners shown in the foreground carry their data as JSON.
-        onDidReceiveNotificationResponse: (r) => handleNotificationPayload(r.payload),
-      );
+      // Shared initialiser: one tap handler for every local notification, and iOS
+      // permission is not asked here (re-initialising reset both).
+      await ensureLocalNotifications();
       await _plugin
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
           ?.createNotificationChannel(const AndroidNotificationChannel(

@@ -19,8 +19,9 @@ import '../../services/offline_photos.dart';
 
 /// Result of the sheet: what was recorded (for the caller to refresh).
 class VisitCheckResult {
-  const VisitCheckResult({required this.checkIn, required this.at, required this.lat, required this.lng, this.queued = false});
+  const VisitCheckResult({required this.checkIn, required this.at, required this.lat, required this.lng, this.queued = false, this.photos = 0});
   final bool checkIn;
+  final int photos;
   final DateTime at;
   final double lat;
   final double lng;
@@ -43,9 +44,51 @@ String stayDuration(DateTime from, DateTime to) {
   return [if (h > 0) '$h ชม.', if (mm > 0) '$mm นาที'].join(' ');
 }
 
+/// How long the ✓ stays before the sheet closes by itself (tests shorten it).
+abstract final class VisitCheckTiming {
+  static Duration autoClose = const Duration(milliseconds: 1100);
+  static Duration autoCloseQueued = const Duration(milliseconds: 2200);
+}
+
+/// "เช็คอินสำเร็จ 10:03 · 3 รูป" (snackbar after the sheet closes itself).
+String visitCheckSummaryText(VisitCheckResult r, {DateTime? checkedInAt}) {
+  final verb = r.checkIn ? 'เช็คอิน' : 'เช็คเอาท์';
+  final t = toThai(r.at);
+  final time = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  return [
+    r.queued ? '${tr('บันทึก$verbไว้แล้ว')} $time' : '${tr('$verbสำเร็จ')} $time',
+    if (r.photos > 0) tr('${r.photos} รูป'),
+    if (!r.checkIn && checkedInAt != null) '${tr('อยู่ในสถานที่')} ${tr(stayDuration(checkedInAt, t))}',
+    if (r.queued) tr('จะส่งเมื่อออนไลน์'),
+  ].join(' · ');
+}
+
 /// Opens the check-in / check-out sheet: map + coordinates + time + photos,
-/// the user confirms, then a success screen.
+/// the user confirms, then a short ✓ that closes by itself (summary in a snackbar).
 Future<VisitCheckResult?> showVisitCheckSheet(
+  BuildContext context, {
+  required String activityId,
+  required bool checkIn,
+  String? placeName,
+  DateTime? checkedInAt,
+  LocationService? location,
+}) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final r = await _openVisitCheckSheet(context, activityId: activityId, checkIn: checkIn, placeName: placeName, checkedInAt: checkedInAt, location: location);
+  if (r != null && messenger != null && messenger.mounted) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        key: const ValueKey('visit-check-snack'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        content: Text(visitCheckSummaryText(r, checkedInAt: checkedInAt)),
+      ));
+  }
+  return r;
+}
+
+Future<VisitCheckResult?> _openVisitCheckSheet(
   BuildContext context, {
   required String activityId,
   required bool checkIn,
@@ -98,6 +141,7 @@ class _VisitCheckBodyState extends State<_VisitCheckBody> {
   final List<XFile> _photos = [];
   DateTime _now = thaiNow();
   Timer? _clock;
+  Timer? _autoClose;
   VisitCheckResult? _result;
 
   String get _verb => widget.checkIn ? 'เช็คอิน' : 'เช็คเอาท์';
@@ -114,6 +158,7 @@ class _VisitCheckBodyState extends State<_VisitCheckBody> {
   @override
   void dispose() {
     _clock?.cancel();
+    _autoClose?.cancel();
     super.dispose();
   }
 
@@ -190,9 +235,10 @@ class _VisitCheckBodyState extends State<_VisitCheckBody> {
       HapticFeedback.heavyImpact();
       if (!mounted) return;
       setState(() {
-        _result = VisitCheckResult(checkIn: widget.checkIn, at: at, lat: fix.latitude, lng: fix.longitude);
+        _result = VisitCheckResult(checkIn: widget.checkIn, at: at, lat: fix.latitude, lng: fix.longitude, photos: _photos.length);
         _step = _Step.done;
       });
+      _scheduleAutoClose();
     } on ApiException catch (e) {
       if (e.statusCode == 0) {
         // No signal: keep it (and its photos) with the real time, send when back online.
@@ -211,9 +257,10 @@ class _VisitCheckBodyState extends State<_VisitCheckBody> {
         });
         if (!mounted) return;
         setState(() {
-          _result = VisitCheckResult(checkIn: widget.checkIn, at: at, lat: fix.latitude, lng: fix.longitude, queued: true);
+          _result = VisitCheckResult(checkIn: widget.checkIn, at: at, lat: fix.latitude, lng: fix.longitude, queued: true, photos: _photos.length);
           _step = _Step.done;
         });
+        _scheduleAutoClose();
         return;
       }
       if (mounted) {
@@ -380,6 +427,14 @@ class _VisitCheckBodyState extends State<_VisitCheckBody> {
     );
   }
 
+  void _scheduleAutoClose() {
+    final r = _result;
+    if (r == null) return;
+    _autoClose = Timer(r.queued ? VisitCheckTiming.autoCloseQueued : VisitCheckTiming.autoClose, () {
+      if (mounted && _step == _Step.done) Navigator.of(context).pop(r);
+    });
+  }
+
   Widget _success(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -426,8 +481,12 @@ class _VisitCheckBodyState extends State<_VisitCheckBody> {
           CheckInfoRow(icon: NxI.timer, label: 'อยู่ในสถานที่', value: stayDuration(widget.checkedInAt!, toThai(r.at))),
         const SizedBox(height: 22),
         FilledButton(
+          key: const ValueKey('visit-check-finish'),
           style: FilledButton.styleFrom( minimumSize: const Size.fromHeight(52)),
-          onPressed: () => Navigator.pop(context, r),
+          onPressed: () {
+            _autoClose?.cancel();
+            Navigator.pop(context, r);
+          },
           child: Text(tr('เสร็จสิ้น')),
         ),
       ],

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/device_widgets/device_widget_sync.dart';
 import '../../core/app_config.dart';
 import '../../core/nx_breakpoint.dart';
 import '../../services/api_client.dart';
@@ -21,9 +24,15 @@ import '../../core/error_reporting.dart';
 import '../../core/thai_time.dart';
 import '../../core/i18n.dart';
 import '../../widgets/nx_refresh.dart';
+import '../../widgets/nx_map_view.dart' show NxMapTiles;
+import '../../services/checkout_reminder.dart';
 
 class AttendanceScreen extends StatefulWidget {
-  const AttendanceScreen({super.key});
+  const AttendanceScreen({super.key, this.quickPunch = false});
+
+  /// Opened from the phone's ลงเวลา widget (iOS: `/hr/punch?quick=1`): clock in / out at once —
+  /// no confirm tap; the ✓ closes by itself.
+  final bool quickPunch;
 
   @override
   State<AttendanceScreen> createState() => _AttendanceScreenState();
@@ -41,8 +50,22 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   @override
   void initState() {
     super.initState();
-    _reload();
+    _reload().then((_) => _quickPunchOnce());
     _loadPending();
+  }
+
+  bool _quickDone = false;
+
+  /// Widget quick punch: in when not clocked in yet, out when clocked in, nothing when the day is done.
+  Future<void> _quickPunchOnce() async {
+    if (!widget.quickPunch || _quickDone || !mounted || _summary == null && _error != null) return;
+    _quickDone = true;
+    final s = _summary;
+    if (s?['clock_in_at'] == null) {
+      await _clock(inn: true, autoConfirm: true);
+    } else if (s?['clock_out_at'] == null) {
+      await _clock(inn: false, autoConfirm: true);
+    }
   }
 
   List<Map<String, dynamic>> _pending = const [];
@@ -87,6 +110,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       try {
         points = await api.getHrPointsSummary();
       } catch (_) {}
+      // Map API Config (company tiles); older servers: keep the built-in OSM tiles.
+      try {
+        NxMapTiles.apply(await api.getMapConfig());
+      } catch (_) {}
+      _syncCheckoutReminder(summary, points);
       if (mounted) {
         setState(() {
           _summary = summary;
@@ -105,10 +133,25 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }
   }
 
+  /// Local "don't forget to check out" reminder: on while checked in with points pending, off otherwise.
+  void _syncCheckoutReminder(Map<String, dynamic>? summary, Map<String, dynamic>? points) {
+    final checkedIn = summary?['clock_in_at'] != null && summary?['clock_out_at'] == null;
+    final today = points?['today'] is Map ? Map<String, dynamic>.from(points!['today'] as Map) : const <String, dynamic>{};
+    final pending = today['pending'] is Map ? Map<String, dynamic>.from(today['pending'] as Map) : null;
+    final rules = points?['rules'] is Map ? Map<String, dynamic>.from(points!['rules'] as Map) : const <String, dynamic>{};
+    if (points?['enabled'] == true && checkedIn && pending?['needs'] == 'checkout' && pointsInt(pending?['potential']) > 0) {
+      CheckoutReminder.instance.schedule(end: rules['end']?.toString(), potential: pointsInt(pending?['potential']));
+    } else {
+      CheckoutReminder.instance.cancel();
+    }
+  }
+
   /// Opens the clock in / out window (map, time, place, optional photos).
-  Future<void> _clock({required bool inn}) async {
-    final r = await showAttendancePunchSheet(context, clockIn: inn, clockedInAt: parseThai(_summary?['clock_in_at']), location: _location);
+  Future<void> _clock({required bool inn, bool autoConfirm = false}) async {
+    final r = await showAttendancePunchSheet(context, clockIn: inn, clockedInAt: parseThai(_summary?['clock_in_at']), location: _location, autoConfirm: autoConfirm);
     if (r == null || !mounted) return;
+    // the phone's ลงเวลา widget flips to the new state
+    unawaited(DeviceWidgetSync.instance.refresh());
     if (r.queued) {
       await _loadPending();
     } else {
@@ -133,7 +176,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final now = thaiNow();
     final stateColor = [cs.onSurfaceVariant, green, cs.primary][state];
 
-    Widget punchRow(String label, DateTime at, Object? lat, Object? lng, Object? address, Color color, IconData icon) => InkWell(
+    Widget punchRow(String label, DateTime at, Object? lat, Object? lng, Object? address, Color color, IconData icon, {bool offsite = false}) => InkWell(
       key: ValueKey('att-$label'),
       borderRadius: BorderRadius.circular(16),
       onTap: () => _showPlace(label, at, lat, lng, address),
@@ -152,7 +195,19 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${tr(label)}  ${_hm(at)}', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                  Row(
+                    children: [
+                      Text('${tr(label)}  ${_hm(at)}', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                      if (offsite) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                          child: Text(tr('นอกสถานที่'), style: theme.textTheme.labelSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ],
+                  ),
                   Text(
                     (address?.toString() ?? '').isNotEmpty
                         ? address.toString()
@@ -230,9 +285,29 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                         ),
                         if (inAt != null) ...[
                           const SizedBox(height: 8),
-                          punchRow('เข้างาน', inAt, s?['clock_in_lat'], s?['clock_in_lng'], s?['clock_in_address'], green, NxI.signIn),
+                          punchRow('เข้างาน', inAt, s?['clock_in_lat'], s?['clock_in_lng'], s?['clock_in_address'], green, NxI.signIn, offsite: s?['clock_in_mode'] == 'offsite'),
                         ],
-                        if (outAt != null) punchRow('ออกงาน', outAt, s?['clock_out_lat'], s?['clock_out_lng'], s?['clock_out_address'], orange, NxI.signOut),
+                        if (outAt != null) punchRow('ออกงาน', outAt, s?['clock_out_lat'], s?['clock_out_lng'], s?['clock_out_address'], orange, NxI.signOut, offsite: s?['clock_out_mode'] == 'offsite'),
+                        if (state == 1 && _points?['enabled'] == true)
+                          Builder(builder: (_) {
+                            final today = _points?['today'] is Map ? Map<String, dynamic>.from(_points!['today'] as Map) : const <String, dynamic>{};
+                            final text = pointsPendingText(today['pending'], nowHm: hmOf(now));
+                            return text == null ? const SizedBox.shrink() : PointsPendingHint(text: text);
+                          }),
+                        if (state == 2 && _points?['enabled'] == true)
+                          Builder(builder: (_) {
+                            final today = _points?['today'] is Map ? Map<String, dynamic>.from(_points!['today'] as Map) : const <String, dynamic>{};
+                            final reasons = today['reasons'] as List? ?? const [];
+                            if (pointsInt(today['earned']) > 0 || reasons.isEmpty) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Text(
+                                '${tr('วันนี้ยังไม่ได้คะแนน')}: ${reasons.map(pointsReasonText).join(' · ')}',
+                                key: const ValueKey('att-no-points'),
+                                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                              ),
+                            );
+                          }),
                         const SizedBox(height: 12),
                         FilledButton.icon(
                           key: const ValueKey('att-action'),

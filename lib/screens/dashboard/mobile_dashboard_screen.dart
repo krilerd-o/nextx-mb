@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../../core/device_widgets/device_widget_sync.dart';
 import '../../core/nx_number.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -601,6 +602,16 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
     });
     _saveCache();
     _loadStats(refresh: refresh);
+    // Home-screen widgets: fresh data for the ones placed on the phone (never awaited; ≤ once a minute).
+    unawaited(DeviceWidgetSync.instance.afterHomeLoaded(
+      api: api,
+      baseUrl: config.apiBaseUrl,
+      userId: session.userId,
+      businessId: session.businessId,
+      recentScope: config.businessScope,
+      allowedCharts: [for (final c in HomeLayout.charts) if (homeWidgetAllowed(session, c.id)) c.id],
+      force: refresh,
+    ));
   }
 
   /// New records per day for the last 7 days (Thai days), per stat module.

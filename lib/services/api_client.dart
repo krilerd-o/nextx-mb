@@ -1252,9 +1252,11 @@ class ApiClient {
     required double longitude,
     String? address,
     DateTime? offlineAt,
+    String? workMode,
   }) async {
     return _dataMap(await _send('POST', '/api/hr/attendance/clock-in', data: {
       'source': 'app',
+      'work_mode': ?workMode,
       'latitude': latitude,
       'longitude': longitude,
       if (address != null) 'address': address,
@@ -1267,9 +1269,11 @@ class ApiClient {
     required double longitude,
     String? address,
     DateTime? offlineAt,
+    String? workMode,
   }) async {
     return _dataMap(await _send('POST', '/api/hr/attendance/clock-out', data: {
       'source': 'app',
+      'work_mode': ?workMode,
       'latitude': latitude,
       'longitude': longitude,
       if (address != null) 'address': address,
@@ -1288,6 +1292,13 @@ class ApiClient {
   Future<Map<String, dynamic>?> getHrPointsSummary() async {
     final data = _dataMap(await _send('GET', '/api/hr/points/me/summary'));
     return asStringKeyedMap(data['summary']);
+  }
+
+  /// Map API Config ที่บริษัทใช้ (NEXTX `GET /api/settings/map-config`):
+  /// `{provider, render, tile_url, attribution, default_center, …}` — ไม่มีความลับ
+  Future<Map<String, dynamic>?> getMapConfig() async {
+    final data = _dataMap(await _send('GET', '/api/settings/map-config'));
+    return asStringKeyedMap(data['config']);
   }
 
   /// Points history, newest first (`items` + `has_more`).
@@ -1561,6 +1572,46 @@ class ApiClient {
       'limit': '$limit',
     });
     return extractMapList(env['data']);
+  }
+
+  /// `GET /api/workspace/items` with the web's own filter params (board_ids,
+  /// status_ids, assignee_ids, priorities, overdue, exclude_done, sort_column, …).
+  /// [countOnly] asks only for the total (the filter sheet's live "show N").
+  Future<({List<Map<String, dynamic>> list, int? total})> queryWorkspaceItems(
+    Map<String, String> params, {
+    bool countOnly = false,
+    CancelToken? cancel,
+  }) async {
+    final env = await _send('GET', '/api/workspace/items', cancel: cancel, query: {
+      ...params,
+      if (countOnly) 'count_only': '1',
+    });
+    final d = env['data'];
+    final total = d is Map ? int.tryParse('${d['total'] ?? ''}') : null;
+    return (list: countOnly ? const <Map<String, dynamic>>[] : extractMapList(d), total: total);
+  }
+
+  /// Statuses of every board in the business (`GET /api/workspace/board-meta`):
+  /// board id → its status rows.
+  /// Activity labels this user can see (`/api/activity-labels` → `{list}`).
+  Future<List<Map<String, dynamic>>> getActivityLabels() async {
+    final env = await _send('GET', '/api/activity-labels');
+    final d = env['data'];
+    final raw = d is Map ? d['list'] : d;
+    return [for (final r in raw is List ? raw : const []) if (r is Map) Map<String, dynamic>.from(r)];
+  }
+
+  Future<Map<String, List<Map<String, dynamic>>>> getWorkspaceBoardStatuses() async {
+    final env = await _send('GET', '/api/workspace/board-meta');
+    final d = env['data'];
+    final raw = d is Map ? d['statuses'] : null;
+    final out = <String, List<Map<String, dynamic>>>{};
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        out['$k'] = [for (final r in v is List ? v : const []) if (r is Map) Map<String, dynamic>.from(r)];
+      });
+    }
+    return out;
   }
 
   Future<Map<String, dynamic>> putBoardTask(
@@ -2013,6 +2064,32 @@ class ApiClient {
   /// `counts` holds overdue / today / upcoming / nodue.
   Future<Map<String, dynamic>> getHomeWork({String bucket = 'all', int limit = 10}) async {
     return _dataMap(await _send('GET', '/api/home/work', query: {'bucket': bucket, 'limit': '$limit'}));
+  }
+
+  // ——— Home-screen widgets (วิดเจ็ตบนหน้าจอโทรศัพท์) ———
+
+  /// `POST /api/me/widget-token` → raw `nxw_…` token for the phone's widgets (read + clock in/out
+  /// only; accepted by /api/widgets/* alone). A new one replaces this device's older token.
+  Future<String?> createWidgetToken({required String deviceId, required String platform}) async {
+    final data = _dataMap(await _send('POST', '/api/me/widget-token', data: {'device_id': deviceId, 'platform': platform}));
+    final t = data['token'];
+    return t is String && t.isNotEmpty ? t : null;
+  }
+
+  /// `DELETE /api/me/widget-token` (logout): the widgets on this device stop reading data.
+  Future<void> revokeWidgetToken({required String deviceId}) async {
+    await _send('DELETE', '/api/me/widget-token', data: {'device_id': deviceId});
+  }
+
+  /// `GET /api/widgets/data?ids=` — the same payloads the widgets draw (app session works too).
+  Future<List<Map<String, dynamic>>> getWidgetData(List<String> ids, {String lang = 'th'}) async {
+    final data = _dataMap(await _send('GET', '/api/widgets/data', query: {'ids': ids.join(','), 'lang': lang}));
+    return extractMapList(data['list']);
+  }
+
+  /// `PUT /api/widgets/ai-summary` — Isaac's summary for the ไอแซคแนะนำ widget.
+  Future<void> saveWidgetAiSummary(String text, {String lang = 'th'}) async {
+    await _send('PUT', '/api/widgets/ai-summary', data: {'text': text, 'lang': lang});
   }
 
   Future<Map<String, dynamic>> getNotificationSummary() async {

@@ -1,0 +1,1 @@
+{"chart":"line","icon":"kanban","color":"#3B82F6","title":"งาน: สร้าง vs เคลียร์","pill":"30 วัน","caret":true,"link":"/workspace","data":{"labels":["2/11","9/11","16/11","23/11","30/11"],"series":[{"name":"สร้าง","values":[6,9,7,11,8]},{"name":"เคลียร์","values":[4,7,8,9,10]}],"empty_text":"ยังไม่มีงานในช่วงนี้"}}

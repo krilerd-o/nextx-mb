@@ -9,6 +9,7 @@ import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/core/workspace_models.dart';
 import 'package:nextx_mobile/screens/workspace/task_detail_screen.dart';
+import 'package:nextx_mobile/screens/workspace/smart_checklist_section.dart';
 import 'package:nextx_mobile/screens/workspace/ws_activity_panel.dart';
 
 import 'support/fake_api.dart';
@@ -37,7 +38,7 @@ void main() {
     'time_spent_minutes': 45,
   };
 
-  Future<FakeNextxAdapter> pump(WidgetTester tester) async {
+  Future<FakeNextxAdapter> pump(WidgetTester tester, {Size size = const Size(430, 4000)}) async {
     SharedPreferences.setMockInitialValues({});
     final adapter = FakeNextxAdapter({
       'GET /api/boards/1/tasks': {
@@ -83,7 +84,7 @@ void main() {
     final config = AppConfig();
     config.debugOverrideSession(const SessionState(accessToken: 't', userId: '5', businessId: '1', menusLoaded: true, menuKeys: ['workspace']));
     config.apiClient.debugSetHttpAdapter(adapter);
-    tester.view.physicalSize = const Size(430, 4000);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: TaskDetailScreen(task: task))));
@@ -105,6 +106,20 @@ void main() {
     expect(find.text('[QA] เห็นด้วย'), findsOneWidget);
     expect(find.descendant(of: find.byType(ListView).first, matching: find.text('เช็กลิสต์')), findsOneWidget, reason: 'checklist on NEXTX = Smart Checklist (Thai: เช็กลิสต์)');
     expect(find.byKey(const ValueKey('dock-checklist')), findsOneWidget, reason: 'and on the floating dock');
+  });
+
+  testWidgets('phone-size: dock checklist / comments scroll to sections the lazy list has not built yet', (tester) async {
+    await pump(tester, size: const Size(400, 760));
+    final list = find.byType(Scrollable).first;
+    expect(find.text('[QA] เห็นด้วย'), findsNothing, reason: 'comments are far below, not built yet');
+    await tester.tap(find.byKey(const ValueKey('dock-comments')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(find.text('[QA] เห็นด้วย').hitTestable(), findsOneWidget, reason: 'comments scrolled into view');
+    expect(tester.state<ScrollableState>(list).position.pixels, greaterThan(0));
+
+    await tester.tap(find.byKey(const ValueKey('dock-checklist')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(find.byType(SmartChecklistSection).hitTestable(), findsOneWidget, reason: 'checklist revealed and in view, even after scrolling past it');
   });
 
   testWidgets('tapping a status step updates status_id', (tester) async {

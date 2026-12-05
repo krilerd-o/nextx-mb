@@ -79,6 +79,14 @@ class NxOngoingService : Service() {
             return PendingIntent.getService(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
+        /** Silent stand-in so a start that has nothing left to show can still call startForeground(). */
+        fun placeholder(ctx: Context): Notification =
+            NotificationCompat.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_mic)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .build()
+
         fun build(ctx: Context, e: Entry): Notification {
             val base = if (e.kind == "call") 100 else 200
             val open = Intent(ctx, MainActivity::class.java)
@@ -111,7 +119,11 @@ class NxOngoingService : Service() {
 
         fun foregroundType(ctx: Context): Int {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
-            var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            // Android 14+: a microphone/camera FGS type needs that runtime permission already granted,
+            // otherwise startForeground throws SecurityException and the app dies (first call, revoked mic).
+            var t = 0
+            val micGranted = ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (micGranted) t = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             val camGranted = ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
             if (camGranted && entries.values.any { it.video }) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             return t
@@ -139,6 +151,11 @@ class NxOngoingService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         val lead = lead()
         if (lead == null) {
+            // startForegroundService() must be followed by startForeground() even when the session already
+            // ended (hang-up before the service started) — otherwise Android kills the app.
+            if (!running) {
+                runCatching { startForeground(notificationId(ORDER.first()), placeholder(this)) }
+            }
             stopForeground(STOP_FOREGROUND_REMOVE)
             for (k in ORDER) manager?.cancel(notificationId(k))
             running = false
@@ -147,10 +164,18 @@ class NxOngoingService : Service() {
         }
         val n = build(this, lead)
         val type = foregroundType(this)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && type != 0) {
-            startForeground(notificationId(lead.kind), n, type)
-        } else {
-            startForeground(notificationId(lead.kind), n)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && type != 0) {
+                startForeground(notificationId(lead.kind), n, type)
+            } else {
+                startForeground(notificationId(lead.kind), n)
+            }
+        } catch (e: Exception) {
+            // SecurityException / ForegroundServiceStartNotAllowedException: never crash the app for a
+            // status notification — show it as a normal ongoing notification instead.
+            android.util.Log.w("NxOngoingService", "startForeground failed", e)
+            runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            manager?.notify(notificationId(lead.kind), n)
         }
         running = true
         for (k in ORDER) {
@@ -236,7 +261,15 @@ class NxOngoingChannel(private val context: Context, messenger: BinaryMessenger)
                     startedAt = (call.argument<Number>("startedAt") ?: System.currentTimeMillis()).toLong(),
                     labels = (call.argument<Map<String, String>>("labels") ?: emptyMap()),
                 )
-                if (startService()) result.success(null) else result.error("fg_service", "not allowed now", null)
+                // Android 14+: a microphone foreground service before RECORD_AUDIO is granted kills the app.
+                // Without the permission, show a plain ongoing notification instead of the service.
+                val micOk = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                if (Build.VERSION.SDK_INT >= 34 && !micOk && !NxOngoingService.running) {
+                    NxOngoingService.ensureChannel(context)
+                    val e = NxOngoingService.entries[kind]!!
+                    context.getSystemService(NotificationManager::class.java)?.notify(NxOngoingService.notificationId(kind), NxOngoingService.build(context, e))
+                    result.success(null)
+                } else if (startService()) result.success(null) else result.error("fg_service", "not allowed now", null)
             }
             "hide" -> {
                 val kind = call.argument<String>("kind") ?: ""

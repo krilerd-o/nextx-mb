@@ -49,7 +49,7 @@ class CalStore extends ChangeNotifier {
   bool Function(CalEvent e)? filter;
 
   static const cols = 'id,subject,date_start,date_end,status,activitytype,location,checkindate,checkoutdate,'
-      'smownerid,account_name,contact_name,related_module,related_id,all_day,due_date';
+      'smownerid,account_name,contact_name,related_module,related_id,all_day,due_date,attendees,external_source,is_private,label_id';
 
   static String _mk(DateTime d) => '${d.year}-${d.month}';
 
@@ -116,6 +116,16 @@ class CalStore extends ChangeNotifier {
         if (filter == null || filter!(e)) yield e;
       }
     }
+  }
+
+  /// Loaded events in [from, to) before [filter] (the filter sheet counts with this).
+  List<CalEvent> rawBetween(DateTime from, DateTime to) {
+    final seen = <String>{};
+    return [
+      for (final l in _months.values)
+        for (final e in l)
+          if ((e.id.isEmpty || seen.add(e.id)) && e.start.isBefore(to) && e.end.isAfter(from)) e,
+    ];
   }
 
   /// Events touching [day], all-day first then by start.

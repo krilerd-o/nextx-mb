@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/device_widgets/device_widget_sync.dart';
 import '../../core/ai_assistant.dart';
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
@@ -343,6 +344,8 @@ class _IsaacBriefCardState extends State<IsaacBriefCard> {
       if (items.isEmpty) throw const _EmptyBrief();
       final brief = IsaacBrief(day: isaacDayKey(now), at: now, items: items);
       await IsaacBriefCache.write(_scope, brief);
+      // the phone's ไอแซคแนะนำ widget shows the same bullets (only when it is placed)
+      unawaited(DeviceWidgetSync.instance.saveAiSummary(config.apiClient, items.map((i) => '- ${i.text}').join('\n')));
       if (!mounted) return;
       setState(() {
         _brief = brief;

@@ -9,6 +9,7 @@ import android.os.Bundle
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.moai.nextt.mobile.widgets.NxWidgetChannel
 
 // FragmentActivity: required by local_auth (fingerprint / face unlock).
 class MainActivity: FlutterFragmentActivity() {
@@ -21,6 +22,8 @@ class MainActivity: FlutterFragmentActivity() {
         micTap = CallMicTap(flutterEngine.dartExecutor.binaryMessenger)
         notebookRecorder = NotebookRecorderChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger).also { it.activity = this }
         ongoing = NxOngoingChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger).also { it.activity = this }
+        // Home-screen widgets (widgets/NxWidgets.kt): token, data and pinning from the app.
+        NxWidgetChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         // Google Play services installed and enabled? Google Maps needs them; without them
         // (Huawei / AOSP phones) the app draws OpenStreetMap instead.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nx/gms").setMethodCallHandler { call, result ->

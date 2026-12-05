@@ -213,16 +213,12 @@ class _HrPointsScreenState extends State<HrPointsScreen> {
     );
   }
 
-  /// History grouped by the Thai calendar day it was received.
+  /// History grouped by the work day the points belong to (a backdated fix shows under
+  /// that day, not the day it was recalculated).
   List<Widget> _historyGroups(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final groups = <String, List<Map<String, dynamic>>>{};
-    for (final row in _items) {
-      final at = parseThai(row['created_at']);
-      final key = at == null ? '' : '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
-      groups.putIfAbsent(key, () => []).add(row);
-    }
+    final groups = {for (final g in groupPointsByWorkDay(_items)) g.date: g.items};
     final today = thaiNow();
     String label(String ymd) {
       final d = DateTime.tryParse(ymd);
@@ -238,7 +234,7 @@ class _HrPointsScreenState extends State<HrPointsScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
           child: Text(
-            label(e.key),
+            '${tr('ของวันที่')} ${label(e.key)}',
             style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700),
           ),
         ),
@@ -386,7 +382,10 @@ class _HistoryRow extends StatelessWidget {
     final (icon, color) = pointsEntryStyle(row['entry_type']?.toString(), cs);
     final at = parseThai(row['created_at']);
     final time = at == null ? '' : '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    final workDate = row['work_date']?.toString();
+    final recordedOn = at == null ? '' : '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
+    final workDay = pointsEntryDate(row);
+    final recalc = pointsIsRecalc(row);
+    final note = L10n.isEn && (row['note_en']?.toString() ?? '').isNotEmpty ? row['note_en'].toString() : tr(row['note']?.toString() ?? '');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
@@ -403,16 +402,29 @@ class _HistoryRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(row['note']?.toString() ?? ''),
+                  note.isNotEmpty ? note : pointsEntryLabel(row['entry_type']?.toString()),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
+                if (recalc)
+                  Container(
+                    key: const ValueKey('points-recalc-badge'),
+                    margin: const EdgeInsets.only(top: 3, bottom: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: pointsWarning.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(20)),
+                    child: Text(
+                      '${tr('ปรับย้อนหลัง')}${row['recalc_run_id'] != null ? ' #${row['recalc_run_id']}' : ''}',
+                      style: theme.textTheme.labelSmall?.copyWith(color: const Color(0xFF92400E), fontWeight: FontWeight.w800),
+                    ),
+                  ),
                 Text(
                   [
-                    time,
-                    if (workDate != null && workDate.isNotEmpty) tr('ของวันที่ ${thaiDate(workDate, year: uiYear)}'),
-                  ].where((x) => x.isNotEmpty).join(' · '),
+                    if (recalc || (workDay != null && recordedOn.isNotEmpty && workDay != recordedOn))
+                      tr('บันทึกเมื่อ ${recordedOn.isEmpty ? '' : thaiDate(recordedOn, year: uiYear)} $time')
+                    else
+                      time,
+                  ].where((x) => x.trim().isNotEmpty).join(' · '),
                   style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ],
