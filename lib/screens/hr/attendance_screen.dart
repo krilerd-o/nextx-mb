@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/device_widgets/device_widget_sync.dart';
 import '../../core/app_config.dart';
 import '../../core/nx_breakpoint.dart';
 import '../../services/api_client.dart';
@@ -25,7 +28,11 @@ import '../../widgets/nx_map_view.dart' show NxMapTiles;
 import '../../services/checkout_reminder.dart';
 
 class AttendanceScreen extends StatefulWidget {
-  const AttendanceScreen({super.key});
+  const AttendanceScreen({super.key, this.quickPunch = false});
+
+  /// Opened from the phone's ลงเวลา widget (iOS: `/hr/punch?quick=1`): clock in / out at once —
+  /// no confirm tap; the ✓ closes by itself.
+  final bool quickPunch;
 
   @override
   State<AttendanceScreen> createState() => _AttendanceScreenState();
@@ -43,8 +50,22 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   @override
   void initState() {
     super.initState();
-    _reload();
+    _reload().then((_) => _quickPunchOnce());
     _loadPending();
+  }
+
+  bool _quickDone = false;
+
+  /// Widget quick punch: in when not clocked in yet, out when clocked in, nothing when the day is done.
+  Future<void> _quickPunchOnce() async {
+    if (!widget.quickPunch || _quickDone || !mounted || _summary == null && _error != null) return;
+    _quickDone = true;
+    final s = _summary;
+    if (s?['clock_in_at'] == null) {
+      await _clock(inn: true, autoConfirm: true);
+    } else if (s?['clock_out_at'] == null) {
+      await _clock(inn: false, autoConfirm: true);
+    }
   }
 
   List<Map<String, dynamic>> _pending = const [];
@@ -126,9 +147,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   /// Opens the clock in / out window (map, time, place, optional photos).
-  Future<void> _clock({required bool inn}) async {
-    final r = await showAttendancePunchSheet(context, clockIn: inn, clockedInAt: parseThai(_summary?['clock_in_at']), location: _location);
+  Future<void> _clock({required bool inn, bool autoConfirm = false}) async {
+    final r = await showAttendancePunchSheet(context, clockIn: inn, clockedInAt: parseThai(_summary?['clock_in_at']), location: _location, autoConfirm: autoConfirm);
     if (r == null || !mounted) return;
+    // the phone's ลงเวลา widget flips to the new state
+    unawaited(DeviceWidgetSync.instance.refresh());
     if (r.queued) {
       await _loadPending();
     } else {

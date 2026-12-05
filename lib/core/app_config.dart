@@ -21,6 +21,7 @@ import 'app_theme.dart';
 import '../services/api_client.dart';
 import '../services/app_lock.dart';
 import '../services/device_push_service.dart';
+import 'device_widgets/device_widget_sync.dart';
 import '../services/offline_queue.dart';
 import '../services/lead_register_queue.dart';
 import '../services/offline_photos.dart';
@@ -1499,6 +1500,11 @@ class AppConfig extends ChangeNotifier {
     } catch (_) {}
     try {
       await DevicePushService.instance.unregister(this);
+    } catch (_) {}
+    // Home-screen widgets stop reading this account's data.
+    try {
+      // bounded: a slow network never holds up logout
+      await DeviceWidgetSync.instance.signOut(_api).timeout(const Duration(seconds: 3));
     } catch (_) {}
     try {
       await _api.logoutRemote();

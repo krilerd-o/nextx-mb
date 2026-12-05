@@ -4,6 +4,7 @@ import UserNotifications
 import GoogleMaps
 import PushKit
 import flutter_callkit_incoming
+import WidgetKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate {
@@ -26,6 +27,9 @@ import flutter_callkit_incoming
     GeneratedPluginRegistrant.register(with: self)
     if let registrar = self.registrar(forPlugin: "CallMicTap") {
       callMicTap = CallMicTap(messenger: registrar.messenger())
+    }
+    if let registrar = self.registrar(forPlugin: "NxDeviceWidgets") {
+      NxDeviceWidgetsChannel.register(messenger: registrar.messenger())
     }
 
     // VoIP push (PushKit) → CallKit incoming-call screen, also when the app is closed / the phone is locked.
@@ -79,5 +83,78 @@ import flutter_callkit_incoming
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.showCallkitIncoming(data, fromPushKit: true) {
       completion()
     }
+  }
+}
+
+
+/// Home-screen widgets ("nx/device_widgets", same calls as Android's NxWidgetChannel.kt):
+/// the app writes the widget token, server and data into the App Group the NextxWidgets
+/// extension reads, then asks WidgetKit to reload.
+enum NxDeviceWidgetsChannel {
+  static let group = "group.com.moai.nextt.mobile"
+  static var channel: FlutterMethodChannel?
+
+  static func register(messenger: FlutterBinaryMessenger) {
+    let ch = FlutterMethodChannel(name: "nx/device_widgets", binaryMessenger: messenger)
+    ch.setMethodCallHandler { call, result in
+      guard let d = UserDefaults(suiteName: group) else { return result(false) }
+      let args = call.arguments as? [String: Any] ?? [:]
+      switch call.method {
+      case "configure":
+        guard let token = args["token"] as? String, let base = args["baseUrl"] as? String, !token.isEmpty, !base.isEmpty else {
+          return result(FlutterError(code: "args", message: "token and baseUrl are required", details: nil))
+        }
+        if d.string(forKey: "token") != token { d.removeObject(forKey: "data") }
+        d.set(token, forKey: "token")
+        d.set(base, forKey: "base_url")
+        d.set(args["lang"] as? String ?? "th", forKey: "lang")
+        reload()
+        result(true)
+      case "clear":
+        for k in ["token", "base_url", "data", "recent"] { d.removeObject(forKey: k) }
+        reload()
+        result(true)
+      case "hasToken":
+        result(d.string(forKey: "token") != nil)
+      case "setLang":
+        d.set(args["lang"] as? String ?? "th", forKey: "lang")
+        result(true)
+      case "placed":
+        if #available(iOS 14.0, *) {
+          WidgetCenter.shared.getCurrentConfigurations { r in
+            let kinds = (try? r.get())?.map { $0.kind.replacingOccurrences(of: "nextx.", with: "") } ?? []
+            DispatchQueue.main.async { result(Array(Set(kinds))) }
+          }
+        } else {
+          result([String]())
+        }
+      case "saveData":
+        // merge { id: payload } so a partial list keeps the other widgets
+        if let s = args["list"] as? String, let list = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [[String: Any]] {
+          var all = (d.data(forKey: "data")).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+          for w in list { if let id = w["id"] as? String { all[id] = w } }
+          if let data = try? JSONSerialization.data(withJSONObject: all) { d.set(data, forKey: "data") }
+          d.set(Date().timeIntervalSince1970, forKey: "fetched_at")
+        }
+        reload()
+        result(true)
+      case "saveRecent":
+        d.set(args["rows"] as? String ?? "[]", forKey: "recent")
+        reload()
+        result(true)
+      case "refresh":
+        reload()
+        result(true)
+      case "canPin", "pin":
+        result(false) // iOS: the user adds widgets from the home screen (steps in the app)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    channel = ch
+  }
+
+  static func reload() {
+    if #available(iOS 14.0, *) { WidgetCenter.shared.reloadAllTimelines() }
   }
 }

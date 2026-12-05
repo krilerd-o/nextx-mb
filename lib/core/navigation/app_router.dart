@@ -254,6 +254,11 @@ GoRouter createAppRouter(AppConfig config) {
         path: AppRoutes.attendance,
         builder: (_, _) => const AttendanceScreen(),
       ),
+      // Home-screen widget (iOS) → clock in / out at once.
+      GoRoute(
+        path: AppRoutes.quickPunch,
+        builder: (_, state) => AttendanceScreen(quickPunch: state.uri.queryParameters['quick'] == '1'),
+      ),
       GoRoute(
         path: AppRoutes.hrPoints,
         builder: (_, _) => const HrPointsScreen(),
