@@ -1,0 +1,5 @@
+// Widget Extension (NextxWidgets) — Release / Profile. Shares the app's Flutter values
+// (FLUTTER_BUILD_NAME / NUMBER, DEVELOPMENT_TEAM from Secrets.xcconfig) but signs with its own
+// App Store profile: CI writes NX_WIDGET_PROFILE_SPECIFIER into Flutter/Secrets.xcconfig.
+#include "../Flutter/Release.xcconfig"
+PROVISIONING_PROFILE_SPECIFIER = $(NX_WIDGET_PROFILE_SPECIFIER)

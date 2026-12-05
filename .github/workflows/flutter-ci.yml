@@ -332,6 +332,8 @@ jobs:
   # - GOOGLE_SERVICE_INFO_PLIST_BASE64  base64 of GoogleService-Info.plist (push)
   # - MAPS_API_KEY                  Google Maps key (shared with Android)
   # - IOS_DIST_CERT_P12_BASE64 / IOS_DIST_CERT_PASSWORD / IOS_PROFILE_BASE64  App Store signing
+  # - IOS_WIDGET_PROFILE_BASE64     App Store profile of the widget extension com.moai.nextt.mobile.NextxWidgets
+  #                                 (both profiles need App Group group.com.moai.nextt.mobile — docs/IOS_WIDGETS_SETUP.md)
   # - ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8_BASE64  App Store Connect API key (upload)
   build-ios:
     if: ${{ !inputs.firebase_only }}
@@ -346,6 +348,7 @@ jobs:
       CERT_B64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
       CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
       PROFILE_B64: ${{ secrets.IOS_PROFILE_BASE64 }}
+      WIDGET_PROFILE_B64: ${{ secrets.IOS_WIDGET_PROFILE_BASE64 }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_BASE64 }}
@@ -379,7 +382,14 @@ jobs:
 
       - name: Signing (App Store)
         if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' }}
+        env:
+          WANT_TESTFLIGHT: ${{ inputs.testflight && '1' || '' }}
         run: |
+          # Missing widget signing: fail a TestFlight run, otherwise build without the signed IPA (warning).
+          skip_ipa() {
+            if [ -n "$WANT_TESTFLIGHT" ]; then echo "::error::$1"; exit 1; fi
+            echo "::warning::$1 — signed IPA skipped in this run"; echo "SKIP_IPA=1" >> "$GITHUB_ENV"; exit 0
+          }
           KC="$RUNNER_TEMP/build.keychain-db"; KC_PW="$(uuidgen)"
           security create-keychain -p "$KC_PW" "$KC"
           security set-keychain-settings -lut 21600 "$KC"
@@ -400,6 +410,27 @@ jobs:
           TEAM=$(/usr/libexec/PlistBuddy -c 'Print TeamIdentifier:0' "$RUNNER_TEMP/profile.plist")
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$RUNNER_TEMP/app.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/$UUID.mobileprovision
+          # The app and the widget share App Group group.com.moai.nextt.mobile (widget token + data).
+          GROUP=group.com.moai.nextt.mobile
+          has_group() { /usr/libexec/PlistBuddy -c 'Print Entitlements:com.apple.security.application-groups' "$1" 2>/dev/null | grep -q "$GROUP"; }
+          if ! has_group "$RUNNER_TEMP/profile.plist"; then
+            skip_ipa "IOS_PROFILE_BASE64 ($NAME) has no App Group $GROUP — turn on App Groups for com.moai.nextt.mobile, tick $GROUP, then make the App Store profile again (docs/IOS_WIDGETS_SETUP.md)"
+          fi
+          # Widget extension profile (com.moai.nextt.mobile.NextxWidgets)
+          if [ -z "$WIDGET_PROFILE_B64" ]; then
+            skip_ipa "No IOS_WIDGET_PROFILE_BASE64 secret — the iPhone widgets (NextxWidgets) need their own App Store profile (docs/IOS_WIDGETS_SETUP.md)"
+          fi
+          python3 .github/scripts/secret_file.py WIDGET_PROFILE_B64 "$RUNNER_TEMP/widget.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/widget.mobileprovision" > "$RUNNER_TEMP/widget.plist"
+          WAPPID=$(/usr/libexec/PlistBuddy -c 'Print Entitlements:application-identifier' "$RUNNER_TEMP/widget.plist")
+          case "$WAPPID" in
+            *.com.moai.nextt.mobile.NextxWidgets) echo "Widget profile is for $WAPPID" ;;
+            *) skip_ipa "IOS_WIDGET_PROFILE_BASE64 is for '$WAPPID', not com.moai.nextt.mobile.NextxWidgets" ;;
+          esac
+          has_group "$RUNNER_TEMP/widget.plist" || skip_ipa "IOS_WIDGET_PROFILE_BASE64 has no App Group $GROUP (docs/IOS_WIDGETS_SETUP.md)"
+          WUUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/widget.plist")
+          WNAME=$(/usr/libexec/PlistBuddy -c 'Print Name' "$RUNNER_TEMP/widget.plist")
+          cp "$RUNNER_TEMP/widget.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/$WUUID.mobileprovision
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -407,20 +438,25 @@ jobs:
             <key>method</key><string>app-store-connect</string>
             <key>teamID</key><string>$TEAM</string>
             <key>signingStyle</key><string>manual</string>
-            <key>provisioningProfiles</key><dict><key>com.moai.nextt.mobile</key><string>$NAME</string></dict>
+            <key>provisioningProfiles</key><dict>
+              <key>com.moai.nextt.mobile</key><string>$NAME</string>
+              <key>com.moai.nextt.mobile.NextxWidgets</key><string>$WNAME</string>
+            </dict>
           </dict></plist>
           PLIST
           echo "DEVELOPMENT_TEAM = $TEAM" >> ios/Flutter/Secrets.xcconfig
           echo "CODE_SIGN_STYLE = Manual" >> ios/Flutter/Secrets.xcconfig
           echo "CODE_SIGN_IDENTITY = Apple Distribution" >> ios/Flutter/Secrets.xcconfig
           echo "PROVISIONING_PROFILE_SPECIFIER = $NAME" >> ios/Flutter/Secrets.xcconfig
+          # the widget target's xcconfig uses this instead of the app's profile
+          echo "NX_WIDGET_PROFILE_SPECIFIER = $WNAME" >> ios/Flutter/Secrets.xcconfig
 
       - name: Build IPA
-        if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' }}
+        if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' && env.SKIP_IPA != '1' }}
         run: flutter build ipa --release $DEFINES --build-number=${{ github.run_number }} --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
 
       - uses: actions/upload-artifact@v4
-        if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' }}
+        if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' && env.SKIP_IPA != '1' }}
         with:
           name: app-ios-ipa
           path: build/ios/ipa/*.ipa
@@ -428,7 +464,7 @@ jobs:
 
       - name: Upload to TestFlight
       # Only when asked: Actions → Run workflow → tick "testflight" (merges to main no longer upload).
-        if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' && env.ASC_KEY_ID != '' && inputs.testflight }}
+        if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' && env.SKIP_IPA != '1' && env.ASC_KEY_ID != '' && inputs.testflight }}
         run: |
           mkdir -p ~/.appstoreconnect/private_keys
           python3 .github/scripts/secret_file.py ASC_KEY_P8_B64 ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 pem
@@ -439,7 +475,7 @@ jobs:
       # TF_REVIEW_SERVER, TF_REVIEW_USER, TF_REVIEW_PASSWORD, TF_CONTACT_FIRST, TF_CONTACT_LAST,
       # TF_CONTACT_EMAIL, TF_CONTACT_PHONE (optional TF_FEEDBACK_EMAIL, TF_PRIVACY_URL).
       - name: TestFlight External (review + public link)
-        if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' && env.ASC_KEY_ID != '' && inputs.testflight && inputs.testflight_external }}
+        if: ${{ env.CERT_B64 != '' && env.PROFILE_B64 != '' && env.SKIP_IPA != '1' && env.ASC_KEY_ID != '' && inputs.testflight && inputs.testflight_external }}
         env:
           BUILD_NUMBER: ${{ github.run_number }}
           TF_WHATS_NEW: ${{ inputs.whats_new || inputs.release_notes }}

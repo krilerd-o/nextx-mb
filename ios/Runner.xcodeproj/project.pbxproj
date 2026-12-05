@@ -7,16 +7,24 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		4E580000000000000000A002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4E580000000000000000A001 /* PrivacyInfo.xcprivacy */; };
-		4E580000000000000000A006 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4E580000000000000000A003 /* InfoPlist.strings */; };
+		01B4C8EF83671D568D2ABB40 /* NextxCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6366ED04656EC22ACB3B79C0 /* NextxCards.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
+		158E5C7263490F618B43ED41 /* NextxCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8080F17235D07E4661FB4842 /* NextxCharts.swift */; };
+		1C4D9E2A24FED0A8CDF6602D /* NextxWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 84FA78E7D32A4C93938841E0 /* NextxWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
+		4E580000000000000000A002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4E580000000000000000A001 /* PrivacyInfo.xcprivacy */; };
+		4E580000000000000000A006 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4E580000000000000000A003 /* InfoPlist.strings */; };
+		5D2030D9E3AB2416AEA3BCD1 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 087F473DBD962622F7817E26 /* WidgetKit.framework */; };
+		73E0CFB112D50C5DBDAC9231 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 863A1840084EDAA3C6349208 /* SwiftUI.framework */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
-		C0A1B2C3D4E5F60718293A4B /* CallMicTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A4C /* CallMicTap.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		C0A1B2C3D4E5F60718293A4B /* CallMicTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A4C /* CallMicTap.swift */; };
+		E68D17E2DA34A0087D93AB99 /* NextxWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A7D719444AFD485C167038D /* NextxWidgets.swift */; };
+		F5EBFF10C99EA7F199334039 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = E126A1110DF284DD5239278C /* Fonts */; };
+		F914D259DDE21165A89E9BE5 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3F38AC2557B098FC2A76D426 /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,6 +34,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
+		};
+		CDA337A0A6B0C8F59D3296D6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DD289C2B7E4E7514561935AA;
+			remoteInfo = NextxWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -40,21 +55,40 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A81446022A1C7F24FAE579EC /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1C4D9E2A24FED0A8CDF6602D /* NextxWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		4E580000000000000000A001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		4E580000000000000000A004 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		4E580000000000000000A005 /* th */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = th; path = th.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		087F473DBD962622F7817E26 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
+		3F38AC2557B098FC2A76D426 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		4A7D719444AFD485C167038D /* NextxWidgets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NextxWidgets.swift; sourceTree = "<group>"; };
+		4E580000000000000000A001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		4E580000000000000000A004 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		4E580000000000000000A005 /* th */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = th; path = th.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		4F498FDC82F979C5757DFD2F /* NextxWidgets-Release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = "NextxWidgets-Release.xcconfig"; sourceTree = "<group>"; };
+		6366ED04656EC22ACB3B79C0 /* NextxCards.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NextxCards.swift; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		C0A1B2C3D4E5F60718293A4C /* CallMicTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallMicTap.swift; sourceTree = "<group>"; };
+		79365DC80A7848E54843BF7B /* NextxWidgets.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = NextxWidgets.entitlements; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
+		8080F17235D07E4661FB4842 /* NextxCharts.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NextxCharts.swift; sourceTree = "<group>"; };
+		84FA78E7D32A4C93938841E0 /* NextxWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NextxWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		863A1840084EDAA3C6349208 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
 		97C146EE1CF9000F007C117D /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -62,9 +96,24 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		9FC0F2BC86B8CDE541537A07 /* README.md */ = {isa = PBXFileReference; includeInIndex = 1; path = README.md; sourceTree = "<group>"; };
+		B4D21209BEE5311477E031B1 /* NextxWidgets-Debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = "NextxWidgets-Debug.xcconfig"; sourceTree = "<group>"; };
+		B5EDCC18074056C8D90DF267 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C0A1B2C3D4E5F60718293A4C /* CallMicTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallMicTap.swift; sourceTree = "<group>"; };
+		E126A1110DF284DD5239278C /* Fonts */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		1A79AFCFB64610C3AE2402EB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F914D259DDE21165A89E9BE5 /* Foundation.framework in Frameworks */,
+				5D2030D9E3AB2416AEA3BCD1 /* WidgetKit.framework in Frameworks */,
+				73E0CFB112D50C5DBDAC9231 /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		97C146EB1CF9000F007C117D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -75,6 +124,23 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		1EA81FB6C1F0AB2AA93D6EFD /* NextxWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				4A7D719444AFD485C167038D /* NextxWidgets.swift */,
+				8080F17235D07E4661FB4842 /* NextxCharts.swift */,
+				6366ED04656EC22ACB3B79C0 /* NextxCards.swift */,
+				E126A1110DF284DD5239278C /* Fonts */,
+				B5EDCC18074056C8D90DF267 /* Info.plist */,
+				79365DC80A7848E54843BF7B /* NextxWidgets.entitlements */,
+				9FC0F2BC86B8CDE541537A07 /* README.md */,
+				B4D21209BEE5311477E031B1 /* NextxWidgets-Debug.xcconfig */,
+				4F498FDC82F979C5757DFD2F /* NextxWidgets-Release.xcconfig */,
+			);
+			name = NextxWidgets;
+			path = NextxWidgets;
+			sourceTree = "<group>";
+		};
 		331C8082294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -101,6 +167,8 @@
 				97C146F01CF9000F007C117D /* Runner */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
+				EE0D9D919600BA2A7DCA767D /* Frameworks */,
+				1EA81FB6C1F0AB2AA93D6EFD /* NextxWidgets */,
 			);
 			sourceTree = "<group>";
 		};
@@ -109,6 +177,7 @@
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
+				84FA78E7D32A4C93938841E0 /* NextxWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -129,6 +198,24 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		EE0D9D919600BA2A7DCA767D /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				EF66C14C8CC189CF99EE2DAE /* iOS */,
+				087F473DBD962622F7817E26 /* WidgetKit.framework */,
+				863A1840084EDAA3C6349208 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		EF66C14C8CC189CF99EE2DAE /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				3F38AC2557B098FC2A76D426 /* Foundation.framework */,
+			);
+			name = iOS;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -161,16 +248,35 @@
 				97C146EC1CF9000F007C117D /* Resources */,
 				4E580000000000000000B001 /* Bundle GoogleService-Info.plist */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				A81446022A1C7F24FAE579EC /* Embed Foundation Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DE69C6BE58E62DD67E3D6684 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
+		};
+		DD289C2B7E4E7514561935AA /* NextxWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 84D347A48015C87987BDBC98 /* Build configuration list for PBXNativeTarget "NextxWidgets" */;
+			buildPhases = (
+				3B505B5DBCC901B4ACAF5E64 /* Sources */,
+				1A79AFCFB64610C3AE2402EB /* Frameworks */,
+				3193AB1CD62ECE34727085B1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NextxWidgets;
+			productName = NextxWidgets;
+			productReference = 84FA78E7D32A4C93938841E0 /* NextxWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -208,11 +314,20 @@
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
+				DD289C2B7E4E7514561935AA /* NextxWidgets */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		3193AB1CD62ECE34727085B1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F5EBFF10C99EA7F199334039 /* Fonts in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		331C807F294A63A400263BE5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -252,21 +367,6 @@
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" embed_and_thin";
 		};
-		9740EEB61CF901F6004384FC /* Run Script */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-			);
-			name = "Run Script";
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
-		};
 		4E580000000000000000B001 /* Bundle GoogleService-Info.plist */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -282,6 +382,21 @@
 			shellPath = /bin/sh;
 			shellScript = "# Firebase reads GoogleService-Info.plist from the app bundle (push token on iOS).\n# CI writes the file from a secret; it is git-ignored, so copy it only when present\n# (a plain Resources entry would break every build without the secret).\nSRC=\"${PROJECT_DIR}/Runner/GoogleService-Info.plist\"\nDST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nif [ -f \"$SRC\" ]; then\n  cp -f \"$SRC\" \"$DST\"\n  echo \"Bundled GoogleService-Info.plist\"\nelse\n  rm -f \"$DST\"\n  if [ \"$CONFIGURATION\" = \"Release\" ] && [ \"$NX_ALLOW_NO_PUSH\" != \"1\" ]; then\n    echo \"error: Runner/GoogleService-Info.plist not found - a store build would ship with push off (set NX_ALLOW_NO_PUSH=1 for an internal build).\"\n    exit 1\n  fi\n  echo \"warning: Runner/GoogleService-Info.plist not found - push notifications are off in this build.\"\nfi\n";
 		};
+		9740EEB61CF901F6004384FC /* Run Script */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Run Script";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -290,6 +405,16 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3B505B5DBCC901B4ACAF5E64 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E68D17E2DA34A0087D93AB99 /* NextxWidgets.swift in Sources */,
+				158E5C7263490F618B43ED41 /* NextxCharts.swift in Sources */,
+				01B4C8EF83671D568D2ABB40 /* NextxCards.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -310,6 +435,12 @@
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 			targetProxy = 331C8085294A63A400263BE5 /* PBXContainerItemProxy */;
+		};
+		DE69C6BE58E62DD67E3D6684 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = NextxWidgets;
+			target = DD289C2B7E4E7514561935AA /* NextxWidgets */;
+			targetProxy = CDA337A0A6B0C8F59D3296D6 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -400,9 +531,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
-				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -415,6 +546,98 @@
 				VERSIONING_SYSTEM = "apple-generic";
 			};
 			name = Profile;
+		};
+		3049D1F293A1A361245E2D8A /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4F498FDC82F979C5757DFD2F /* NextxWidgets-Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = NextxWidgets/NextxWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NextxWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "MOAI NEXT";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.moai.nextt.mobile.NextxWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Profile;
+		};
+		309B48F18610C76684356EF5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B4D21209BEE5311477E031B1 /* NextxWidgets-Debug.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = NextxWidgets/NextxWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NextxWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "MOAI NEXT";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.moai.nextt.mobile.NextxWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		32CD4E5F3C25EC7F5B5C4612 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4F498FDC82F979C5757DFD2F /* NextxWidgets-Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = NextxWidgets/NextxWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NextxWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "MOAI NEXT";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.moai.nextt.mobile.NextxWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
 		};
 		331C8088294A63A400263BE5 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -580,9 +803,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
-				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -603,9 +826,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/RunnerRelease.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
-				CODE_SIGN_ENTITLEMENTS = Runner/RunnerRelease.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -628,6 +851,16 @@
 				331C8088294A63A400263BE5 /* Debug */,
 				331C8089294A63A400263BE5 /* Release */,
 				331C808A294A63A400263BE5 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		84D347A48015C87987BDBC98 /* Build configuration list for PBXNativeTarget "NextxWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				32CD4E5F3C25EC7F5B5C4612 /* Release */,
+				309B48F18610C76684356EF5 /* Debug */,
+				3049D1F293A1A361245E2D8A /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
