@@ -5,7 +5,7 @@ class AppVersion {
   AppVersion._();
 
   static const _override = String.fromEnvironment('APP_VERSION');
-  static String _value = _override.isNotEmpty ? _override : '1.0.0+13';
+  static String _value = _override.isNotEmpty ? _override : '1.0.1+14';
 
   static String get value => _value;
 
