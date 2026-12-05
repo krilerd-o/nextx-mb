@@ -2784,6 +2784,111 @@ class ApiClient {
     await _send('DELETE', '/api/chat/saved/$messageId');
   }
 
+  // ---- chat_v4: scheduled send, reminders, synced drafts, file token ----
+
+  /// Schedule a message: `{id, room_id, body, send_at, status}`.
+  Future<Map<String, dynamic>> scheduleChatMessage(
+    String roomId,
+    String body,
+    DateTime sendAt, {
+    List<int>? mentionIds,
+    String? replyToId,
+    String? threadRootId,
+    List<Map<String, dynamic>>? attachments,
+    String sourceUi = 'community-chat',
+  }) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/scheduled', data: {
+        'body': body,
+        'send_at': sendAt.toUtc().toIso8601String(),
+        if (mentionIds != null && mentionIds.isNotEmpty) 'mention_user_ids': mentionIds,
+        'reply_to_id': ?replyToId,
+        'thread_root_id': ?threadRootId,
+        if (attachments != null && attachments.isNotEmpty) 'attachments': attachments,
+        'source_ui': sourceUi,
+      }));
+
+  /// My pending (and failed) scheduled messages, soonest first.
+  Future<List<Map<String, dynamic>>> getScheduledChatMessages({String? roomId}) async {
+    final env = await _send('GET', '/api/chat/scheduled', query: {'room_id': ?roomId});
+    return extractMapList(env['data']);
+  }
+
+  Future<Map<String, dynamic>> updateScheduledChatMessage(String id, {String? body, DateTime? sendAt}) async =>
+      _dataMap(await _send('PATCH', '/api/chat/scheduled/$id', data: {
+        'body': ?body,
+        if (sendAt != null) 'send_at': sendAt.toUtc().toIso8601String(),
+      }));
+
+  Future<Map<String, dynamic>> sendScheduledChatNow(String id) async => _dataMap(await _send('POST', '/api/chat/scheduled/$id/send-now'));
+
+  Future<void> cancelScheduledChatMessage(String id) async {
+    await _send('DELETE', '/api/chat/scheduled/$id');
+  }
+
+  /// "Remind me later" on a message (one per message; a new time replaces it).
+  Future<Map<String, dynamic>> remindChatMessage(String roomId, String messageId, DateTime at, {String? note}) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/messages/$messageId/remind', data: {
+        'remind_at': at.toUtc().toIso8601String(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      }));
+
+  Future<List<Map<String, dynamic>>> getChatReminders() async => extractMapList((await _send('GET', '/api/chat/reminders'))['data']);
+
+  Future<void> cancelChatReminder(String id) async {
+    await _send('DELETE', '/api/chat/reminders/$id');
+  }
+
+  /// Drafts saved on the server (synced across devices).
+  Future<List<Map<String, dynamic>>> getChatDrafts() async => extractMapList((await _send('GET', '/api/chat/drafts'))['data']);
+
+  /// Saves (or, with an empty body, clears) this room's draft.
+  Future<void> putChatDraft(String roomId, String body, {String? threadRootId}) async {
+    await _send('PUT', '/api/chat/rooms/$roomId/draft', data: {'body': body, 'thread_root_id': ?threadRootId});
+  }
+
+  Future<void> deleteChatDraft(String roomId, {String? threadRootId}) async {
+    await _send('DELETE', '/api/chat/rooms/$roomId/draft', query: {'thread_root_id': ?threadRootId});
+  }
+
+  String? _chatFileToken;
+  DateTime? _chatFileTokenExp;
+  Future<void>? _chatFileTokenLoad;
+
+  /// Short-lived token for chat file URLs (images cannot send the Bearer header).
+  /// Cached; refreshed an hour before it expires. Never throws.
+  Future<void> ensureChatFileToken({DateTime? now}) {
+    final t = now ?? DateTime.now();
+    final exp = _chatFileTokenExp;
+    if (_chatFileToken != null && exp != null && exp.difference(t) > const Duration(hours: 1)) return Future.value();
+    return _chatFileTokenLoad ??= () async {
+      try {
+        final d = _dataMap(await _send('GET', '/api/chat/file-token'));
+        final tok = d['token']?.toString();
+        if (tok != null && tok.isNotEmpty) {
+          _chatFileToken = tok;
+          _chatFileTokenExp = DateTime.tryParse('${d['expires_at']}') ?? t.add(const Duration(hours: 12));
+        }
+      } catch (_) {
+      } finally {
+        _chatFileTokenLoad = null;
+      }
+    }();
+  }
+
+  @visibleForTesting
+  void debugSetChatFileToken(String? token, [DateTime? exp]) {
+    _chatFileToken = token;
+    _chatFileTokenExp = exp ?? (token == null ? null : DateTime.now().add(const Duration(hours: 12)));
+  }
+
+  /// Unread team-chat count from `/api/menu-counts` (same for Camp).
+  Future<int> getChatUnreadCount() async {
+    final d = _dataMap(await _send('GET', '/api/menu-counts'));
+    final c = d['counts'] is Map ? d['counts'] as Map : d;
+    final v = c['community-chat'] ?? c['camp'];
+    return v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
+  }
+
   /// Public channels of this business I have not joined (`chat_v3`).
   Future<List<Map<String, dynamic>>> browseChatChannels({String? q}) async {
     final env = await _send('GET', '/api/chat/channels/browse', query: {if (q != null && q.isNotEmpty) 'q': q});
@@ -3009,6 +3114,13 @@ class ApiClient {
     if (p.startsWith('http://') || p.startsWith('https://')) return [p];
     final base = _dio.options.baseUrl.replaceAll(RegExp(r'/+$'), '');
     final enc = p.split('/').map(Uri.encodeComponent).join('/');
+    final tok = _chatFileToken;
+    final exp = _chatFileTokenExp;
+    // With a file token the checked route goes first: it works when the server
+    // keeps chat files private (CHAT_FILE_AUTH_REQUIRED) and the static one 404s.
+    if (tok != null && exp != null && exp.isAfter(DateTime.now()) && p.toLowerCase().startsWith('chat/')) {
+      return ['$base/api/chat/upload/$enc?ft=${Uri.encodeQueryComponent(tok)}', '$base/uploads/$enc'];
+    }
     return ['$base/uploads/$enc', '$base/api/chat/upload/$enc'];
   }
 

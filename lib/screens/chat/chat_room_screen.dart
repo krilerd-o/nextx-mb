@@ -28,6 +28,7 @@ import '../comm_ai/call_summary_bubble.dart';
 import '../comm_ai/chat_summary_sheet.dart';
 import 'room/chat_message_bubble.dart';
 import 'room/chat_room_info_screen.dart';
+import 'room/chat_v4.dart';
 import 'chat_search_screen.dart';
 import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
 
@@ -91,6 +92,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String? get _me => context.read<AppConfig>().session.userId;
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _isThread => widget.threadRoot != null;
+  bool get _v4 => chatV4Of(context);
   String? get _threadId => widget.threadRoot?['id']?.toString();
 
   @override
@@ -101,10 +103,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       // Opening the room reads its notifications (bell + app badge), like the web.
       unawaited(UnreadNotifications.instance.markReadByLink(_api, const ['/camp', '/community-chat'], _id));
     }
+    _draftApi = _api;
     _sub = RealtimeService.instance.events.listen(_onEvent);
     _scroll.addListener(_onScroll);
     _controller.addListener(_onTextChanged);
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _loadScheduledCount();
+      if (_v4) unawaited(_api.ensureChatFileToken().then((_) => mounted ? setState(() {}) : null));
+    });
     _api.getChatRoomMembers(_id).then((m) {
       if (mounted) setState(() => _members = m);
     }).catchError((Object _) {});
@@ -114,6 +122,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void dispose() {
     _sub?.cancel();
     _typingDebounce?.cancel();
+    // A pending draft sync goes out now (the composer saves on dispose, before this).
+    _draftSync?.cancel();
+    _draftFlush?.call();
     for (final t in _typingExpiry.values) {
       t.cancel();
     }
@@ -237,6 +248,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _markRead(String messageId) {
     RealtimeService.instance.markRead(_id, messageId);
     _api.markChatRead(_id, messageId).catchError((Object e) => debugPrint('[chat] mark read: $e'));
+    ChatUnread.instance.refreshSoon();
   }
 
   Future<void> _load() async {
@@ -467,13 +479,99 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await _send(text, const {}, attachments: uploaded);
   }
 
+  // ---- chat_v4: schedule, slash commands, synced drafts ---------------------
+
+  int _scheduledCount = 0;
+  Timer? _draftSync;
+
+  Future<void> _loadScheduledCount() async {
+    if (!_v4) return;
+    try {
+      final list = await _api.getScheduledChatMessages(roomId: _id);
+      final n = list.where((x) {
+        final t = x['thread_root_id']?.toString();
+        final none = t == null || t.isEmpty || t == 'null';
+        return _threadId == null ? none : t == _threadId;
+      }).length;
+      if (mounted) setState(() => _scheduledCount = n);
+    } catch (_) {}
+  }
+
+  Future<bool> _schedule(String text, Map<String, String> mentions) async {
+    final at = await showChatWhenSheet(context, title: 'ตั้งเวลาส่ง', subtitle: text);
+    if (at == null || !mounted) return false;
+    final enc = chatEncodeMentions(text, mentions);
+    try {
+      await _api.scheduleChatMessage(
+        _id,
+        enc.body,
+        at,
+        mentionIds: enc.ids,
+        replyToId: _replyTo?['id']?.toString(),
+        threadRootId: _threadId,
+        sourceUi: widget.sourceUi,
+      );
+      if (!mounted) return true;
+      setState(() => _replyTo = null);
+      _snack('ตั้งเวลาส่ง ${chatWhenLabel(at)} แล้ว');
+      unawaited(_loadScheduledCount());
+      return true;
+    } catch (e) {
+      _snack(formatApiError(e));
+      return false;
+    }
+  }
+
+  Future<void> _openScheduled() async {
+    await nxPush<void>(context, ChatScheduledScreen(roomId: _id));
+    unawaited(_loadScheduledCount());
+    unawaited(_refreshLatest());
+  }
+
+  Future<void> _slash(ChatSlashCommand c) async {
+    final msg = await showChatSlashForm(context, c);
+    if (msg == null || !mounted) return;
+    await _send(msg, const {});
+  }
+
+  // Kept so the composer can sync its last draft while the room is closing.
+  late final ApiClient _draftApi;
+
+  void _syncDraft(String text) {
+    _draftSync?.cancel();
+    final api = _draftApi;
+    final room = _id;
+    final thread = _threadId;
+    void flush() {
+      _draftFlush = null;
+      final f = text.isEmpty ? api.deleteChatDraft(room, threadRootId: thread) : api.putChatDraft(room, text, threadRootId: thread);
+      f.catchError((Object e) => debugPrint('[chat] draft sync: $e'));
+    }
+
+    _draftFlush = flush;
+    _draftSync = Timer(const Duration(milliseconds: 900), flush);
+  }
+
+  void Function()? _draftFlush;
+
+  Future<String?> _remoteDraft() async {
+    try {
+      final drafts = await _api.getChatDrafts();
+      for (final d in drafts) {
+        final t = d['thread_root_id']?.toString();
+        if ('${d['room_id']}' == _id && (t == null || t == 'null' ? _threadId == null : t == _threadId)) return d['body']?.toString();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   // ---- actions ------------------------------------------------------------
 
   Future<void> _onLongPress(Map<String, dynamic> m) async {
     if (m['deleted_at'] != null) return;
     final mine = isOwnChatMessage(m, _me);
     final text = chatPlainText(m['body']?.toString());
-    final action = await showChatMessageActions(context, mine: mine, pinned: _isPinned(m), hasText: text.isNotEmpty, canThread: !_isThread);
+    final action = await showChatMessageActions(context, mine: mine, pinned: _isPinned(m), hasText: text.isNotEmpty, canThread: !_isThread, canRemind: _v4);
     if (action == null || !mounted) return;
     final id = '${m['id']}';
     switch (action) {
@@ -515,6 +613,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             } catch (e) {
               _snack(formatApiError(e));
             }
+          case ChatActionKind.remind:
+            await chatRemindMe(context, _api, _id, m);
           case ChatActionKind.edit:
             setState(() {
               _editing = m;
@@ -1018,6 +1118,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           ]),
         ),
+        if (_scheduledCount > 0) ChatScheduledStrip(count: _scheduledCount, onTap: _openScheduled),
         if (_uploading != null)
           Padding(
             key: const ValueKey('chat-uploading'),
@@ -1043,6 +1144,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           onSend: (text, mentions) => _send(text, mentions),
           onFiles: (files) => _sendFiles(files),
           onVoice: (file, _) => _sendFiles([file]),
+          onSchedule: _v4 ? _schedule : null,
+          onSlash: _v4 ? _slash : null,
+          onDraftChanged: _v4 ? _syncDraft : null,
+          remoteDraft: _v4 ? _remoteDraft : null,
         ),
       ]),
     );

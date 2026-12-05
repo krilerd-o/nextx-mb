@@ -13,6 +13,7 @@ import '../../core/nx_swr_cache.dart';
 import '../../services/api_client.dart';
 import '../../services/chat_presence.dart';
 import '../../services/realtime_service.dart';
+import '../../services/unread_service.dart';
 import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_cached_future.dart';
 import '../../widgets/nx_icons.dart';
@@ -23,6 +24,7 @@ import '../../widgets/nx_skeleton.dart';
 import '../../widgets/nx_split_view.dart';
 import 'chat_activity_screen.dart';
 import 'chat_room_screen.dart';
+import 'room/chat_v4.dart';
 import 'chat_saved_screen.dart';
 import 'chat_search_screen.dart';
 import 'home/chat_create.dart';
@@ -127,6 +129,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
 
   Future<void> _newMenu() async {
     final v3 = _v3;
+    final v4 = chatV4Of(context);
     final pick = await showNxBlurPanel<String>(
       context: context,
       builder: (ctx) => Padding(
@@ -138,6 +141,8 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
           ListTile(key: const ValueKey('chat-search-messages'), leading: const Icon(NxI.magnifyingGlass), title: Text(tr('ค้นหาในข้อความ')), onTap: () => Navigator.pop(ctx, 'search')),
           ListTile(key: const ValueKey('chat-open-saved'), leading: const Icon(NxI.bookmark), title: Text(tr('ข้อความที่บันทึกไว้')), onTap: () => Navigator.pop(ctx, 'saved')),
           if (v3) ListTile(key: const ValueKey('chat-open-activity'), leading: const Icon(NxI.at), title: Text(tr('กล่าวถึงฉัน & รีแอคชัน')), onTap: () => Navigator.pop(ctx, 'activity')),
+          if (v4) ListTile(key: const ValueKey('chat-open-scheduled'), leading: const Icon(NxI.clock), title: Text(tr('ข้อความที่ตั้งเวลาส่ง')), onTap: () => Navigator.pop(ctx, 'scheduled')),
+          if (v4) ListTile(key: const ValueKey('chat-open-reminders'), leading: const Icon(NxI.bell), title: Text(tr('การเตือน')), onTap: () => Navigator.pop(ctx, 'reminders')),
         ]),
       ),
     );
@@ -159,6 +164,19 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
       case 'activity':
         await nxPush<void>(context, const ChatActivityScreen());
         _reload();
+      case 'scheduled':
+        await nxPush<void>(context, ChatScheduledScreen(roomNames: {for (final r in _rooms) '${r['id']}': chatRoomTitle(r)}));
+        _reload();
+      case 'reminders':
+        await nxPush<void>(context, ChatRemindersScreen(
+          roomNames: {for (final r in _rooms) '${r['id']}': chatRoomTitle(r)},
+          onOpen: (roomId, mid) {
+            final room = _rooms.where((r) => '${r['id']}' == roomId).firstOrNull;
+            if (room == null) return;
+            Navigator.of(context).pop();
+            nxPush<void>(context, ChatRoomScreen(room: room, focusMessageId: mid));
+          },
+        ));
     }
   }
 
@@ -235,6 +253,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
         case 'read':
           final last = r['last_message'] is Map ? '${(r['last_message'] as Map)['id']}' : null;
           if (last != null) await _api.markChatRead(id, last);
+          ChatUnread.instance.refreshSoon();
           setState(() {
             _overrides[id] = {...?_overrides[id], 'unread_count': 0};
             _mentionCounts = {..._mentionCounts}..remove(id);

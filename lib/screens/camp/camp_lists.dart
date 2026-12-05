@@ -11,6 +11,7 @@ import '../../widgets/nx_icons.dart';
 import '../chat/chat_activity_screen.dart' show chatFeedName;
 import '../chat/chat_room_screen.dart';
 import '../chat/room/chat_message_bubble.dart' show chatSenderName;
+import '../chat/room/chat_v4.dart' show chatV4Of;
 import 'camp_channel.dart';
 
 String _ago(dynamic raw) {
@@ -168,13 +169,36 @@ class _CampDraftsScreenState extends State<CampDraftsScreen> {
   }
 
   Future<void> _load() async {
-    final l = await CampDraftsScreen.load(context.read<AppConfig>().businessScope);
+    final config = context.read<AppConfig>();
+    final v4 = chatV4Of(context);
+    final l = await CampDraftsScreen.load(config.businessScope);
+    // Drafts typed on another device (server-synced, chat_v4).
+    if (v4) {
+      try {
+        final have = {for (final d in l) '${d.roomId}|${d.threadId ?? ''}'};
+        for (final d in await config.apiClient.getChatDrafts()) {
+          final room = '${d['room_id']}';
+          final t = d['thread_root_id']?.toString();
+          final thread = t == null || t.isEmpty || t == 'null' ? null : t;
+          final text = '${d['body'] ?? ''}'.trim();
+          if (text.isEmpty || have.contains('$room|${thread ?? ''}')) continue;
+          l.add((key: 'srv:$room:${thread ?? ''}', roomId: room, threadId: thread, text: text));
+        }
+      } catch (_) {}
+    }
     if (mounted) setState(() => _list = l);
   }
 
   Future<void> _delete(String key) async {
-    final p = await SharedPreferences.getInstance();
-    await p.remove(key);
+    final config = context.read<AppConfig>();
+    final d = _list?.where((x) => x.key == key).firstOrNull;
+    if (!key.startsWith('srv:')) {
+      final p = await SharedPreferences.getInstance();
+      await p.remove(key);
+    }
+    if (d != null && mounted && chatV4Of(context)) {
+      await config.apiClient.deleteChatDraft(d.roomId, threadRootId: d.threadId).catchError((Object _) {});
+    }
     _load();
   }
 

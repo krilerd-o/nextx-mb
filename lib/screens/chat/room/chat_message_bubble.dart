@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/chat_merge.dart';
 import '../../../core/i18n.dart';
+import '../../../core/navigation/app_routes.dart';
 import '../../../core/thai_time.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_html_view.dart';
 import '../../../widgets/nx_icons.dart';
 import 'chat_attachments.dart';
+import 'chat_v4.dart' show chatRecordLinksToHtml, chatRecordLinkTarget;
 
 String chatSenderName(Map<String, dynamic> m) {
   final who = [m['first_name'], m['last_name']].where((e) => e != null && e.toString().isNotEmpty).join(' ');
@@ -214,7 +217,20 @@ class ChatMessageBubble extends StatelessWidget {
           if (deleted)
             Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.7), fontStyle: FontStyle.italic))
           else if (body.trim().isNotEmpty)
-            NxHtmlView(html: _mentionsToHtml(chatMarkdownToHtml(body)), selectable: false, style: theme.textTheme.bodyMedium?.copyWith(color: fg)),
+            NxHtmlView(
+              html: chatRecordLinksToHtml(_mentionsToHtml(chatMarkdownToHtml(body))),
+              selectable: false,
+              style: theme.textTheme.bodyMedium?.copyWith(color: fg),
+              linkColor: mine ? fg : null,
+              onOpenUrl: (url) async {
+                final rec = chatRecordLinkTarget(url);
+                if (rec != null) {
+                  GoRouter.maybeOf(context)?.push(AppRoutes.crmRecord(rec.$1, rec.$2));
+                  return;
+                }
+                await NxHtmlView.openExternal(url);
+              },
+            ),
           if (atts.isNotEmpty) ChatAttachments(attachments: atts, mine: mine && !onlyMedia),
           if (link != null) ChatLinkPreview(url: link, mine: mine),
           if (!onlyMedia)

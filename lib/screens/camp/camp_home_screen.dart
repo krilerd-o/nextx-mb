@@ -13,6 +13,7 @@ import '../../core/nx_swr_cache.dart';
 import '../../services/api_client.dart';
 import '../../services/chat_presence.dart';
 import '../../services/realtime_service.dart';
+import '../../services/unread_service.dart';
 import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_cached_future.dart';
@@ -28,6 +29,7 @@ import '../chat/chat_saved_screen.dart';
 import '../chat/chat_search_screen.dart';
 import '../chat/home/chat_create.dart';
 import '../chat/home/chat_list_widgets.dart';
+import '../chat/room/chat_v4.dart';
 import 'camp_channel.dart';
 import 'camp_lists.dart';
 import 'camp_sheets.dart';
@@ -128,6 +130,15 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
 
   void _openFrom(BuildContext _, Map<String, dynamic> room, String? focus) => _open(room, focus: focus);
 
+  Map<String, String> _roomNames() => {for (final r in _rooms) '${r['id']}': campRoomLabel(r)};
+
+  void _openReminder(String roomId, String messageId) {
+    final room = _rooms.where((r) => '${r['id']}' == roomId).firstOrNull;
+    if (room == null) return;
+    Navigator.of(context).pop();
+    _open(room, focus: messageId);
+  }
+
   Future<void> _go(Widget page) async {
     await nxPush<void>(context, page);
     _reload();
@@ -219,6 +230,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
         case 'read':
           final last = r['last_message'] is Map ? '${(r['last_message'] as Map)['id']}' : null;
           if (last != null) await _api.markChatRead(id, last);
+          ChatUnread.instance.refreshSoon();
           setState(() {
             _overrides[id] = {...?_overrides[id], 'unread_count': 0};
             _mentionCounts = {..._mentionCounts}..remove(id);
@@ -363,10 +375,35 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
         color: const Color(0xFF0EA5E9),
         onTap: () => _go(ChatSearchScreen(rooms: _rooms, onOpenRoom: _openFrom, initialScope: ChatSearchScope.files)),
       ),
+      if (chatV4Of(context)) ...[
+        _Shortcut(
+          key: const ValueKey('camp-short-scheduled'),
+          icon: NxI.clock,
+          label: 'ตั้งเวลาส่ง',
+          color: const Color(0xFF8B5CF6),
+          onTap: () => _go(ChatScheduledScreen(roomNames: _roomNames())),
+        ),
+        _Shortcut(
+          key: const ValueKey('camp-short-reminders'),
+          icon: NxI.bell,
+          label: 'เตือน',
+          color: const Color(0xFFEC4899),
+          onTap: () => _go(ChatRemindersScreen(roomNames: _roomNames(), onOpen: _openReminder)),
+        ),
+      ],
     ];
-    return Padding(
+    // Up to 5 share the width; more scroll sideways.
+    if (items.length <= 5) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+        child: Row(children: [for (final w in items) Expanded(child: w)]),
+      );
+    }
+    return SingleChildScrollView(
+      key: const ValueKey('camp-shortcuts-scroll'),
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
-      child: Row(children: [for (final w in items) Expanded(child: w)]),
+      child: Row(children: [for (final w in items) SizedBox(width: 76, child: w)]),
     );
   }
 

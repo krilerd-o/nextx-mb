@@ -152,6 +152,8 @@ class _AppShellState extends State<AppShell> {
     _prewarm(ids);
     final notifIndex = ids.indexOf('notifications');
     final omniIndex = ids.indexOf('omni');
+    final chatIndex = ids.indexOf('chat');
+    final campIndex = ids.indexOf('camp');
     final destinations = [
       for (final id in ids)
         if (id == kMenuTabId)
@@ -165,10 +167,11 @@ class _AppShellState extends State<AppShell> {
     if (routeVisible || _shownDock == null) _shownDock = config.navDock;
     final dock = _shownDock!;
     final nav = ListenableBuilder(
-      listenable: Listenable.merge([UnreadNotifications.instance, OmniUnread.instance]),
+      listenable: Listenable.merge([UnreadNotifications.instance, OmniUnread.instance, ChatUnread.instance]),
       builder: (context, _) {
         final unread = UnreadNotifications.instance.count;
         final omniUnread = OmniUnread.instance.count;
+        final chatUnread = ChatUnread.instance.count;
         return NxTabNav(
           destinations: destinations,
           selectedIndex: selected,
@@ -183,6 +186,8 @@ class _AppShellState extends State<AppShell> {
           badges: {
             if (notifIndex >= 0 && unread > 0) notifIndex: unread,
             if (omniIndex >= 0 && omniUnread > 0) omniIndex: omniUnread,
+            if (chatIndex >= 0 && chatUnread > 0) chatIndex: chatUnread,
+            if (campIndex >= 0 && chatUnread > 0) campIndex: chatUnread,
           },
         );
       },

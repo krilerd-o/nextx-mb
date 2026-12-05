@@ -888,6 +888,8 @@ class AppConfig extends ChangeNotifier {
     UnreadNotifications.instance.refresh(apiClient);
     PendingApprovals.instance.refresh(apiClient, userId: _session.userId);
     if (_session.canAccess('social-platform')) OmniUnread.instance.refresh(apiClient);
+    if (_session.canAccess('community-chat') || _session.canAccess('camp')) ChatUnread.instance.refresh(apiClient);
+    if (_serverInfo?.has('chat_v4') ?? false) unawaited(apiClient.ensureChatFileToken());
     bindCalls(this);
     unawaited(syncServerLanguage());
   }
