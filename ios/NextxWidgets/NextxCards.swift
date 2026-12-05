@@ -1159,3 +1159,111 @@ struct NxSetRangeIntent: AppIntent {
     return .result()
   }
 }
+
+// MARK: - Lock screen (accessory families) — วันนี้ and นัดหมายถัดไป
+
+/// Lock-screen widgets follow the system look (monochrome, system font) with the same facts as the
+/// Home card: clock-in state + next appointment, or the next appointments.
+struct NxLockView: View {
+  let section: String
+  let payload: NxPayload?
+  let signedIn: Bool
+  @Environment(\.widgetFamily) var family
+
+  private var th: Bool { NxStore.lang != "en" }
+  private var blocks: [NxJSON] { (NxStore.raw(section)?["view"] as? NxJSON)?["blocks"] as? [NxJSON] ?? [] }
+  private func block(_ t: String) -> NxJSON? { blocks.first { $0["t"] as? String == t } }
+
+  var body: some View {
+    content
+      .widgetURL(nxURL(link))
+      .containerBackground(for: .widget) {
+        if family == .accessoryCircular { AccessoryWidgetBackground() } else { Color.clear }
+      }
+  }
+
+  private var link: String {
+    guard signedIn, payload != nil else { return "/main" }
+    if section == "today", let a = block("attend") {
+      let action = a.s("action")
+      return action == "in" || action == "out" ? "punch:\(action)" : a.s("link", "/hr/attendance")
+    }
+    if section == "upcoming", let first = payload?.rows.first, !first.deeplink.isEmpty { return first.deeplink }
+    return payload?.deeplink ?? "/main"
+  }
+
+  @ViewBuilder private var content: some View {
+    if !signedIn || payload == nil || payload?.locked == true {
+      let msg = !signedIn ? (th ? "เปิด NEXTX เพื่อเข้าสู่ระบบ" : "Open NEXTX to sign in") : payload?.locked == true ? (payload?.emptyText ?? "") : (th ? "กำลังโหลด…" : "Loading…")
+      switch family {
+      case .accessoryCircular: Image(systemName: "n.circle").font(.title2)
+      default: Text(msg).font(.caption).lineLimit(2)
+      }
+    } else if section == "today" {
+      today
+    } else {
+      upcoming
+    }
+  }
+
+  // ── วันนี้: clock-in state (tap = quick punch) + next appointment ──
+  @ViewBuilder private var today: some View {
+    let a = block("attend")
+    let action = a?.s("action") ?? ""
+    let status = a?.s("status") ?? (payload?.statValue ?? "")
+    let next = block("dotrow")
+    let icon = action == "in" ? "clock" : action == "out" ? "clock.badge.checkmark" : "checkmark.circle"
+    switch family {
+    case .accessoryCircular:
+      VStack(spacing: 1) {
+        Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+        Text(action == "in" ? (th ? "เข้า" : "In") : action == "out" ? (th ? "ออก" : "Out") : "✓")
+          .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+      }
+      .widgetAccentable()
+    case .accessoryInline:
+      Label(status, systemImage: icon)
+    default:
+      VStack(alignment: .leading, spacing: 1) {
+        Label(a?.s("cta") ?? (th ? "ลงเวลา" : "Clock in"), systemImage: icon)
+          .font(.headline).widgetAccentable().lineLimit(1)
+        Text(status).font(.caption).lineLimit(1)
+        if let n = next {
+          Text("\(n.s("label").components(separatedBy: " · ").last ?? "") \(n.s("title"))")
+            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  // ── นัดหมายถัดไป: the next one or two appointments ──
+  @ViewBuilder private var upcoming: some View {
+    let rows = payload?.rows ?? []
+    switch family {
+    case .accessoryCircular:
+      VStack(spacing: 0) {
+        Image(systemName: "calendar").font(.system(size: 15, weight: .semibold))
+        Text("\(rows.count)").font(.system(size: 16, weight: .bold)).lineLimit(1)
+      }
+      .widgetAccentable()
+    case .accessoryInline:
+      if let r = rows.first {
+        Label("\(r.time) \(r.title)", systemImage: "calendar")
+      } else {
+        Label(payload?.emptyText ?? "", systemImage: "calendar")
+      }
+    default:
+      VStack(alignment: .leading, spacing: 1) {
+        Label(th ? "นัดหมายถัดไป" : "Up next", systemImage: "calendar").font(.headline).widgetAccentable().lineLimit(1)
+        if rows.isEmpty {
+          Text(payload?.emptyText ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        }
+        ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { _, r in
+          Text("\(r.time)  \(r.title)").font(.caption).lineLimit(1)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}

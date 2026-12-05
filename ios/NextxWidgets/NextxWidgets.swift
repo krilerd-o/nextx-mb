@@ -184,7 +184,9 @@ struct NxWidgetView: View {
   @Environment(\.widgetFamily) var family
 
   var body: some View {
-    if entry.signedIn, entry.payload?.locked != true, let v = NxStore.sectionView(entry.section) {
+    if [.accessoryCircular, .accessoryRectangular, .accessoryInline].contains(family) {
+      NxLockView(section: entry.section, payload: entry.payload, signedIn: entry.signedIn)
+    } else if entry.signedIn, entry.payload?.locked != true, let v = NxStore.sectionView(entry.section) {
       NxViewWidget(view: v, chart: false)
     } else {
       content
@@ -311,7 +313,7 @@ private func nxConfig(_ section: String, _ th: String, _ en: String, _ desc: Str
 }
 
 struct NxTodayWidget: Widget {
-  var body: some WidgetConfiguration { nxConfig("today", "ลงเวลา · วันนี้", "Clock in · Today", "ลงเวลาเข้า-ออกแตะเดียว นัดถัดไป งานวันนี้", [.systemSmall, .systemMedium]) }
+  var body: some WidgetConfiguration { nxConfig("today", "ลงเวลา · วันนี้", "Clock in · Today", "ลงเวลาเข้า-ออกแตะเดียว นัดถัดไป งานวันนี้", [.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline]) }
 }
 struct NxAiWidget: Widget {
   var body: some WidgetConfiguration { nxConfig("ai", "ไอแซคแนะนำ", "Isaac suggests", "สิ่งที่ควรทำวันนี้จากไอแซค", [.systemMedium, .systemLarge]) }
@@ -341,7 +343,7 @@ struct NxBirthdaysWidget: Widget {
   var body: some WidgetConfiguration { nxConfig("birthdays", "วันเกิดลูกค้า", "Customer birthdays", "วันเกิดลูกค้าใน 30 วัน", [.systemMedium, .systemLarge]) }
 }
 struct NxUpcomingWidget: Widget {
-  var body: some WidgetConfiguration { nxConfig("upcoming", "นัดหมายถัดไป", "Upcoming", "นัดหมายที่กำลังจะถึง", [.systemMedium, .systemLarge]) }
+  var body: some WidgetConfiguration { nxConfig("upcoming", "นัดหมายถัดไป", "Upcoming", "นัดหมายที่กำลังจะถึง", [.systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline]) }
 }
 
 @main

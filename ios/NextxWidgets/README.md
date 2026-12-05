@@ -26,5 +26,7 @@ The Swift files are complete. The **Widget Extension target** must be added in X
 ## How it works
 - The app (`AppDelegate.swift › NxDeviceWidgetsChannel`) writes the widget token, server and data into App Group `group.com.moai.nextt.mobile`.
 - The widget calls `GET /api/widgets/data?ids=<section>` with `Authorization: Widget <token>` about every 30 minutes. The token can only read widget data and clock in/out, and it is revoked at logout.
+- **Lock screen:** วันนี้ and นัดหมายถัดไป can also be placed on the lock screen (rectangular, circular, inline). They use the system look and show the same facts. Tapping วันนี้ there opens quick punch.
+- **Range chips:** the chips on งานของฉัน switch the range right on the widget (an iOS 17 interactive button).
 - **The ลงเวลา button** opens `moainext://app/hr/punch?quick=1`. The app clocks in or out at once with no confirm tap, shows ✓, and closes the window by itself. iOS does not allow a widget to read the location, so the app must open for about 2 seconds.
 - Tapping a row opens that record in the app (`moainext://app/calendar/<id>`, `/workspace/<board>/<id>`, …).
