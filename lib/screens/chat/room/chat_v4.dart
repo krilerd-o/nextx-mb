@@ -44,7 +44,8 @@ List<({String key, String label, DateTime at})> chatQuickTimes({DateTime? now, b
     (key: '3h', label: 'อีก 3 ชั่วโมง', at: real.add(const Duration(hours: 3))),
     if (n.hour < 17) (key: 'today17', label: 'วันนี้ 17:00', at: wall(n, 17)),
     (key: 'tomorrow9', label: 'พรุ่งนี้ 09:00', at: wall(tomorrow, 9)),
-    (key: 'monday9', label: 'วันจันทร์ 09:00', at: wall(monday, 9)),
+    // On Sunday, Monday 09:00 is tomorrow 09:00: skip the duplicate.
+    if (n.weekday != DateTime.sunday) (key: 'monday9', label: 'วันจันทร์ 09:00', at: wall(monday, 9)),
   ];
 }
 

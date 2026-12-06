@@ -20,6 +20,7 @@ import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
 import 'chat_attachments.dart' show ChatTicker;
 import 'chat_message_bubble.dart';
+import 'chat_rich.dart' show ChatComposerLinkPreview;
 import 'chat_v4.dart';
 import '../../../widgets/nx_icon_button_style.dart';
 
@@ -117,6 +118,12 @@ class ChatComposer extends StatefulWidget {
 }
 
 class _ChatComposerState extends State<ChatComposer> {
+  /// A link whose preview the user closed (not shown again for that link).
+  String? _hiddenLink;
+
+  /// Link to preview: set once typing pauses, so partial URLs are not fetched.
+  String? _previewLink;
+  Timer? _linkWait;
   final _focus = FocusNode();
   final Map<String, String> _mentions = {}; // display name → user id
   Timer? _draftSave;
@@ -145,6 +152,7 @@ class _ChatComposerState extends State<ChatComposer> {
   @override
   void dispose() {
     _c.removeListener(_onChanged);
+    _linkWait?.cancel();
     _draftSave?.cancel();
     _saveDraftNow();
     _ampSub?.cancel();
@@ -180,6 +188,15 @@ class _ChatComposerState extends State<ChatComposer> {
   }
 
   void _onChanged() {
+    _linkWait?.cancel();
+    final link = widget.formatting ? chatLinks(_c.text).firstOrNull : null;
+    if (link == null) {
+      if (_previewLink != null) _previewLink = null;
+    } else if (link != _previewLink) {
+      _linkWait = Timer(const Duration(milliseconds: 700), () {
+        if (mounted) setState(() => _previewLink = chatLinks(_c.text).firstOrNull);
+      });
+    }
     _draftSave?.cancel();
     if (!_loadingDraft) _draftSave = Timer(const Duration(milliseconds: 600), _saveDraftNow);
     // @mention: the word being typed starts with @
@@ -545,6 +562,9 @@ class _ChatComposerState extends State<ChatComposer> {
               : chatKindLabel(chatAttachmentKind(chatAttachmentsOf(reply).firstOrNull?['mime_type']?.toString())),
           onClose: () => widget.onCancelReply?.call(),
         ),
+      if (widget.formatting && editing == null && !_recording)
+        if (_previewLink != null && _previewLink != _hiddenLink && chatLinks(_c.text).firstOrNull == _previewLink)
+          ChatComposerLinkPreview(key: ValueKey('link-$_previewLink'), url: _previewLink!, onClose: () => setState(() => _hiddenLink = _previewLink)),
       if (_showFormat && !_recording)
         SizedBox(
           height: 40,

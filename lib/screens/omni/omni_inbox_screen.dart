@@ -357,7 +357,7 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
           for (final l in labels)
             ListTile(
               key: ValueKey('omni-bulk-label-$l'),
-              leading: Icon(Icons.circle, size: 12, color: _desk?.colorOf(l)),
+              leading: NxDot(size: 12, color: _desk?.colorOf(l)),
               title: Text(l),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 TextButton(onPressed: () => Navigator.pop(ctx, (l, false)), child: Text(tr('เอาออก'))),

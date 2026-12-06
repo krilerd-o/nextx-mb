@@ -168,12 +168,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (e.roomId != _id) return;
         if (!_belongsHere(e.data)) {
           // a reply in a thread → bump the root's reply count
-          final root = e.data['thread_root_id']?.toString();
-          if (!_isThread && root != null) {
-            setState(() => _messages = [
-                  for (final m in _messages)
-                    '${m['id']}' == root ? {...m, 'thread_reply_count': (int.tryParse('${m['thread_reply_count'] ?? 0}') ?? 0) + 1} : m,
-                ]);
+          if (!_isThread && e.data['thread_root_id'] != null) {
+            setState(() => _messages = bumpChatThreadRoot(_messages, e.data, _me));
           }
           return;
         }
@@ -1064,6 +1060,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onJumpTo: _jumpTo,
               onReact: (e) => _react(m, e),
               onOpenThread: () async {
+                setState(() => _messages = clearChatThreadUnread(_messages, '${m['id']}'));
                 await nxPush<void>(context, ChatRoomScreen(room: _room, threadRoot: m, sourceUi: widget.sourceUi));
                 _refreshLatest();
               },

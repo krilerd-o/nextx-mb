@@ -6502,6 +6502,14 @@ const Map<String, String> enStrings = {
   'ขีดฆ่า': 'Strikethrough',
   'เพิ่มคำอธิบาย…': 'Add a caption…',
   'ตอบกลับในเธรด': 'Replied in a thread',
+  'ทุกประเภท': 'All types',
+  'ในเธรด': 'In thread',
+  'เปิดงานอีกครั้ง': 'Reopen',
+  'ทำเสร็จแล้ว': 'Mark done',
+  'เปิดงานอีกครั้งแล้ว': 'Reopened',
+  'กำลังโหลดตัวอย่างลิงก์…': 'Loading link preview…',
+  'ไม่แสดงตัวอย่าง': 'Hide preview',
+  'ไปที่ข้อความ': 'Go to message',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

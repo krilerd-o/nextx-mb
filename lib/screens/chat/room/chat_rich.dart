@@ -457,6 +457,23 @@ String _firstOf(Map<String, dynamic> r, List<String> keys) {
 DateTime fromThaiWallLocal(DateTime w) => DateTime.utc(w.year, w.month, w.day, w.hour, w.minute).subtract(thaiOffset);
 
 /// A shared CRM record as a card: module, title, status, when, owner; tap opens it.
+/// One-tap action on a record card: activities / tasks can be marked done or
+/// reopened without opening the record (same rule as the web card).
+({String key, String field, String value, String label})? chatRecordQuickAction(String module, Map<String, dynamic>? row) {
+  if (row == null || (module != 'activity' && module != 'task') || !row.containsKey('status')) return null;
+  final done = '${row['status'] ?? ''}'.toLowerCase() == 'completed';
+  return done
+      ? (key: 'reopen', field: 'status', value: 'Planned', label: 'เปิดงานอีกครั้ง')
+      : (key: 'done', field: 'status', value: 'Completed', label: 'ทำเสร็จแล้ว');
+}
+
+/// Web link to a record that opens it (`?open=`), from the server address.
+String chatRecordShareUrl(String base, String module, String id) {
+  final b = base.replaceFirst(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/api$'), '');
+  final rid = Uri.encodeQueryComponent(id);
+  return module == 'activity' || module == 'task' ? '$b/calendar?open=$rid' : '$b/modules/${Uri.encodeComponent(module)}?open=$rid';
+}
+
 class ChatRecordCard extends StatefulWidget {
   const ChatRecordCard({super.key, required this.record});
   final ChatRecordRef record;
@@ -469,6 +486,42 @@ class _ChatRecordCardState extends State<ChatRecordCard> {
   late final Future<Map<String, dynamic>> _f = _loadRecord(context.read<AppConfig>().apiClient, widget.record.module, widget.record.id)
       .catchError((Object _) => const <String, dynamic>{});
 
+  /// The row after a quick action (shown instead of the loaded one).
+  Map<String, dynamic>? _patched;
+  bool _busy = false;
+
+  Future<void> _runQuick(Map<String, dynamic> row, ({String key, String field, String value, String label}) q) async {
+    if (_busy) return;
+    final api = context.read<AppConfig>().apiClient;
+    final m = widget.record.module == 'task' ? 'activity' : widget.record.module;
+    final before = _patched;
+    setState(() {
+      _busy = true;
+      _patched = {...row, q.field: q.value};
+    });
+    try {
+      await api.putEntity(m, widget.record.id, {q.field: q.value});
+      _recordCache['${identityHashCode(api)}|$m|${widget.record.id}'] = Future.value({...row, q.field: q.value});
+      _toast(q.key == 'done' ? 'ทำเสร็จแล้ว' : 'เปิดงานอีกครั้งแล้ว');
+    } catch (_) {
+      if (mounted) setState(() => _patched = before);
+      _toast('บันทึกไม่สำเร็จ');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr(text)), duration: const Duration(seconds: 2)));
+  }
+
+  Future<void> _copyLink() async {
+    final base = context.read<AppConfig>().apiBaseUrl;
+    await Clipboard.setData(ClipboardData(text: chatRecordShareUrl(base, widget.record.module, widget.record.id)));
+    _toast('คัดลอกลิงก์แล้ว');
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = widget.record;
@@ -480,8 +533,9 @@ class _ChatRecordCardState extends State<ChatRecordCard> {
     return FutureBuilder<Map<String, dynamic>>(
       future: _f,
       builder: (context, snap) {
-        final row = snap.data ?? const <String, dynamic>{};
+        final row = _patched ?? snap.data ?? const <String, dynamic>{};
         final loaded = row.isNotEmpty;
+        final quick = loaded ? chatRecordQuickAction(r.module, row) : null;
         final title = loaded ? entityTitle(row, module: r.module == 'task' ? 'activity' : r.module) : (r.title ?? '${tr(look.label)} #${r.id}');
         final facts = loaded ? chatRecordFacts(r.module, row) : (status: '', when: '', owner: '', amount: '');
         final waiting = snap.connectionState != ConnectionState.done;
@@ -569,15 +623,132 @@ class _ChatRecordCardState extends State<ChatRecordCard> {
                     : Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: Wrap(spacing: 6, runSpacing: 6, children: chips)),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 8, 9),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 7),
                 child: Row(children: [
-                  Text(tr('เปิด${look.label}'), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tint)),
+                  if (quick != null)
+                    Flexible(
+                      flex: 3,
+                      child: _QuickChip(
+                      key: const ValueKey('chat-record-quick'),
+                      icon: quick.key == 'done' ? NxI.check : NxI.arrowCounterClockwise,
+                      label: tr(quick.label),
+                      color: quick.key == 'done' ? const Color(0xFF059669) : cs.onSurfaceVariant,
+                      busy: _busy,
+                      onTap: () => _runQuick(row, quick),
+                    ),
+                    ),
+                  IconButton(
+                    key: const ValueKey('chat-record-copy'),
+                    tooltip: tr('คัดลอกลิงก์'),
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 16,
+                    color: cs.onSurfaceVariant,
+                    icon: const Icon(NxI.link2),
+                    onPressed: _copyLink,
+                  ),
                   const Spacer(),
+                  Flexible(
+                    child: Text(
+                      // With a quick action the row is tight: just "เปิด".
+                      quick != null ? tr('เปิด') : tr('เปิด${look.label}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tint),
+                    ),
+                  ),
                   Icon(NxI.caretRight, size: 16, color: tint),
                 ]),
               ),
             ]),
           ),
+        );
+      },
+    );
+  }
+}
+
+class _QuickChip extends StatelessWidget {
+  const _QuickChip({super.key, required this.icon, required this.label, required this.color, required this.onTap, this.busy = false});
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: busy ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              busy
+                  ? SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6, color: color))
+                  : Icon(icon, size: 14, color: color),
+              const SizedBox(width: 5),
+              Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color))),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// Compact preview of the first link in the text being typed (before Send).
+class ChatComposerLinkPreview extends StatelessWidget {
+  const ChatComposerLinkPreview({super.key, required this.url, required this.onClose});
+  final String url;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = context.read<AppConfig>().apiClient;
+    final cs = Theme.of(context).colorScheme;
+    final host = Uri.tryParse(url)?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '';
+    return FutureBuilder<Map<String, dynamic>>(
+      future: api.getLinkPreview(url).catchError((Object _) => const <String, dynamic>{}),
+      builder: (context, snap) {
+        final d = snap.data ?? const <String, dynamic>{};
+        final title = '${d['title'] ?? ''}'.trim();
+        final img = '${d['image'] ?? ''}'.trim();
+        final yt = chatYoutubeId(url);
+        final thumb = img.isNotEmpty ? img : (yt != null ? 'https://i.ytimg.com/vi/$yt/hqdefault.jpg' : '');
+        return Container(
+          key: const ValueKey('chat-composer-link-preview'),
+          margin: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+          padding: const EdgeInsets.fromLTRB(6, 6, 2, 6),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainer,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+          ),
+          child: Row(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: thumb.isEmpty
+                    ? ColoredBox(color: cs.primary.withValues(alpha: 0.1), child: Icon(NxI.link2, size: 20, color: cs.primary))
+                    : CachedNetworkImage(imageUrl: thumb, fit: BoxFit.cover, errorWidget: (_, _, _) => ColoredBox(color: cs.primary.withValues(alpha: 0.1), child: Icon(NxI.link2, size: 20, color: cs.primary))),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text('${d['siteName'] ?? d['site_name'] ?? host}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+                Text(
+                  title.isNotEmpty ? title : (snap.connectionState == ConnectionState.done ? url : tr('กำลังโหลดตัวอย่างลิงก์…')),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: cs.onSurface),
+                ),
+              ]),
+            ),
+            IconButton(tooltip: tr('ไม่แสดงตัวอย่าง'), visualDensity: VisualDensity.compact, icon: const Icon(NxI.x, size: 16), onPressed: onClose),
+          ]),
         );
       },
     );

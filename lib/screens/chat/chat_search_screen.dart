@@ -30,6 +30,15 @@ const _scopeLabels = {
   ChatSearchScope.files: 'ไฟล์',
 };
 
+/// Message kinds the search can keep (server `has=`): '' = any.
+const chatSearchKinds = <(String, String, IconData)>[
+  ('', 'ทุกประเภท', NxI.slidersHorizontal),
+  ('image', 'รูป/วิดีโอ', NxI.image),
+  ('file', 'ไฟล์', NxI.paperclip),
+  ('link', 'ลิงก์', NxI.link2),
+  ('code', 'โค้ด', NxI.code),
+];
+
 /// Bold + tinted matches of [needle] inside [text].
 TextSpan chatHighlight(String text, String needle, TextStyle base, TextStyle hit) {
   final n = needle.trim().toLowerCase();
@@ -83,6 +92,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
   Map<String, dynamic>? _from;
   String? _inRoom;
   int _days = 0; // 0 = any time
+  String _kind = ''; // '' | image | file | link | code
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _v3 => context.read<AppConfig>().serverInfo?.has('chat_v3') ?? false;
@@ -133,7 +143,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
           ].take(8).toList());
   }
 
-  bool get _filtered => _from != null || (_inRoom != null && !_inOneRoom) || _days > 0;
+  bool get _filtered => _from != null || (_inRoom != null && !_inOneRoom) || _days > 0 || _kind.isNotEmpty;
 
   Future<void> _run() async {
     final q = _q.text.trim();
@@ -163,7 +173,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
         cancel: cancel,
         roomId: _v3 ? _inRoom : null,
         fromUserId: _v3 ? (_from?['id'])?.toString() : null,
-        hasFile: _v3 && files,
+        has: !_v3 ? null : (_kind.isNotEmpty ? _kind : (files ? 'file' : null)),
         after: _v3 && _days > 0 ? DateTime.now().subtract(Duration(days: _days)) : null,
       );
       // Old servers ignore the filters: apply what we can here.
@@ -238,17 +248,41 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     _run();
   }
 
+  Future<void> _pickKind() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final k in chatSearchKinds)
+            ListTile(
+              key: ValueKey('chat-search-kind-${k.$1.isEmpty ? 'all' : k.$1}'),
+              leading: Icon(k.$3),
+              title: Text(tr(k.$2)),
+              selected: k.$1 == _kind,
+              trailing: k.$1 == _kind ? const Icon(NxI.check) : null,
+              onTap: () => Navigator.pop(ctx, k.$1),
+            ),
+        ]),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _kind = picked);
+    _run();
+  }
+
   Widget _filterChip({required Key key, required IconData icon, required String label, required bool on, required VoidCallback onTap, VoidCallback? onClear}) {
     final cs = Theme.of(context).colorScheme;
     return InputChip(
       key: key,
-      avatar: Icon(icon, size: 16, color: on ? cs.onSecondaryContainer : cs.onSurfaceVariant),
+      avatar: Icon(icon, size: 16, color: on ? cs.onPrimary : cs.onSurfaceVariant),
       label: Text(tr(label)),
       selected: on,
       showCheckmark: false,
       onPressed: onTap,
       onDeleted: on ? onClear : null,
-      deleteIcon: const Icon(NxI.x, size: 14),
+      deleteIcon: Icon(NxI.x, size: 14, color: on ? cs.onPrimary : null),
     );
   }
 
@@ -321,6 +355,20 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                 ),
                 const SizedBox(width: 6),
               ],
+              if (_v3) ...[
+                _filterChip(
+                  key: const ValueKey('chat-search-kind'),
+                  icon: chatSearchKinds.firstWhere((k) => k.$1 == _kind).$3,
+                  label: chatSearchKinds.firstWhere((k) => k.$1 == _kind).$2,
+                  on: _kind.isNotEmpty,
+                  onTap: _pickKind,
+                  onClear: () {
+                    setState(() => _kind = '');
+                    _run();
+                  },
+                ),
+                const SizedBox(width: 6),
+              ],
               _filterChip(
                 key: const ValueKey('chat-search-days'),
                 icon: NxI.calendarBlank,
@@ -349,7 +397,8 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     final body = stripHtmlPreview(chatPlainText(m['body']?.toString()), maxLen: 160);
     final sender = _senderName(m);
     final atts = m['attachments'] is List ? (m['attachments'] as List) : const [];
-    final fileName = atts.isNotEmpty && atts.first is Map ? '${(atts.first as Map)['file_name'] ?? ''}' : '';
+    final fileName = [for (final a in atts) if (a is Map) '${a['file_name'] ?? a['name'] ?? ''}'].where((x) => x.isNotEmpty).join(', ');
+    final inThread = m['thread_root_id'] != null && '${m['thread_root_id']}' != '${m['id']}' && '${m['thread_root_id']}' != 'null';
     final base = theme.textTheme.bodyMedium ?? const TextStyle();
     return InkWell(
       key: ValueKey('chat-search-hit-${m['id']}'),
@@ -368,6 +417,13 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                 Flexible(
                   child: Text('· ${chatRoomTitle(room)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
                 ),
+                if (inThread)
+                  Container(
+                    margin: const EdgeInsets.only(left: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(color: const Color(0xFF0EA5E9).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(5)),
+                    child: Text(tr('ในเธรด'), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF0284C7))),
+                  ),
                 const Spacer(),
                 Text(thaiDate(m['created_at'], year: uiYear), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
               ]),

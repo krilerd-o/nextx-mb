@@ -37,6 +37,9 @@ class NxI {
   static const bellRinging = LucideIcons300.bellRing;
   static const bellSlash = LucideIcons300.bellOff;
   static const clock = LucideIcons300.clock;
+  static const messageJump = LucideIcons300.messageSquareShare;
+  static const chatShare = LucideIcons300.messageSquareShare;
+  static const link2 = LucideIcons300.link2;
   static const checkCircle = LucideIcons300.circleCheck;
   static const checkCircleFill = LucideIcons500.circleCheck;
   static const cloud = LucideIcons300.cloudUpload;
@@ -318,4 +321,24 @@ class NxBrandColor {
   static const google = Color(0xFF4285F4);
   static const line = Color(0xFF00C300);
   static const facebook = Color(0xFF0866FF);
+}
+
+/// A small filled status dot (Lucide has only outlined circles).
+class NxDot extends StatelessWidget {
+  const NxDot({super.key, this.size = 10, this.color});
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: size + 4,
+        height: size + 4,
+        child: Center(
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(color: color ?? const Color(0xFF94A3B8), shape: BoxShape.circle),
+          ),
+        ),
+      );
 }

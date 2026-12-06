@@ -2740,15 +2740,18 @@ class ApiClient {
     String? roomId,
     String? fromUserId,
     bool hasFile = false,
+    String? has,
     DateTime? after,
     DateTime? before,
   }) async {
+    // has: image (photos + videos) | file (other attachments) | link | code.
+    final kind = has ?? (hasFile ? 'file' : null);
     final env = await _send('GET', '/api/chat/search', query: {
       'q': q,
       'limit': '$limit',
       if (roomId != null) 'room_id': roomId,
       if (fromUserId != null) 'from_user_id': fromUserId,
-      if (hasFile) 'has': 'file',
+      'has': ?kind,
       if (after != null) 'after': after.toUtc().toIso8601String(),
       if (before != null) 'before': before.toUtc().toIso8601String(),
     }, cancel: cancel);

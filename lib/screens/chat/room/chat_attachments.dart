@@ -10,7 +10,7 @@ import 'package:video_player/video_player.dart';
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/i18n.dart';
-import '../../../widgets/nx_attachments.dart' show openNxImageViewer;
+import '../../../widgets/nx_attachments.dart' show NxImageCaption, openNxImageViewer;
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_markdown.dart' show NxCodeBlock;
 import '../../../widgets/nx_media.dart';
@@ -18,9 +18,12 @@ import 'chat_rich.dart' show ChatLinkCard;
 
 /// Attachments of one message: images as a grid, then videos, voice messages and files.
 class ChatAttachments extends StatelessWidget {
-  const ChatAttachments({super.key, required this.attachments, required this.mine});
+  const ChatAttachments({super.key, required this.attachments, required this.mine, this.caption});
   final List<Map<String, dynamic>> attachments;
   final bool mine;
+
+  /// Sender + time (and a jump back to the message) for the photo viewer.
+  final NxImageCaption? caption;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +35,7 @@ class ChatAttachments extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (images.isNotEmpty) ChatImageGrid(images: images),
+        if (images.isNotEmpty) ChatImageGrid(images: images, caption: caption),
         for (final a in others)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -59,8 +62,9 @@ class ChatAttachments extends StatelessWidget {
 
 /// 1 image large, 2 side by side, 3+ in a 2-column grid ("+N" on the 4th).
 class ChatImageGrid extends StatelessWidget {
-  const ChatImageGrid({super.key, required this.images});
+  const ChatImageGrid({super.key, required this.images, this.caption});
   final List<Map<String, dynamic>> images;
+  final NxImageCaption? caption;
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +73,7 @@ class ChatImageGrid extends StatelessWidget {
     final names = [for (final a in images) a['file_name']?.toString() ?? ''];
     Widget tile(int i, {double? w, double? h, int extra = 0}) => GestureDetector(
           key: ValueKey('chat-img-$i'),
-          onTap: () => openNxImageViewer(context, urls, i, names: names),
+          onTap: () => openNxImageViewer(context, urls, i, names: names, caption: caption),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: SizedBox(

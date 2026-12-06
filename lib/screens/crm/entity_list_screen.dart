@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'entity_detail_parts.dart';
 import 'entity_detail_screen.dart';
 import 'entity_record_actions.dart';
+import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import 'entity_row_action_sheet.dart';
 import 'lead_convert_sheet.dart';
 import 'card_scan/card_scan_models.dart';
@@ -201,6 +202,11 @@ class _EntityListScreenState extends State<EntityListScreen> {
         );
       case EntityRowAction.comment:
         await EntityRecordActions.openComments(context, module: widget.module, row: row);
+      case EntityRowAction.shareToChat:
+        final n = await showChatShareRecordSheet(context, module: widget.module, id: id, title: entityTitle(row, module: widget.module));
+        if (n != null && n > 0 && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('แชร์เข้าแชทแล้ว $n ห้อง'))));
+        }
       case EntityRowAction.edit:
         if (await EntityRecordActions.edit(context, module: widget.module, row: row, root: true) && mounted) {
           _load(reset: true);

@@ -1341,7 +1341,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           for (final (k, l) in kOmniStatuses) CheckedPopupMenuItem(value: k, checked: c.status == k, child: Text(tr(l))),
         ],
         child: Chip(
-          avatar: Icon(Icons.circle, size: 10, color: statusColor),
+          avatar: NxDot(color: statusColor),
           label: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(tr(omniStatusLabel(c.status))),
             const SizedBox(width: 2),

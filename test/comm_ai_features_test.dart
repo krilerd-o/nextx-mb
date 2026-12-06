@@ -22,6 +22,7 @@ import 'package:nextx_mobile/screens/comm_ai/comm_ai_widgets.dart';
 import 'package:nextx_mobile/screens/deep_link_loaders.dart';
 import 'package:nextx_mobile/services/calls/live_transcription.dart';
 import 'package:nextx_mobile/services/realtime_service.dart';
+import 'package:nextx_mobile/widgets/nx_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -549,12 +550,12 @@ void main() {
       expect(find.text('#แอร์'), findsOneWidget);
       expect(find.text('น้ำหยดซ้ำเป็นครั้งที่สอง'), findsOneWidget);
       Icon icon(int i) => tester.widget<Icon>(find.descendant(of: find.byKey(ValueKey('comm-ai-action-$i')), matching: find.byType(Icon)).first);
-      expect(icon(0).icon, isNot(Icons.check_box_outline_blank_rounded), reason: 'ticked on the server');
-      expect(icon(1).icon, Icons.check_box_outline_blank_rounded);
+      expect(icon(0).icon, isNot(NxI.square), reason: 'ticked on the server');
+      expect(icon(1).icon, NxI.square);
       await tester.tap(find.byKey(const ValueKey('comm-ai-action-1')));
       await _settle(tester);
       expect(_body(api, 'PATCH /api/comm-ai/summaries/41/actions/1'), {'done': true});
-      expect(icon(1).icon, isNot(Icons.check_box_outline_blank_rounded));
+      expect(icon(1).icon, isNot(NxI.square));
       await tester.tap(find.byKey(const ValueKey('comm-ai-action-0')));
       await _settle(tester);
       expect(_body(api, 'PATCH /api/comm-ai/summaries/41/actions/0'), {'done': false});
@@ -565,7 +566,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('comm-ai-action-1')));
       await _settle(tester);
       final icon = tester.widget<Icon>(find.descendant(of: find.byKey(const ValueKey('comm-ai-action-1')), matching: find.byType(Icon)).first);
-      expect(icon.icon, Icons.check_box_outline_blank_rounded);
+      expect(icon.icon, NxI.square);
     });
   });
 

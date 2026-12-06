@@ -86,7 +86,10 @@ class _CampThreadsScreenState extends State<CampThreadsScreen> {
                   final root = t['root_message'] is Map ? Map<String, dynamic>.from(t['root_message'] as Map) : <String, dynamic>{};
                   final room = _roomFor(widget.rooms, t['room_id']);
                   final who = chatFeedName(root['sender'] as Map?).isNotEmpty ? chatFeedName(root['sender'] as Map?) : chatSenderName(root);
-                  final replies = int.tryParse('${root['reply_count'] ?? root['thread_reply_count'] ?? ''}');
+                  final replies = int.tryParse('${t['reply_count'] ?? root['reply_count'] ?? root['thread_reply_count'] ?? ''}');
+                  final unread = int.tryParse('${t['unread_count'] ?? ''}') ?? 0;
+                  final lastReply = t['last_reply'] is Map ? Map<String, dynamic>.from(t['last_reply'] as Map) : null;
+                  final lastWho = lastReply == null ? '' : chatSenderName(lastReply);
                   return Card(
                     key: ValueKey('camp-thread-${t['thread_root_id']}'),
                     margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
@@ -94,7 +97,10 @@ class _CampThreadsScreenState extends State<CampThreadsScreen> {
                     color: cs.surfaceContainerLow,
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: () => nxPush<void>(context, ChatRoomScreen(room: room, threadRoot: root, sourceUi: 'camp')),
+                      onTap: () async {
+                        if (unread > 0) setState(() => _list = [for (final x in _list ?? const <Map<String, dynamic>>[]) identical(x, t) ? {...x, 'unread_count': 0} : x]);
+                        await nxPush<void>(context, ChatRoomScreen(room: room, threadRoot: root, sourceUi: 'camp'));
+                      },
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -108,12 +114,35 @@ class _CampThreadsScreenState extends State<CampThreadsScreen> {
                                     style: theme.textTheme.labelMedium?.copyWith(color: cs.primary, fontWeight: FontWeight.w700),
                                   ),
                                 ),
-                                Text(tr(_ago(t['last_activity_at'])), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                                if (unread > 0)
+                                  Container(
+                                    key: ValueKey('camp-thread-unread-${t['thread_root_id']}'),
+                                    margin: const EdgeInsets.only(right: 6),
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                                    decoration: BoxDecoration(color: const Color(0xFF0EA5E9), borderRadius: BorderRadius.circular(99)),
+                                    child: Text('$unread ${tr('ใหม่')}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                                  ),
+                                Text(tr(_ago(t['last_activity_at'])), style: theme.textTheme.labelSmall?.copyWith(color: unread > 0 ? cs.primary : cs.onSurfaceVariant, fontWeight: unread > 0 ? FontWeight.w700 : null)),
                               ],
                             ),
                             const SizedBox(height: 6),
                             if (who.isNotEmpty) Text(who, style: theme.textTheme.titleSmall),
                             Text(chatPlainText('${root['body'] ?? ''}'), maxLines: 3, overflow: TextOverflow.ellipsis),
+                            if (lastReply != null && '${lastReply['body'] ?? ''}'.trim().isNotEmpty)
+                              Container(
+                                margin: const EdgeInsets.only(top: 6),
+                                padding: const EdgeInsets.only(left: 8),
+                                decoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant, width: 2))),
+                                child: Text.rich(
+                                  TextSpan(children: [
+                                    if (lastWho.isNotEmpty) TextSpan(text: '$lastWho: ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                    TextSpan(text: chatPlainText('${lastReply['body']}')),
+                                  ]),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                                ),
+                              ),
                             const SizedBox(height: 6),
                             Row(
                               children: [

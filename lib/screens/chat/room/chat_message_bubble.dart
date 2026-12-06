@@ -10,6 +10,7 @@ import '../../../core/thai_time.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_html_view.dart';
 import '../../../widgets/nx_icons.dart';
+import '../../../widgets/nx_attachments.dart' show NxImageCaption;
 import 'chat_attachments.dart';
 import 'chat_rich.dart';
 import 'chat_v4.dart' show chatRecordLinksToHtml, chatRecordLinkTarget;
@@ -246,7 +247,16 @@ class ChatMessageBubble extends StatelessWidget {
             ),
           for (final r in rich?.records ?? const <ChatRecordRef>[]) ChatRecordCard(record: r),
           if (rich?.geo != null) ChatLocationCard(geo: rich!.geo!),
-          if (atts.isNotEmpty) ChatAttachments(attachments: atts, mine: onBubble),
+          if (atts.isNotEmpty)
+            ChatAttachments(
+              attachments: atts,
+              mine: onBubble,
+              caption: NxImageCaption(
+                sender: chatSenderName(m),
+                when: chatPhotoWhen(m['created_at']),
+                onJump: onJumpTo == null ? null : () => onJumpTo!('${m['id']}'),
+              ),
+            ),
           if (link != null) ChatLinkCard(url: link),
         ];
 
@@ -483,6 +493,7 @@ class ChatThreadSummary extends StatelessWidget {
     final names = [for (final id in ids) nameOf?.call(id) ?? '#$id'];
     final last = message['thread_last_reply_at'];
     final when = last == null ? '' : chatThreadAgo(last);
+    final unread = int.tryParse('${message['thread_unread_count'] ?? ''}') ?? 0;
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Material(
@@ -518,6 +529,15 @@ class ChatThreadSummary extends StatelessWidget {
                 Icon(NxI.thread, size: 16, color: cs.primary),
               const SizedBox(width: 6),
               Text(tr('$count การตอบกลับ'), style: theme.textTheme.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w800)),
+              if (unread > 0) ...[
+                const SizedBox(width: 6),
+                Container(
+                  key: ValueKey('chat-thread-unread-${message['id']}'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: const Color(0xFF0EA5E9), borderRadius: BorderRadius.circular(99)),
+                  child: Text('$unread ${tr('ใหม่')}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                ),
+              ],
               if (when.isNotEmpty) ...[
                 const SizedBox(width: 6),
                 Flexible(child: Text(tr('ล่าสุด ${tr(when)}'), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant))),
@@ -594,4 +614,14 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
       ]),
     );
   }
+}
+
+/// "6 ธ.ค. 14:05" for the photo viewer (Thai time).
+String chatPhotoWhen(dynamic raw) {
+  final d = DateTime.tryParse('${raw ?? ''}');
+  if (d == null) return '';
+  final t = toThai(d);
+  const mo = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${t.day} ${tr(mo[t.month - 1])} ${two(t.hour)}:${two(t.minute)}';
 }
