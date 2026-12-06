@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import '../omni/omni_record_chats_section.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
@@ -1132,6 +1133,17 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
         menu: loggedIn && !_loading
             ? [
                 NxHeaderMenuItem(label: 'แชร์ลิงก์', icon: NxI.shareNetwork, onTap: _shareLink),
+                if (MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.chat) || MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.camp))
+                  NxHeaderMenuItem(
+                    label: 'แชร์เข้าแชท',
+                    icon: NxI.chatCircle,
+                    onTap: () async {
+                      final n = await showChatShareRecordSheet(context, module: widget.module, id: _id, title: entityTitle(_row, module: widget.module));
+                      if (n != null && n > 0 && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('แชร์เข้าแชทแล้ว $n ห้อง'))));
+                      }
+                    },
+                  ),
                 NxHeaderMenuItem(label: 'แชร์ให้ผู้ใช้ / Role', icon: NxI.users, onTap: () => showEntityShareSheet(context, module: widget.module, id: _id, title: entityTitle(_row, module: widget.module))),
                 NxHeaderMenuItem(
                   label: 'ถามไอแซค',

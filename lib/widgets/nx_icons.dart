@@ -274,6 +274,8 @@ class NxI {
   static const smiley = LucideIcons300.smile;
   static const at = LucideIcons300.atSign;
   static const code = LucideIcons300.code;
+  static const fileCode = LucideIcons300.squareCode;
+  static const textStrikethrough = LucideIcons300.strikethrough;
   static const thread = LucideIcons300.messagesSquare;
   static const checks = LucideIcons300.checkCheck;
   static const microphoneSlash = LucideIcons300.micOff;

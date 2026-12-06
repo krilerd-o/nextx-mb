@@ -35,6 +35,9 @@ Future<void> loadShotFonts() async {
   await _font('IBMPlexSansThai', ['assets/fonts/IBMPlexSansThai-Regular.ttf', 'assets/fonts/IBMPlexSansThai-Medium.ttf', 'assets/fonts/IBMPlexSansThai-SemiBold.ttf', 'assets/fonts/IBMPlexSansThai-Bold.ttf']);
   await _font('packages/lucide_icons_flutter/Lucide300', ['$pc/LucideVariable-w300.ttf']);
   await _font('packages/lucide_icons_flutter/Lucide500', ['$pc/LucideVariable-w500.ttf']);
+  if (File('/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf').existsSync()) {
+    await _font('monospace', ['/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf', '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Bold.ttf']);
+  }
 }
 
 Future<void> shot(WidgetTester tester, String name, {double pixelRatio = 2}) async {

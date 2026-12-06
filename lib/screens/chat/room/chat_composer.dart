@@ -221,6 +221,22 @@ class _ChatComposerState extends State<ChatComposer> {
     _focus.requestFocus();
   }
 
+  /// ``` block on its own lines; the selection (if any) goes inside.
+  void _codeBlock() {
+    final sel = _c.selection;
+    final text = _c.text;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final picked = text.substring(start, end);
+    final before = start > 0 && text[start - 1] != '\n' ? '\n' : '';
+    final block = '$before```\n$picked\n```';
+    _c.value = TextEditingValue(
+      text: text.replaceRange(start, end, block),
+      selection: TextSelection.collapsed(offset: start + before.length + 4 + picked.length),
+    );
+    _focus.requestFocus();
+  }
+
   void _linePrefix(String prefix) {
     final sel = _c.selection;
     final at = sel.isValid ? sel.start : _c.text.length;
@@ -536,6 +552,8 @@ class _ChatComposerState extends State<ChatComposer> {
             IconButton(tooltip: tr('ตัวหนา'), icon: const Icon(NxI.textB, size: 20), onPressed: () => _wrap('**', '**')),
             IconButton(tooltip: tr('ตัวเอียง'), icon: const Icon(NxI.textItalic, size: 20), onPressed: () => _wrap('_', '_')),
             IconButton(tooltip: tr('โค้ด'), icon: const Icon(NxI.code, size: 20), onPressed: () => _wrap('`', '`')),
+            IconButton(key: const ValueKey('chat-fmt-codeblock'), tooltip: tr('บล็อกโค้ด'), icon: const Icon(NxI.fileCode, size: 20), onPressed: _codeBlock),
+            IconButton(tooltip: tr('ขีดฆ่า'), icon: const Icon(NxI.textStrikethrough, size: 20), onPressed: () => _wrap('~', '~')),
             IconButton(tooltip: tr('รายการ'), icon: const Icon(NxI.listBullets, size: 20), onPressed: () => _linePrefix('- ')),
             IconButton(tooltip: tr('อ้างอิง'), icon: const Icon(NxI.quote, size: 20), onPressed: () => _linePrefix('> ')),
             IconButton(tooltip: tr('กล่าวถึง'), icon: const Icon(NxI.at, size: 20), onPressed: () {
@@ -675,5 +693,41 @@ class _ChatComposerState extends State<ChatComposer> {
         ),
       ),
     ]);
+  }
+}
+
+/// Thread replies: "also send to #channel" (Slack's checkbox above the composer).
+class ChatAlsoSendToggle extends StatelessWidget {
+  const ChatAlsoSendToggle({super.key, required this.value, required this.label, required this.onChanged});
+  final bool value;
+  final String label;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return InkWell(
+      key: const ValueKey('chat-also-send'),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+        child: Row(children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: value ? cs.primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: value ? cs.primary : cs.outline, width: 1.6),
+            ),
+            child: value ? Icon(NxI.check, size: 13, color: cs.onPrimary) : null,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant))),
+        ]),
+      ),
+    );
   }
 }

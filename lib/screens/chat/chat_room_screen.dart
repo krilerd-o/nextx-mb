@@ -23,6 +23,7 @@ import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_skeleton.dart';
 import 'room/chat_call_hooks.dart';
 import 'room/chat_composer.dart';
+import 'room/chat_media.dart';
 import 'room/chat_message_actions.dart';
 import '../comm_ai/call_summary_bubble.dart';
 import '../comm_ai/chat_summary_sheet.dart';
@@ -92,6 +93,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String? get _me => context.read<AppConfig>().session.userId;
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _isThread => widget.threadRoot != null;
+
+  /// Camp shows Slack-style flat rows; Team Chat keeps bubbles.
+  bool get _flat => widget.sourceUi == 'camp';
+
+  /// Thread replies: also post the reply to the channel (Slack's checkbox).
+  bool _alsoToChannel = false;
+
+  String? _memberName(String userId) {
+    for (final m in _members) {
+      if ('${m['user_id']}' == userId) return chatSenderName(m);
+    }
+    for (final m in _messages) {
+      if ('${m['user_id']}' == userId) return chatSenderName(m);
+    }
+    return null;
+  }
   bool get _v4 => chatV4Of(context);
   String? get _threadId => widget.threadRoot?['id']?.toString();
 
@@ -401,6 +418,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           'mention_ids': enc.ids,
           'reply_to_id': reply?['id']?.toString(),
           'attachments': attachments ?? const <Map<String, dynamic>>[],
+          'also_to_channel': _isThread && _alsoToChannel,
         };
         setState(() {
           _pending.add(local);
@@ -428,6 +446,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         threadRootId: _threadId,
         mentionIds: (local['mention_ids'] as List?)?.cast<int>(),
         sourceUi: widget.sourceUi,
+        alsoToChannel: local['also_to_channel'] == true,
       );
       if (!mounted) return;
       setState(() {
@@ -449,6 +468,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _retry(Map<String, dynamic> local) async {
     setState(() => local['_status'] = 'sending');
     await _deliver(local);
+  }
+
+  /// Photos/videos get a preview (remove some, add a caption) before upload.
+  Future<void> _pickedFiles(List<ChatPickedFile> files) async {
+    if (!files.any(chatPickedIsMedia)) return _sendFiles(files);
+    final r = await showChatMediaPreview(context, files, roomName: chatRoomTitle(_room));
+    if (r == null || r.files.isEmpty || !mounted) return;
+    await _sendFiles(r.files, text: r.caption);
   }
 
   Future<void> _sendFiles(List<ChatPickedFile> files, {String text = ''}) async {
@@ -829,10 +856,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final title = _isThread ? tr('เธรด') : chatRoomTitle(_room);
     final sub = typingNames.isNotEmpty
         ? '${typingNames.join(', ')} ${tr('กำลังพิมพ์…')}'
-        : !RealtimeService.instance.connected
-            ? tr('ออฟไลน์ — กำลังเชื่อมต่อ')
-            : _isThread
-                ? chatRoomTitle(_room)
+        : _isThread
+            ? (chatRoomIsDm(_room) ? tr('กับ ${chatRoomTitle(_room)}') : tr('ใน #${chatRoomTitle(_room)}'))
+            : !RealtimeService.instance.connected
+                ? tr('ออฟไลน์ — กำลังเชื่อมต่อ')
                 : chatRoomIsDm(_room)
                     ? _dmStatus()
                     : tr('${_members.isNotEmpty ? _members.length : (_room['member_count'] ?? '')} สมาชิก');
@@ -919,8 +946,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final uid = m['user_id']?.toString();
       final next = i + 1 < _messages.length ? _messages[i + 1] : null;
       final lastOfRun = next == null || next['user_id']?.toString() != uid || _day(next['created_at']) != day || next['kind'] == 'call';
-      rows.add(_ChatRow.message(m, _ChatRowKind.bubble, showName: uid != prevUser, showAvatar: lastOfRun));
+      // Flat rows start a new header after 5 quiet minutes too (Slack).
+      final prevAt = i > 0 ? DateTime.tryParse('${_messages[i - 1]['created_at']}') : null;
+      final at = DateTime.tryParse('${m['created_at']}');
+      final gap = _flat && prevAt != null && at != null && at.difference(prevAt).inMinutes.abs() >= 5;
+      final isRoot = _isThread && '${m['id']}' == _threadId;
+      rows.add(_ChatRow.message(m, _ChatRowKind.bubble, showName: uid != prevUser || gap || isRoot, showAvatar: lastOfRun));
       prevUser = uid;
+      if (isRoot) {
+        rows.add(_ChatRow.threadDivider(_messages.length - 1 - i));
+        prevUser = null;
+      }
     }
     if (!_isThread && _messages.isNotEmpty && isOwnChatMessage(_messages.last, _me)) {
       rows.add(_ChatRow.receipt(readCountForLastOwn(_messages, _readers, _me)));
@@ -946,6 +982,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 child: Text(tr(row.day!), style: theme.textTheme.labelSmall),
               ),
             ),
+          );
+        case _ChatRowKind.threadDivider:
+          return Padding(
+            key: const ValueKey('chat-thread-divider'),
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+            child: Row(children: [
+              Text(
+                tr(row.seen == 0 ? 'ยังไม่มีการตอบกลับ' : '${row.seen} การตอบกลับ'),
+                style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Divider(color: cs.outlineVariant)),
+            ]),
           );
         case _ChatRowKind.unread:
           return Padding(
@@ -1003,6 +1052,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               showAvatar: row.showAvatar,
               highlighted: _highlight == id,
               inThread: _isThread,
+              flat: _flat,
+              nameOf: _memberName,
+              onAddReaction: () => _onLongPress(m),
               replyFallback: replyId == null ? null : byId[replyId],
               onLongPress: () => _onLongPress(m),
               onReply: () => setState(() {
@@ -1024,6 +1076,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final rowIndex = {for (var i = 0; i < all.length; i++) all[i].id: i};
 
     return Scaffold(
+      backgroundColor: _flat ? cs.surface : null,
       appBar: _header(),
       body: Column(children: [
         if (widget.topStrip != null && !_isThread) widget.topStrip!(context, _room),
@@ -1129,8 +1182,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               Expanded(child: Text(tr(_uploading!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium)),
             ]),
           ),
+        if (_isThread)
+          ChatAlsoSendToggle(
+            value: _alsoToChannel,
+            label: chatRoomIsDm(_room) ? 'ส่งในแชทด้วย' : 'ส่งไปที่ #${chatRoomTitle(_room)} ด้วย',
+            onChanged: (v) => setState(() => _alsoToChannel = v),
+          ),
         ChatComposer(
           controller: _controller,
+          hintText: _isThread ? 'ตอบกลับในเธรด…' : null,
           draftKey: 'chat_draft_${context.read<AppConfig>().businessScope}_$_id${_threadId == null ? '' : '_t$_threadId'}',
           members: [for (final m in _members) if ('${m['user_id']}' != _me) m],
           sending: _sending,
@@ -1142,7 +1202,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             _controller.clear();
           },
           onSend: (text, mentions) => _send(text, mentions),
-          onFiles: (files) => _sendFiles(files),
+          onFiles: _pickedFiles,
           onVoice: (file, _) => _sendFiles([file]),
           onSchedule: _v4 ? _schedule : null,
           onSlash: _v4 ? _slash : null,
@@ -1154,7 +1214,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 }
 
-enum _ChatRowKind { loader, day, bubble, callSummary, callLog, receipt, unread, pending }
+enum _ChatRowKind { loader, day, bubble, callSummary, callLog, receipt, unread, pending, threadDivider }
 
 /// One row of the message list (built lazily).
 class _ChatRow {
@@ -1173,6 +1233,12 @@ class _ChatRow {
         showAvatar = false;
   const _ChatRow.receipt(this.seen)
       : kind = _ChatRowKind.receipt,
+        message = null,
+        day = null,
+        showName = false,
+        showAvatar = false;
+  const _ChatRow.threadDivider(this.seen)
+      : kind = _ChatRowKind.threadDivider,
         message = null,
         day = null,
         showName = false,
@@ -1207,6 +1273,7 @@ class _ChatRow {
         _ChatRowKind.day => 'day:$day',
         _ChatRowKind.receipt => 'receipt',
         _ChatRowKind.unread => 'unread',
+        _ChatRowKind.threadDivider => 'thread-divider',
         _ChatRowKind.pending => 'p:${message!['_local_id']}',
         _ => 'm:${message!['id']}',
       };

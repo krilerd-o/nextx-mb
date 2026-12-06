@@ -6493,6 +6493,15 @@ const Map<String, String> enStrings = {
   'เปิดลูกค้า': 'Open account',
   'เปิดสินค้า': 'Open product',
   'เปิดบริการ': 'Open service',
+  'แชร์เข้าแชท': 'Share to chat',
+  'ยังไม่มีการตอบกลับ': 'No replies yet',
+  'ส่งในแชทด้วย': 'Also send to chat',
+  'ตอบกลับในเธรด…': 'Reply in thread…',
+  'เปิดไฟล์ไม่สำเร็จ': 'Couldn\'t open the file',
+  'บล็อกโค้ด': 'Code block',
+  'ขีดฆ่า': 'Strikethrough',
+  'เพิ่มคำอธิบาย…': 'Add a caption…',
+  'ตอบกลับในเธรด': 'Replied in a thread',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7372,4 +7381,11 @@ const Map<String, String> enHistory = {
   'ตั้งเวลาส่งไว้ {} ข้อความ': '{} scheduled messages',
   '{} {}: {}. กดดูรายละเอียด: [{}:{}]': '{} {}: {}. See details: [{}:{}]',
   'เปิด{}': 'Open {}',
+  'แชร์เข้าแชทแล้ว {} ห้อง': 'Shared to {} chats',
+  'กับ {}': 'with {}',
+  'ใน #{}': 'in #{}',
+  'ส่งไปที่ #{} ด้วย': 'Also send to #{}',
+  'ส่งไปที่ {}': 'Send to {}',
+  'ล่าสุด {}': 'Last reply {}',
+  '{} ชม.ที่แล้ว': '{} h ago',
 };

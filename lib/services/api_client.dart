@@ -3015,6 +3015,21 @@ class ApiClient {
     ));
   }
 
+  /// A small chat file (code/text) as text, for the in-app preview.
+  Future<String> getChatFileText(String filePath) async {
+    final urls = chatFileUrls(filePath);
+    Object? last;
+    for (final u in urls) {
+      try {
+        final bytes = await _downloadBytes(u, receiveTimeout: const Duration(seconds: 20));
+        return utf8.decode(bytes.length > 200000 ? bytes.sublist(0, 200000) : bytes, allowMalformed: true);
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last ?? StateError('ไม่พบไฟล์');
+  }
+
   /// Replies of a thread (root message included first).
   Future<List<Map<String, dynamic>>> getChatThread(String roomId, String rootId, {int limit = 100}) async {
     final env = await _send('GET', '/api/chat/rooms/$roomId/messages', query: {'thread_root': rootId, 'limit': '$limit'});
