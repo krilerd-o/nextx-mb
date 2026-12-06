@@ -38,7 +38,17 @@ class ChatAttachments extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: switch (kindOf(a)) {
               'audio' => ChatVoicePlayer(url: api.chatFileUrl(a['file_path']?.toString()), name: a['file_name']?.toString(), mine: mine),
-              'video' => SizedBox(width: 240, child: ChatVideoCard(url: api.chatFileUrl(a['file_path']?.toString()), name: a['file_name']?.toString(), size: int.tryParse('${a['file_size'] ?? ''}'))),
+              'video' => SizedBox(
+                width: 240,
+                child: ChatVideoCard(
+                  url: api.chatFileUrl(a['file_path']?.toString()),
+                  name: a['file_name']?.toString(),
+                  size: int.tryParse('${a['file_size'] ?? ''}'),
+                  thumbUrls: (a['thumb_path']?.toString() ?? '').isEmpty ? const [] : api.chatFileUrls(a['thumb_path'].toString()),
+                  durationMs: int.tryParse('${a['duration_ms'] ?? ''}'),
+                  aspect: chatVideoAspect(a['width'], a['height']),
+                ),
+              ),
               _ => ChatFileCard(attachment: a, mine: mine),
             },
           ),
@@ -106,12 +116,24 @@ class ChatImageGrid extends StatelessWidget {
   }
 }
 
+/// Card shape from the video's size: landscape as is, portrait capped at 3:4.
+double chatVideoAspect(dynamic w, dynamic h) {
+  final a = num.tryParse('${w ?? ''}'), b = num.tryParse('${h ?? ''}');
+  if (a == null || b == null || a <= 0 || b <= 0) return 16 / 10;
+  return (a / b).clamp(3 / 4, 2.0).toDouble();
+}
+
 /// Video message: a 16:9 dark card with a big play button, name and size.
 class ChatVideoCard extends StatelessWidget {
-  const ChatVideoCard({super.key, required this.url, this.name, this.size});
+  const ChatVideoCard({super.key, required this.url, this.name, this.size, this.thumbUrls = const [], this.durationMs, this.aspect = 16 / 10});
   final String url;
   final String? name;
   final int? size;
+
+  /// Poster frame made by the server on upload (empty on older servers).
+  final List<String> thumbUrls;
+  final int? durationMs;
+  final double aspect;
 
   @override
   Widget build(BuildContext context) {
@@ -125,13 +147,28 @@ class ChatVideoCard extends StatelessWidget {
           key: ValueKey('chat-video-$url'),
           onTap: () => openNxVideoPlayer(context, url, name: n),
           child: AspectRatio(
-            aspectRatio: 16 / 10,
+            aspectRatio: aspect,
             child: Stack(fit: StackFit.expand, children: [
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1E293B), Color(0xFF312E81)]),
                 ),
               ),
+              if (thumbUrls.isNotEmpty) ChatNetworkImage(key: const ValueKey('chat-video-thumb'), urls: thumbUrls),
+              if (durationMs != null && durationMs! > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Container(
+                    key: const ValueKey('chat-video-duration'),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(8)),
+                    child: Text(
+                      chatDuration(durationMs! / 1000),
+                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+                    ),
+                  ),
+                ),
               Center(
                 child: Container(
                   width: 56,

@@ -229,13 +229,18 @@ void main() {
         const Scaffold(
           body: ChatAttachments(attachments: [
             {'file_name': 'main.dart', 'file_path': 'chat/main.dart', 'mime_type': 'text/plain', 'file_size': 14},
-            {'file_name': 'clip.mp4', 'file_path': 'chat/clip.mp4', 'mime_type': 'video/mp4', 'file_size': 3145728},
+            {'file_name': 'clip.mp4', 'file_path': 'chat/clip.mp4', 'mime_type': 'video/mp4', 'file_size': 3145728, 'thumb_path': 'chat/clip.mp4.thumb.jpg', 'duration_ms': 75400, 'width': 1080, 'height': 1920},
           ], mine: false),
         ),
       );
       expect(find.byKey(const ValueKey('chat-code-file')), findsOneWidget);
       expect(find.text('DART'), findsOneWidget);
       expect(find.text('3.0 MB'), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-video-thumb')), findsOneWidget);
+      expect(find.text('1:15'), findsOneWidget);
+      expect(chatVideoAspect(1080, 1920), closeTo(0.75, 1e-9), reason: 'portrait capped at 3:4');
+      expect(chatVideoAspect(1920, 1080), closeTo(16 / 9, 1e-9));
+      expect(chatVideoAspect(null, 0), closeTo(1.6, 1e-9));
     });
   });
 }

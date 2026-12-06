@@ -47,7 +47,7 @@ final _channel = [
     ],
   }),
   _m(2, 22, 'มานะ', 'คลิปทดสอบลมเย็นห้องประชุมครับ', 93, atts: [
-    {'file_name': 'ทดสอบลมเย็น.mp4', 'file_path': 'chat/test.mp4', 'mime_type': 'video/mp4', 'file_size': 18400000},
+    {'file_name': 'ทดสอบลมเย็น.mp4', 'file_path': 'chat/test.mp4', 'mime_type': 'video/mp4', 'file_size': 18400000, 'thumb_path': 'chat/site4.mp4.thumb.jpg', 'duration_ms': 47000, 'width': 1920, 'height': 1080},
   ]),
   _m(3, 21, 'สดใส', '🎯 มีผู้มุ่งหวังใหม่: บริษัท สยามพลัส. กดดูรายละเอียด: [lead:3051]', 40, extra: {
     'thread_reply_count': 2,
