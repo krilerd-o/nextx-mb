@@ -270,7 +270,8 @@ void main() {
         {'id': 51, 'room_id': 2, 'user_id': 21, 'first_name': '[QA] Alice', 'body': '🎯 มีผู้มุ่งหวังใหม่: สมชาย. กดดูรายละเอียด: [lead:55]', 'created_at': _ago(const Duration(minutes: 1))},
       ];
       await _pump(tester, ChatRoomScreen(room: _room), FakeNextxAdapter(r));
-      expect(find.textContaining('เปิดผู้มุ่งหวัง #55', findRichText: true), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-record-lead-55')), findsOneWidget);
+      expect(find.text('เปิดผู้มุ่งหวัง'), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));
     });
   });

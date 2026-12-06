@@ -7371,4 +7371,5 @@ const Map<String, String> enHistory = {
   'เตือน {}': 'Remind {}',
   'ตั้งเวลาส่งไว้ {} ข้อความ': '{} scheduled messages',
   '{} {}: {}. กดดูรายละเอียด: [{}:{}]': '{} {}: {}. See details: [{}:{}]',
+  'เปิด{}': 'Open {}',
 };

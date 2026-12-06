@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
@@ -12,6 +13,7 @@ import '../../../core/i18n.dart';
 import '../../../widgets/nx_attachments.dart' show openNxImageViewer;
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_media.dart';
+import 'chat_rich.dart' show ChatLinkCard;
 
 /// Attachments of one message: images as a grid, then videos, voice messages and files.
 class ChatAttachments extends StatelessWidget {
@@ -336,65 +338,14 @@ class ChatFileCard extends StatelessWidget {
   }
 }
 
-/// Link card under a message (title, site, image). Previews are cached per URL for the session.
-class ChatLinkPreview extends StatefulWidget {
+/// Link card under a message: see [ChatLinkCard] (kept for older callers).
+class ChatLinkPreview extends StatelessWidget {
   const ChatLinkPreview({super.key, required this.url, required this.mine});
   final String url;
   final bool mine;
 
-  static final Map<String, Future<Map<String, dynamic>>> _cache = {};
-
   @override
-  State<ChatLinkPreview> createState() => _ChatLinkPreviewState();
-}
-
-class _ChatLinkPreviewState extends State<ChatLinkPreview> {
-  late final Future<Map<String, dynamic>> _f = ChatLinkPreview._cache.putIfAbsent(
-    widget.url,
-    () => context.read<AppConfig>().apiClient.unfurlChatLink(widget.url).catchError((Object _) => <String, dynamic>{}),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return FutureBuilder<Map<String, dynamic>>(
-      future: _f,
-      builder: (context, snap) {
-        final d = snap.data;
-        final title = d?['title']?.toString() ?? '';
-        if (d == null || title.isEmpty) return const SizedBox.shrink();
-        final site = d['siteName']?.toString() ?? d['site_name']?.toString() ?? Uri.tryParse(widget.url)?.host ?? '';
-        final desc = d['description']?.toString() ?? '';
-        final img = d['image']?.toString() ?? '';
-        final fg = widget.mine ? cs.onPrimary : cs.onSurface;
-        return Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: InkWell(
-            onTap: () => launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication),
-            child: Container(
-              width: 240,
-              decoration: BoxDecoration(
-                border: Border(left: BorderSide(color: widget.mine ? cs.onPrimary : cs.primary, width: 3)),
-                color: fg.withValues(alpha: 0.06),
-                borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
-              ),
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (site.isNotEmpty) Text(site, maxLines: 1, style: TextStyle(fontSize: 11, color: fg.withValues(alpha: 0.7))),
-                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: fg, fontSize: 13)),
-                if (desc.isNotEmpty) Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: fg.withValues(alpha: 0.8))),
-                if (img.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: ClipRRect(borderRadius: BorderRadius.circular(6), child: CachedNetworkImage(imageUrl: img, height: 110, width: double.infinity, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink())),
-                  ),
-              ]),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => ChatLinkCard(url: url);
 }
 
 /// Keeps a ticking clock for "recording 0:12".

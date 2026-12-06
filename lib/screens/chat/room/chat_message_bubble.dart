@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/chat_merge.dart';
 import '../../../core/i18n.dart';
-import '../../../core/navigation/app_routes.dart';
 import '../../../core/thai_time.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_html_view.dart';
 import '../../../widgets/nx_icons.dart';
 import 'chat_attachments.dart';
+import 'chat_rich.dart';
 import 'chat_v4.dart' show chatRecordLinksToHtml, chatRecordLinkTarget;
 
 String chatSenderName(Map<String, dynamic> m) {
@@ -177,8 +176,13 @@ class ChatMessageBubble extends StatelessWidget {
     final edited = !deleted && (m['edited_at'] != null || m['is_edited'] == true);
     final fwd = m['forwarded_from'] is Map ? Map<String, dynamic>.from(m['forwarded_from'] as Map) : null;
     final reply = m['reply_to'] is Map ? Map<String, dynamic>.from(m['reply_to'] as Map) : replyFallback;
-    final link = body.isEmpty ? null : chatLinks(body).firstOrNull;
-    final onlyMedia = body.trim().isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null;
+    final html = body.isNotEmpty && chatBodyIsHtml(body);
+    final rich = deleted || html ? null : parseChatRich(body, appHost: Uri.tryParse(context.read<AppConfig>().apiBaseUrl)?.host);
+    final link = html ? chatLinks(body).firstOrNull : rich?.link;
+    final jumbo = (rich?.jumbo ?? 0) > 0 && atts.isEmpty && reply == null && fwd == null;
+    final onlyMedia = jumbo || (body.trim().isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null);
+    final created = DateTime.tryParse('${m['created_at'] ?? ''}');
+    final fresh = created != null && DateTime.now().difference(created).inSeconds.abs() < 20;
     // Light theme: the page is surfaceContainerHighest, so incoming bubbles
     // use the white card with a hairline to stay visible.
     final light = Theme.of(context).brightness == Brightness.light;
@@ -216,7 +220,11 @@ class ChatMessageBubble extends StatelessWidget {
             ChatReplyQuote(reply: reply, onBubble: mine, onTap: onJumpTo == null ? null : () => onJumpTo!('${reply['id'] ?? m['reply_to_id']}')),
           if (deleted)
             Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.7), fontStyle: FontStyle.italic))
-          else if (body.trim().isNotEmpty)
+          else if (jumbo)
+            ChatJumboEmoji(text: rich!.text, count: rich.jumbo, fresh: fresh)
+          else if (rich != null && rich.text.isNotEmpty)
+            ChatRichText(text: rich.text, color: fg, onBubble: mine && !onlyMedia, me: me, style: theme.textTheme.bodyMedium)
+          else if (html)
             NxHtmlView(
               html: chatRecordLinksToHtml(_mentionsToHtml(chatMarkdownToHtml(body))),
               selectable: false,
@@ -225,15 +233,19 @@ class ChatMessageBubble extends StatelessWidget {
               onOpenUrl: (url) async {
                 final rec = chatRecordLinkTarget(url);
                 if (rec != null) {
-                  GoRouter.maybeOf(context)?.push(AppRoutes.crmRecord(rec.$1, rec.$2));
+                  chatOpenRecord(context, rec.$1, rec.$2);
                   return;
                 }
                 await NxHtmlView.openExternal(url);
               },
             ),
+          for (final r in rich?.records ?? const <ChatRecordRef>[]) ChatRecordCard(record: r),
+          if (rich?.geo != null) ChatLocationCard(geo: rich!.geo!),
           if (atts.isNotEmpty) ChatAttachments(attachments: atts, mine: mine && !onlyMedia),
-          if (link != null) ChatLinkPreview(url: link, mine: mine),
-          if (!onlyMedia)
+          if (link != null) ChatLinkCard(url: link),
+          if (jumbo)
+            Text(chatClock(m['created_at']), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontSize: 10.5))
+          else if (!onlyMedia)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
