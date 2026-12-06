@@ -20,6 +20,8 @@ import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
 import 'chat_attachments.dart' show ChatTicker;
 import 'chat_message_bubble.dart';
+import 'chat_rich.dart' show ChatComposerLinkPreview;
+import 'chat_v4.dart';
 import '../../../widgets/nx_icon_button_style.dart';
 
 typedef ChatPickedFile = ({Uint8List bytes, String name});
@@ -58,6 +60,10 @@ class ChatComposer extends StatefulWidget {
     this.extraAttach = const [],
     this.showLocation = true,
     this.accent,
+    this.onSchedule,
+    this.onSlash,
+    this.onDraftChanged,
+    this.remoteDraft,
   });
 
   final TextEditingController controller;
@@ -94,16 +100,37 @@ class ChatComposer extends StatefulWidget {
   /// Tints the input (e.g. amber for internal notes).
   final Color? accent;
 
+  /// Long-press send (and "ตั้งเวลาส่ง" in the + panel): schedule the text.
+  /// Returns true when it was scheduled; the input is then cleared.
+  final Future<bool> Function(String text, Map<String, String> mentions)? onSchedule;
+
+  /// `/` commands: typing `/` lists them; picking one calls this.
+  final Future<void> Function(ChatSlashCommand command)? onSlash;
+
+  /// The draft text after each (debounced) save; '' when cleared — sync it to the server.
+  final void Function(String text)? onDraftChanged;
+
+  /// The server's draft, used when this device has none.
+  final Future<String?> Function()? remoteDraft;
+
   @override
   State<ChatComposer> createState() => _ChatComposerState();
 }
 
 class _ChatComposerState extends State<ChatComposer> {
+  /// A link whose preview the user closed (not shown again for that link).
+  String? _hiddenLink;
+
+  /// Link to preview: set once typing pauses, so partial URLs are not fetched.
+  String? _previewLink;
+  Timer? _linkWait;
   final _focus = FocusNode();
   final Map<String, String> _mentions = {}; // display name → user id
   Timer? _draftSave;
   var _showFormat = false;
   String? _mentionQuery;
+  var _loadingDraft = false;
+  String _syncedDraft = '';
 
   // voice
   AudioRecorder? _rec;
@@ -125,6 +152,7 @@ class _ChatComposerState extends State<ChatComposer> {
   @override
   void dispose() {
     _c.removeListener(_onChanged);
+    _linkWait?.cancel();
     _draftSave?.cancel();
     _saveDraftNow();
     _ampSub?.cancel();
@@ -136,10 +164,14 @@ class _ChatComposerState extends State<ChatComposer> {
   Future<void> _loadDraft() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final d = p.getString(widget.draftKey);
+      var d = p.getString(widget.draftKey);
+      if ((d == null || d.isEmpty) && widget.remoteDraft != null) d = await widget.remoteDraft!();
       if (d != null && d.isNotEmpty && _c.text.isEmpty && mounted) {
+        _loadingDraft = true;
+        _syncedDraft = d.trim();
         _c.text = d;
         _c.selection = TextSelection.collapsed(offset: d.length);
+        _loadingDraft = false;
       }
     } catch (_) {}
   }
@@ -148,11 +180,25 @@ class _ChatComposerState extends State<ChatComposer> {
     if (widget.editing != null) return;
     final text = _c.text;
     SharedPreferences.getInstance().then((p) => text.trim().isEmpty ? p.remove(widget.draftKey) : p.setString(widget.draftKey, text)).catchError((_) => false);
+    final trimmed = text.trim();
+    if (trimmed != _syncedDraft) {
+      _syncedDraft = trimmed;
+      widget.onDraftChanged?.call(trimmed);
+    }
   }
 
   void _onChanged() {
+    _linkWait?.cancel();
+    final link = widget.formatting ? chatLinks(_c.text).firstOrNull : null;
+    if (link == null) {
+      if (_previewLink != null) _previewLink = null;
+    } else if (link != _previewLink) {
+      _linkWait = Timer(const Duration(milliseconds: 700), () {
+        if (mounted) setState(() => _previewLink = chatLinks(_c.text).firstOrNull);
+      });
+    }
     _draftSave?.cancel();
-    _draftSave = Timer(const Duration(milliseconds: 600), _saveDraftNow);
+    if (!_loadingDraft) _draftSave = Timer(const Duration(milliseconds: 600), _saveDraftNow);
     // @mention: the word being typed starts with @
     final sel = _c.selection;
     String? q;
@@ -192,6 +238,22 @@ class _ChatComposerState extends State<ChatComposer> {
     _focus.requestFocus();
   }
 
+  /// ``` block on its own lines; the selection (if any) goes inside.
+  void _codeBlock() {
+    final sel = _c.selection;
+    final text = _c.text;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final picked = text.substring(start, end);
+    final before = start > 0 && text[start - 1] != '\n' ? '\n' : '';
+    final block = '$before```\n$picked\n```';
+    _c.value = TextEditingValue(
+      text: text.replaceRange(start, end, block),
+      selection: TextSelection.collapsed(offset: start + before.length + 4 + picked.length),
+    );
+    _focus.requestFocus();
+  }
+
   void _linePrefix(String prefix) {
     final sel = _c.selection;
     final at = sel.isValid ? sel.start : _c.text.length;
@@ -219,8 +281,38 @@ class _ChatComposerState extends State<ChatComposer> {
     final mentions = {for (final e in _mentions.entries) if (text.contains('@${e.key}')) e.key: e.value};
     await widget.onSend(text, mentions);
     _mentions.clear();
+    await _clearDraft();
+  }
+
+  Future<void> _clearDraft() async {
+    _draftSave?.cancel();
     final p = await SharedPreferences.getInstance();
     await p.remove(widget.draftKey);
+    if (_syncedDraft.isNotEmpty) widget.onDraftChanged?.call('');
+    _syncedDraft = '';
+  }
+
+  Future<void> _schedule() async {
+    final text = _c.text.trim();
+    final go = widget.onSchedule;
+    if (go == null || widget.sending || widget.editing != null) return;
+    if (text.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('พิมพ์ข้อความก่อนตั้งเวลาส่ง'))));
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    final mentions = {for (final e in _mentions.entries) if (text.contains('@${e.key}')) e.key: e.value};
+    if (await go(text, mentions)) {
+      _mentions.clear();
+      _c.clear();
+      await _clearDraft();
+    }
+  }
+
+  Future<void> _pickSlash(ChatSlashCommand c) async {
+    _c.clear();
+    _focus.unfocus();
+    await widget.onSlash?.call(c);
   }
 
   Future<void> _plus() async {
@@ -258,6 +350,8 @@ class _ChatComposerState extends State<ChatComposer> {
               tile('gallery', NxI.images, 'รูป/วิดีโอ', const Color(0xFF8B5CF6)),
               tile('file', NxI.file, 'ไฟล์', const Color(0xFFF59E0B)),
               if (widget.showLocation) tile('location', NxI.mapPin, 'ตำแหน่ง', const Color(0xFF10B981)),
+              if (widget.onSchedule != null) tile('schedule', NxI.clock, 'ตั้งเวลาส่ง', const Color(0xFF6366F1)),
+              if (widget.onSlash != null) tile('slash', NxI.lightning, 'สร้างรายการ', const Color(0xFFEC4899)),
               for (final x in widget.extraAttach) tile('x:${x.key}', x.icon, x.label, x.color),
             ],
           ),
@@ -269,6 +363,13 @@ class _ChatComposerState extends State<ChatComposer> {
       for (final x in widget.extraAttach) {
         if ('x:${x.key}' == choice) x.onTap();
       }
+      return;
+    }
+    if (choice == 'schedule') return _schedule();
+    if (choice == 'slash') {
+      _c.text = '/';
+      _c.selection = const TextSelection.collapsed(offset: 1);
+      _focus.requestFocus();
       return;
     }
     try {
@@ -397,6 +498,7 @@ class _ChatComposerState extends State<ChatComposer> {
     final mentionList = q == null
         ? const <Map<String, dynamic>>[]
         : widget.members.where((u) => chatSenderName(u).toLowerCase().contains(q)).take(6).toList();
+    final slashList = widget.onSlash == null || editing != null ? const <ChatSlashCommand>[] : chatSlashMatches(_c.text);
 
     return Column(mainAxisSize: MainAxisSize.min, children: [
       ?widget.above,
@@ -422,6 +524,33 @@ class _ChatComposerState extends State<ChatComposer> {
           ]),
           ),
         ),
+      if (slashList.isNotEmpty)
+        Container(
+          key: const ValueKey('chat-slash-list'),
+          constraints: const BoxConstraints(maxHeight: 280),
+          margin: const EdgeInsets.symmetric(horizontal: 12),
+          child: Material(
+            color: cs.surfaceContainerHigh,
+            elevation: 6,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 4), children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                child: Text(tr('คำสั่ง · สร้างรายการแล้วส่งเข้าแชท'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+              ),
+              for (final c in slashList)
+                ListTile(
+                  dense: true,
+                  key: ValueKey('chat-slash-${c.key}'),
+                  leading: Text(c.icon, style: const TextStyle(fontSize: 20)),
+                  title: Text(tr(c.label)),
+                  trailing: Text('/${c.key}', style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  onTap: () => _pickSlash(c),
+                ),
+            ]),
+          ),
+        ),
       if (editing != null)
         _bar(icon: NxI.pencilSimple, title: 'กำลังแก้ไขข้อความ', body: chatPlainText(editing['body']?.toString()), onClose: () => widget.onCancelEdit?.call()),
       if (reply != null && editing == null)
@@ -433,6 +562,9 @@ class _ChatComposerState extends State<ChatComposer> {
               : chatKindLabel(chatAttachmentKind(chatAttachmentsOf(reply).firstOrNull?['mime_type']?.toString())),
           onClose: () => widget.onCancelReply?.call(),
         ),
+      if (widget.formatting && editing == null && !_recording)
+        if (_previewLink != null && _previewLink != _hiddenLink && chatLinks(_c.text).firstOrNull == _previewLink)
+          ChatComposerLinkPreview(key: ValueKey('link-$_previewLink'), url: _previewLink!, onClose: () => setState(() => _hiddenLink = _previewLink)),
       if (_showFormat && !_recording)
         SizedBox(
           height: 40,
@@ -440,6 +572,8 @@ class _ChatComposerState extends State<ChatComposer> {
             IconButton(tooltip: tr('ตัวหนา'), icon: const Icon(NxI.textB, size: 20), onPressed: () => _wrap('**', '**')),
             IconButton(tooltip: tr('ตัวเอียง'), icon: const Icon(NxI.textItalic, size: 20), onPressed: () => _wrap('_', '_')),
             IconButton(tooltip: tr('โค้ด'), icon: const Icon(NxI.code, size: 20), onPressed: () => _wrap('`', '`')),
+            IconButton(key: const ValueKey('chat-fmt-codeblock'), tooltip: tr('บล็อกโค้ด'), icon: const Icon(NxI.fileCode, size: 20), onPressed: _codeBlock),
+            IconButton(tooltip: tr('ขีดฆ่า'), icon: const Icon(NxI.textStrikethrough, size: 20), onPressed: () => _wrap('~', '~')),
             IconButton(tooltip: tr('รายการ'), icon: const Icon(NxI.listBullets, size: 20), onPressed: () => _linePrefix('- ')),
             IconButton(tooltip: tr('อ้างอิง'), icon: const Icon(NxI.quote, size: 20), onPressed: () => _linePrefix('> ')),
             IconButton(tooltip: tr('กล่าวถึง'), icon: const Icon(NxI.at, size: 20), onPressed: () {
@@ -549,14 +683,23 @@ class _ChatComposerState extends State<ChatComposer> {
                     duration: const Duration(milliseconds: 160),
                     transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                     child: hasText || editing != null
-                        ? IconButton.filled(
-                            style: nxFilledIconStyle(context, tonal: false),
-                            key: const ValueKey('chat-send'),
-                            tooltip: tr('ส่ง'),
-                            onPressed: widget.sending || !hasText ? null : _send,
-                            icon: widget.sending
-                                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                                : Icon(editing != null ? NxI.check : NxI.paperPlaneTilt),
+                        ? GestureDetector(
+                            key: const ValueKey('chat-send-wrap'),
+                            // Long press: pick a time to send (chat_v4). No tooltip then:
+                            // its own long press would win.
+                            onLongPress: widget.onSchedule == null || editing != null || widget.sending ? null : _schedule,
+                            child: Semantics(
+                              label: widget.onSchedule != null && editing == null ? tr('ส่ง (กดค้างเพื่อตั้งเวลา)') : null,
+                              child: IconButton.filled(
+                              style: nxFilledIconStyle(context, tonal: false),
+                              key: const ValueKey('chat-send'),
+                              tooltip: widget.onSchedule != null && editing == null ? null : tr('ส่ง'),
+                              onPressed: widget.sending || !hasText ? null : _send,
+                              icon: widget.sending
+                                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : Icon(editing != null ? NxI.check : NxI.paperPlaneTilt),
+                              ),
+                            ),
                           )
                         : IconButton.filledTonal(
                             style: nxFilledIconStyle(context, tonal: true),
@@ -570,5 +713,41 @@ class _ChatComposerState extends State<ChatComposer> {
         ),
       ),
     ]);
+  }
+}
+
+/// Thread replies: "also send to #channel" (Slack's checkbox above the composer).
+class ChatAlsoSendToggle extends StatelessWidget {
+  const ChatAlsoSendToggle({super.key, required this.value, required this.label, required this.onChanged});
+  final bool value;
+  final String label;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return InkWell(
+      key: const ValueKey('chat-also-send'),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+        child: Row(children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: value ? cs.primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: value ? cs.primary : cs.outline, width: 1.6),
+            ),
+            child: value ? Icon(NxI.check, size: 13, color: cs.onPrimary) : null,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant))),
+        ]),
+      ),
+    );
   }
 }

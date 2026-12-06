@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
@@ -9,15 +10,20 @@ import 'package:video_player/video_player.dart';
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/i18n.dart';
-import '../../../widgets/nx_attachments.dart' show openNxImageViewer;
+import '../../../widgets/nx_attachments.dart' show NxImageCaption, openNxImageViewer;
 import '../../../widgets/nx_icons.dart';
+import '../../../widgets/nx_markdown.dart' show NxCodeBlock;
 import '../../../widgets/nx_media.dart';
+import 'chat_rich.dart' show ChatLinkCard;
 
 /// Attachments of one message: images as a grid, then videos, voice messages and files.
 class ChatAttachments extends StatelessWidget {
-  const ChatAttachments({super.key, required this.attachments, required this.mine});
+  const ChatAttachments({super.key, required this.attachments, required this.mine, this.caption});
   final List<Map<String, dynamic>> attachments;
   final bool mine;
+
+  /// Sender + time (and a jump back to the message) for the photo viewer.
+  final NxImageCaption? caption;
 
   @override
   Widget build(BuildContext context) {
@@ -29,13 +35,23 @@ class ChatAttachments extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (images.isNotEmpty) ChatImageGrid(images: images),
+        if (images.isNotEmpty) ChatImageGrid(images: images, caption: caption),
         for (final a in others)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: switch (kindOf(a)) {
               'audio' => ChatVoicePlayer(url: api.chatFileUrl(a['file_path']?.toString()), name: a['file_name']?.toString(), mine: mine),
-              'video' => SizedBox(width: 240, child: NxVideoTile(url: api.chatFileUrl(a['file_path']?.toString()), name: a['file_name']?.toString())),
+              'video' => SizedBox(
+                width: 240,
+                child: ChatVideoCard(
+                  url: api.chatFileUrl(a['file_path']?.toString()),
+                  name: a['file_name']?.toString(),
+                  size: int.tryParse('${a['file_size'] ?? ''}'),
+                  thumbUrls: (a['thumb_path']?.toString() ?? '').isEmpty ? const [] : api.chatFileUrls(a['thumb_path'].toString()),
+                  durationMs: int.tryParse('${a['duration_ms'] ?? ''}'),
+                  aspect: chatVideoAspect(a['width'], a['height']),
+                ),
+              ),
               _ => ChatFileCard(attachment: a, mine: mine),
             },
           ),
@@ -46,8 +62,9 @@ class ChatAttachments extends StatelessWidget {
 
 /// 1 image large, 2 side by side, 3+ in a 2-column grid ("+N" on the 4th).
 class ChatImageGrid extends StatelessWidget {
-  const ChatImageGrid({super.key, required this.images});
+  const ChatImageGrid({super.key, required this.images, this.caption});
   final List<Map<String, dynamic>> images;
+  final NxImageCaption? caption;
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +73,7 @@ class ChatImageGrid extends StatelessWidget {
     final names = [for (final a in images) a['file_name']?.toString() ?? ''];
     Widget tile(int i, {double? w, double? h, int extra = 0}) => GestureDetector(
           key: ValueKey('chat-img-$i'),
-          onTap: () => openNxImageViewer(context, urls, i, names: names),
+          onTap: () => openNxImageViewer(context, urls, i, names: names, caption: caption),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: SizedBox(
@@ -80,18 +97,107 @@ class ChatImageGrid extends StatelessWidget {
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 240, maxHeight: 260), child: tile(0)),
       );
     }
-    const size = 118.0;
-    final shown = images.length > 4 ? 4 : images.length;
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: SizedBox(
-        width: size * 2 + 4,
-        child: Wrap(
-          spacing: 4,
-          runSpacing: 4,
-          children: [
-            for (var i = 0; i < shown; i++) tile(i, w: size, h: size, extra: i == 3 ? images.length - 4 : 0),
-          ],
+    // Mosaic: 2 side by side, 3 = one tall + two stacked, 4+ = 2×2 with "+N".
+    const gap = 3.0, w = 118.0;
+    Widget body;
+    if (images.length == 2) {
+      body = Row(mainAxisSize: MainAxisSize.min, children: [tile(0, w: w, h: 160), const SizedBox(width: gap), tile(1, w: w, h: 160)]);
+    } else if (images.length == 3) {
+      body = Row(mainAxisSize: MainAxisSize.min, children: [
+        tile(0, w: w, h: 2 * w + gap),
+        const SizedBox(width: gap),
+        Column(mainAxisSize: MainAxisSize.min, children: [tile(1, w: w, h: w), const SizedBox(height: gap), tile(2, w: w, h: w)]),
+      ]);
+    } else {
+      body = SizedBox(
+        width: w * 2 + gap,
+        child: Wrap(spacing: gap, runSpacing: gap, children: [
+          for (var i = 0; i < 4; i++) tile(i, w: w, h: w, extra: i == 3 ? images.length - 4 : 0),
+        ]),
+      );
+    }
+    return Padding(padding: const EdgeInsets.only(top: 4), child: body);
+  }
+}
+
+/// Card shape from the video's size: landscape as is, portrait capped at 3:4.
+double chatVideoAspect(dynamic w, dynamic h) {
+  final a = num.tryParse('${w ?? ''}'), b = num.tryParse('${h ?? ''}');
+  if (a == null || b == null || a <= 0 || b <= 0) return 16 / 10;
+  return (a / b).clamp(3 / 4, 2.0).toDouble();
+}
+
+/// Video message: a 16:9 dark card with a big play button, name and size.
+class ChatVideoCard extends StatelessWidget {
+  const ChatVideoCard({super.key, required this.url, this.name, this.size, this.thumbUrls = const [], this.durationMs, this.aspect = 16 / 10});
+  final String url;
+  final String? name;
+  final int? size;
+
+  /// Poster frame made by the server on upload (empty on older servers).
+  final List<String> thumbUrls;
+  final int? durationMs;
+  final double aspect;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = name ?? 'video';
+    final mb = size == null || size! <= 0 ? '' : (size! >= 1 << 20 ? '${(size! / (1 << 20)).toStringAsFixed(1)} MB' : '${(size! / 1024).ceil()} KB');
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Material(
+        color: const Color(0xFF0F172A),
+        child: InkWell(
+          key: ValueKey('chat-video-$url'),
+          onTap: () => openNxVideoPlayer(context, url, name: n),
+          child: AspectRatio(
+            aspectRatio: aspect,
+            child: Stack(fit: StackFit.expand, children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1E293B), Color(0xFF312E81)]),
+                ),
+              ),
+              if (thumbUrls.isNotEmpty) ChatNetworkImage(key: const ValueKey('chat-video-thumb'), urls: thumbUrls),
+              if (durationMs != null && durationMs! > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Container(
+                    key: const ValueKey('chat-video-duration'),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(8)),
+                    child: Text(
+                      chatDuration(durationMs! / 1000),
+                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+                    ),
+                  ),
+                ),
+              Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle, boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 12)]),
+                  child: const Icon(NxI.play, color: Color(0xFF0F172A), size: 28),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 18, 12, 9),
+                  decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black54])),
+                  child: Row(children: [
+                    const Icon(NxI.videoCamera, size: 15, color: Colors.white),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(n, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600))),
+                    if (mb.isNotEmpty) Text(mb, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
         ),
       ),
     );
@@ -103,6 +209,10 @@ class ChatNetworkImage extends StatefulWidget {
   const ChatNetworkImage({super.key, required this.urls, this.fit = BoxFit.cover});
   final List<String> urls;
   final BoxFit fit;
+
+  /// Screenshot tests: serve local images instead of the network.
+  @visibleForTesting
+  static ImageProvider Function(String url)? debugImage;
 
   @override
   State<ChatNetworkImage> createState() => _ChatNetworkImageState();
@@ -116,6 +226,8 @@ class _ChatNetworkImageState extends State<ChatNetworkImage> {
     if (_i >= widget.urls.length) {
       return ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Center(child: Icon(NxI.image)));
     }
+    final debug = ChatNetworkImage.debugImage;
+    if (debug != null) return Image(image: debug(widget.urls[_i]), fit: widget.fit);
     return Image(
       image: ResizeImage(CachedNetworkImageProvider(widget.urls[_i]), width: 720, policy: ResizeImagePolicy.fit),
       key: ValueKey(widget.urls[_i]),
@@ -306,19 +418,31 @@ class ChatFileCard extends StatelessWidget {
     final name = attachment['file_name']?.toString() ?? 'ไฟล์';
     final url = api.chatFileUrl(attachment['file_path']?.toString());
     final fg = mine ? cs.onPrimary : cs.onSurface;
+    final code = chatCodeFileLook(name);
     return Material(
       color: mine ? cs.onPrimary.withValues(alpha: 0.14) : cs.surface,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () async {
+          if (code != null) return showChatCodeFile(context, attachment);
           final uri = Uri.tryParse(url);
           if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
         },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(_fileIcon(name, attachment['mime_type']?.toString() ?? ''), color: fg, size: 26),
+            if (code != null)
+              Container(
+                key: const ValueKey('chat-code-file'),
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: code.$2, borderRadius: BorderRadius.circular(8)),
+                child: Text(code.$1, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+              )
+            else
+              Icon(_fileIcon(name, attachment['mime_type']?.toString() ?? ''), color: fg, size: 26),
             const SizedBox(width: 8),
             Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -328,7 +452,7 @@ class ChatFileCard extends StatelessWidget {
               ]),
             ),
             const SizedBox(width: 8),
-            Icon(NxI.downloadSimple, size: 18, color: fg.withValues(alpha: 0.8)),
+            Icon(code != null ? NxI.eye : NxI.downloadSimple, size: 18, color: fg.withValues(alpha: 0.8)),
           ]),
         ),
       ),
@@ -336,65 +460,75 @@ class ChatFileCard extends StatelessWidget {
   }
 }
 
-/// Link card under a message (title, site, image). Previews are cached per URL for the session.
-class ChatLinkPreview extends StatefulWidget {
+/// Code/text files: short badge + colour, or null for other files.
+(String, Color)? chatCodeFileLook(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  const looks = <String, (String, int)>{
+    'js': ('JS', 0xFFCA8A04), 'mjs': ('JS', 0xFFCA8A04), 'ts': ('TS', 0xFF2563EB), 'tsx': ('TSX', 0xFF2563EB), 'jsx': ('JSX', 0xFF0891B2),
+    'dart': ('DART', 0xFF0284C7), 'py': ('PY', 0xFF2563EB), 'java': ('JAVA', 0xFFB45309), 'kt': ('KT', 0xFF7C3AED), 'swift': ('SWIFT', 0xFFEA580C),
+    'go': ('GO', 0xFF0891B2), 'rs': ('RS', 0xFF9A3412), 'php': ('PHP', 0xFF6D28D9), 'rb': ('RB', 0xFFDC2626), 'c': ('C', 0xFF475569),
+    'cpp': ('C++', 0xFF475569), 'cs': ('C#', 0xFF7C3AED), 'sql': ('SQL', 0xFF0F766E), 'sh': ('SH', 0xFF334155), 'json': ('JSON', 0xFF16A34A),
+    'yaml': ('YAML', 0xFFDB2777), 'yml': ('YAML', 0xFFDB2777), 'xml': ('XML', 0xFFEA580C), 'html': ('HTML', 0xFFE11D48), 'css': ('CSS', 0xFF2563EB),
+    'md': ('MD', 0xFF334155), 'txt': ('TXT', 0xFF64748B), 'log': ('LOG', 0xFF64748B), 'csv': ('CSV', 0xFF15803D),
+  };
+  final l = looks[ext];
+  return l == null ? null : (l.$1, Color(l.$2));
+}
+
+/// Opens a code/text attachment in a sheet with highlighting + copy.
+Future<void> showChatCodeFile(BuildContext context, Map<String, dynamic> attachment) {
+  final api = context.read<AppConfig>().apiClient;
+  final name = attachment['file_name']?.toString() ?? 'file';
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  final text = api.getChatFileText(attachment['file_path']?.toString() ?? '');
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (ctx) => SizedBox(
+      height: MediaQuery.sizeOf(ctx).height * 0.8,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+          child: Row(children: [
+            Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+            IconButton(
+              tooltip: tr('เปิดด้วยแอปอื่น'),
+              icon: const Icon(NxI.arrowSquareOut),
+              onPressed: () async {
+                final uri = Uri.tryParse(api.chatFileUrl(attachment['file_path']?.toString()));
+                if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+              },
+            ),
+          ]),
+        ),
+        Expanded(
+          child: FutureBuilder<String>(
+            future: text,
+            builder: (ctx, snap) {
+              if (snap.hasError) return Center(child: Text(tr('เปิดไฟล์ไม่สำเร็จ')));
+              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                child: NxCodeBlock(key: const ValueKey('chat-code-preview'), code: snap.data!, language: ext == 'yml' ? 'yaml' : ext),
+              );
+            },
+          ),
+        ),
+      ]),
+    ),
+  );
+}
+
+/// Link card under a message: see [ChatLinkCard] (kept for older callers).
+class ChatLinkPreview extends StatelessWidget {
   const ChatLinkPreview({super.key, required this.url, required this.mine});
   final String url;
   final bool mine;
 
-  static final Map<String, Future<Map<String, dynamic>>> _cache = {};
-
   @override
-  State<ChatLinkPreview> createState() => _ChatLinkPreviewState();
-}
-
-class _ChatLinkPreviewState extends State<ChatLinkPreview> {
-  late final Future<Map<String, dynamic>> _f = ChatLinkPreview._cache.putIfAbsent(
-    widget.url,
-    () => context.read<AppConfig>().apiClient.unfurlChatLink(widget.url).catchError((Object _) => <String, dynamic>{}),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return FutureBuilder<Map<String, dynamic>>(
-      future: _f,
-      builder: (context, snap) {
-        final d = snap.data;
-        final title = d?['title']?.toString() ?? '';
-        if (d == null || title.isEmpty) return const SizedBox.shrink();
-        final site = d['siteName']?.toString() ?? d['site_name']?.toString() ?? Uri.tryParse(widget.url)?.host ?? '';
-        final desc = d['description']?.toString() ?? '';
-        final img = d['image']?.toString() ?? '';
-        final fg = widget.mine ? cs.onPrimary : cs.onSurface;
-        return Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: InkWell(
-            onTap: () => launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication),
-            child: Container(
-              width: 240,
-              decoration: BoxDecoration(
-                border: Border(left: BorderSide(color: widget.mine ? cs.onPrimary : cs.primary, width: 3)),
-                color: fg.withValues(alpha: 0.06),
-                borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
-              ),
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (site.isNotEmpty) Text(site, maxLines: 1, style: TextStyle(fontSize: 11, color: fg.withValues(alpha: 0.7))),
-                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: fg, fontSize: 13)),
-                if (desc.isNotEmpty) Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: fg.withValues(alpha: 0.8))),
-                if (img.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: ClipRRect(borderRadius: BorderRadius.circular(6), child: CachedNetworkImage(imageUrl: img, height: 110, width: double.infinity, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink())),
-                  ),
-              ]),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => ChatLinkCard(url: url);
 }
 
 /// Keeps a ticking clock for "recording 0:12".

@@ -111,22 +111,25 @@ class _NxScrollScaffoldState extends State<NxScrollScaffold> {
     // Inside the tab shell (floating bar adds bottom padding) blur toward the
     // bottom here, so it sits *under* this page's FAB instead of over it.
     final underFloatingBar = MediaQuery.paddingOf(context).bottom > 48;
-    if (bottomBlur || underFloatingBar) {
-      content = Stack(
-        children: [
-          Positioned.fill(child: content),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            // Ends at about the middle of the floating tab bar (bar ≈ 76 + 10 margin).
-            // viewPadding = system inset only; padding.bottom here also holds the bar.
-            height: 48 + MediaQuery.viewPaddingOf(context).bottom,
-            child: const NxEdgeBlur(fromTop: false, solidFraction: 0.5),
-          ),
-        ],
-      );
-    }
+    // Always the same Stack shape: when the keyboard opens inside the tab
+    // shell the bar padding drops to 0, and switching the body's wrapper type
+    // would rebuild the whole page (a focused search field loses focus and
+    // the keyboard closes right after it opens). Only the blur strip toggles.
+    final showBottomBlur = bottomBlur || underFloatingBar;
+    content = Stack(
+      children: [
+        Positioned.fill(child: KeyedSubtree(key: const ValueKey('nx-scroll-body'), child: content)),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          // Ends at about the middle of the floating tab bar (bar ≈ 76 + 10 margin).
+          // viewPadding = system inset only; padding.bottom here also holds the bar.
+          height: showBottomBlur ? 48 + MediaQuery.viewPaddingOf(context).bottom : 0,
+          child: showBottomBlur ? const NxEdgeBlur(fromTop: false, solidFraction: 0.5) : const SizedBox.shrink(),
+        ),
+      ],
+    );
     // Lift the FAB above the floating tab bar (its height is in padding.bottom);
     // when the bar slides away the FAB drops and shrinks a little, and while a
     // card is dragged it steps aside for the drop dock.

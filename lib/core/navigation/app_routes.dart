@@ -60,6 +60,10 @@ class AppRoutes {
   static const String fieldGallery = '/debug/fields';
   static const String workspaceHome = '/workspace';
   static const String chatHome = '/chat';
+  static const String campHome = '/camp';
+
+  /// A Camp channel / DM, optionally at message [mid].
+  static String campRoom(String id, {String? mid}) => Uri(path: '/camp/$id', queryParameters: mid == null || mid.isEmpty ? null : {'mid': mid}).toString();
   static const String aiChat = '/ai';
   static String aiShared(String token) => '/share/ai/${Uri.encodeComponent(token)}';
 

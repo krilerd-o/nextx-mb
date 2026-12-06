@@ -9,6 +9,7 @@ import '../widgets/nx_app_header.dart';
 import '../widgets/nx_cached_future.dart';
 import '../widgets/nx_skeleton.dart';
 import 'calendar/activity_detail_screen.dart';
+import 'camp/camp_channel.dart';
 import 'chat/chat_room_screen.dart';
 import 'comm_ai/call_summary_screen.dart';
 import 'comm_ai/comm_ai_history_screen.dart';
@@ -372,8 +373,12 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
 }
 
 class ChatByIdLoader extends StatefulWidget {
-  const ChatByIdLoader({super.key, required this.roomId});
+  const ChatByIdLoader({super.key, required this.roomId, this.camp = false, this.focusMessageId});
   final String roomId;
+
+  /// Open in Camp (channel tools, `source_ui: camp`).
+  final bool camp;
+  final String? focusMessageId;
 
   @override
   State<ChatByIdLoader> createState() => _ChatByIdLoaderState();
@@ -409,7 +414,9 @@ class _ChatByIdLoaderState extends State<ChatByIdLoader> {
         if (snap.connectionState != ConnectionState.done) {
           return const _LoaderPage(child: NxSkeletonChat());
         }
-        return ChatRoomScreen(room: snap.data ?? {'id': widget.roomId, 'name': 'แชท'});
+        final room = snap.data ?? {'id': widget.roomId, 'name': 'แชท'};
+        if (widget.camp) return CampChannelScreen(room: room, focusMessageId: widget.focusMessageId);
+        return ChatRoomScreen(room: room, focusMessageId: widget.focusMessageId);
       },
     );
   }

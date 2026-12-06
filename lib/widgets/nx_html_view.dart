@@ -21,6 +21,7 @@ class NxHtmlView extends StatelessWidget {
     this.style,
     this.baseUrl,
     this.onOpenUrl,
+    this.linkColor,
     this.selectable = true,
   });
 
@@ -28,6 +29,9 @@ class NxHtmlView extends StatelessWidget {
   final TextStyle? style;
   final String? baseUrl;
   final Future<void> Function(String url)? onOpenUrl;
+
+  /// Link text colour (default: the theme primary).
+  final Color? linkColor;
 
   /// false = plain text (chat bubbles: long press opens the message menu instead of selecting).
   final bool selectable;
@@ -47,7 +51,7 @@ class NxHtmlView extends StatelessWidget {
     if (!looksLikeHtmlString(html)) {
       final coded = backtickCodeToHtml(decodeHtmlEntities(html));
       if (coded != null) {
-        return _HtmlBody(html: coded, style: bodyStyle, baseUrl: resolvedBase, onOpenUrl: (u) => (onOpenUrl ?? _launch)(u), selectable: selectable);
+        return _HtmlBody(html: coded, style: bodyStyle, baseUrl: resolvedBase, onOpenUrl: (u) => (onOpenUrl ?? _launch)(u), selectable: selectable, linkColor: linkColor);
       }
       final plain = decodeHtmlEntities(html);
       if (plain.trim().isEmpty) {
@@ -76,6 +80,7 @@ class NxHtmlView extends StatelessWidget {
             baseUrl: resolvedBase,
             onOpenUrl: open,
             selectable: selectable,
+            linkColor: linkColor,
           ),
         for (final file in prepared.files) ...[
           const SizedBox(height: 8),
@@ -96,6 +101,9 @@ class NxHtmlView extends StatelessWidget {
       return null;
     }
   }
+
+  /// The default link handler (external browser / app).
+  static Future<void> openExternal(String url) => _launch(url);
 
   static Future<void> _launch(String url) async {
     final uri = Uri.tryParse(url);
@@ -163,6 +171,7 @@ class _HtmlBody extends StatelessWidget {
     required this.style,
     this.baseUrl,
     this.onOpenUrl,
+    this.linkColor,
     this.selectable = true,
   });
 
@@ -170,6 +179,9 @@ class _HtmlBody extends StatelessWidget {
   final TextStyle? style;
   final String? baseUrl;
   final Future<void> Function(String url)? onOpenUrl;
+
+  /// Link text colour (default: the theme primary).
+  final Color? linkColor;
   final bool selectable;
 
   @override
@@ -407,7 +419,7 @@ class _HtmlBody extends StatelessWidget {
         ? (style ?? theme.textTheme.bodyMedium)?.copyWith(fontWeight: FontWeight.w600)
         : style;
     final spans = <InlineSpan>[];
-    _spans(node, base, spans, const _InlineStyle(), theme.colorScheme.primary, dark: theme.brightness == Brightness.dark);
+    _spans(node, base, spans, const _InlineStyle(), linkColor ?? theme.colorScheme.primary, dark: theme.brightness == Brightness.dark);
     if (spans.isEmpty) return const SizedBox.shrink();
     return selectable ? SelectableText.rich(TextSpan(style: base, children: spans)) : Text.rich(TextSpan(style: base, children: spans));
   }

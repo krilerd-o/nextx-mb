@@ -264,7 +264,11 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   // Chat: the `room` of the url first (it is always the room), then the record id.
   final room = uri?.queryParameters['room'];
   final chatId = (room != null && room.isNotEmpty) ? room : linkId;
-  if ((path.contains('chat') || path.contains('camp') || path.contains('community-chat')) &&
+  // Camp links open in Camp (channel tools, threads in Camp) at the message.
+  if (path.contains('camp') && chatId != null && chatId.isNotEmpty) {
+    return AppRoutes.campRoom(chatId, mid: uri?.queryParameters['mid'] ?? uri?.queryParameters['message']);
+  }
+  if ((path.contains('chat') || path.contains('community-chat')) &&
       chatId != null &&
       chatId.isNotEmpty) {
     return AppRoutes.chatRoom(chatId);

@@ -303,6 +303,13 @@ class AppConfig extends ChangeNotifier {
 
   UpdateNeed get updateNeed => updateNeedFor(_serverInfo, AppVersion.value);
 
+  @visibleForTesting
+  void debugSetServerInfo(MobileServerInfo? info) {
+    _serverInfo = info;
+    _serverInfoAt = info == null ? null : DateTime.now();
+    notifyListeners();
+  }
+
   String get _serverInfoKey => '${_keyServerInfo}_${serverLabel(_apiBaseUrl)}';
 
   /// Re-reads the server's mobile info (at most every 30 minutes unless [force]).
@@ -881,6 +888,8 @@ class AppConfig extends ChangeNotifier {
     UnreadNotifications.instance.refresh(apiClient);
     PendingApprovals.instance.refresh(apiClient, userId: _session.userId);
     if (_session.canAccess('social-platform')) OmniUnread.instance.refresh(apiClient);
+    if (_session.canAccess('community-chat') || _session.canAccess('camp')) ChatUnread.instance.refresh(apiClient);
+    if (_serverInfo?.has('chat_v4') ?? false) unawaited(apiClient.ensureChatFileToken());
     bindCalls(this);
     unawaited(syncServerLanguage());
   }

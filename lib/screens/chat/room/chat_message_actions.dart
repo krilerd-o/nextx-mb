@@ -9,6 +9,7 @@ import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_emoji_picker.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
+import 'chat_rich.dart' show ChatRecordCard, ChatRecordRef, chatModuleLook;
 
 const chatQuickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -22,7 +23,7 @@ class ChatReact extends ChatAction {
   final String emoji;
 }
 
-enum ChatActionKind { reply, thread, copy, forward, pin, unpin, save, edit, delete }
+enum ChatActionKind { reply, thread, copy, copyLink, forward, pin, unpin, save, remind, edit, delete }
 
 class ChatSimpleAction extends ChatAction {
   const ChatSimpleAction(this.kind);
@@ -36,6 +37,7 @@ Future<ChatAction?> showChatMessageActions(
   required bool pinned,
   required bool hasText,
   bool canThread = true,
+  bool canRemind = false,
 }) {
   return showNxBlurPanel<ChatAction>(
     context: context,
@@ -77,8 +79,10 @@ Future<ChatAction?> showChatMessageActions(
           if (canThread) item(ChatActionKind.thread, NxI.thread, 'ตอบในเธรด'),
           item(ChatActionKind.forward, NxI.forward, 'ส่งต่อ'),
           if (hasText) item(ChatActionKind.copy, NxI.copySimple, 'คัดลอกข้อความ'),
+          item(ChatActionKind.copyLink, NxI.link, 'คัดลอกลิงก์ข้อความ'),
           item(pinned ? ChatActionKind.unpin : ChatActionKind.pin, NxI.pushPin, pinned ? 'เลิกปักหมุด' : 'ปักหมุด'),
           item(ChatActionKind.save, NxI.bookmark, 'บันทึกไว้ดูภายหลัง'),
+          if (canRemind) item(ChatActionKind.remind, NxI.bell, 'เตือนฉันทีหลัง'),
           if (mine && hasText) item(ChatActionKind.edit, NxI.pencilSimple, 'แก้ไข'),
           if (mine) item(ChatActionKind.delete, NxI.trash, 'ลบข้อความ', color: cs.error),
         ]),
@@ -102,10 +106,47 @@ Future<int?> showChatForwardSheet(
   );
 }
 
+/// Share a CRM record into chat rooms: it shows up there as a record card
+/// (same "/" command format the web uses). Returns how many rooms got it.
+Future<int?> showChatShareRecordSheet(BuildContext context, {required String module, required String id, String? title}) {
+  final look = chatModuleLook(module);
+  final name = (title ?? '').trim().isEmpty ? '${look.label} #$id' : title!.trim().replaceAll(RegExp(r'[\n.]+'), ' ');
+  return showModalBottomSheet<int>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useRootNavigator: true,
+    builder: (ctx) => _ForwardSheet(
+      fromRoomId: '',
+      message: const {},
+      heading: 'แชร์เข้าแชท',
+      action: 'แชร์',
+      preview: ChatRecordCard(record: ChatRecordRef(module, id, headline: '📌 ${look.label}', title: name)),
+      submit: (api, rooms, note) async {
+        final body = chatShareRecordBody(module, id, name);
+        for (final r in rooms) {
+          if (note.trim().isNotEmpty) await api.postChatMessage(r, note.trim());
+          await api.postChatMessage(r, body);
+        }
+        return rooms.length;
+      },
+    ),
+  );
+}
+
+/// "📌 ผู้มุ่งหวัง: Siam Plus. กดดูรายละเอียด: [lead:5]": the web turns the token
+/// into a link and the app into a record card.
+String chatShareRecordBody(String module, String id, String title) =>
+    '📌 ${tr(chatModuleLook(module).label)}: $title. ${tr('กดดูรายละเอียด')}: [$module:$id]';
+
 class _ForwardSheet extends StatefulWidget {
-  const _ForwardSheet({required this.fromRoomId, required this.message});
+  const _ForwardSheet({required this.fromRoomId, required this.message, this.heading = 'ส่งต่อข้อความ', this.action = 'ส่งต่อ', this.preview, this.submit});
   final String fromRoomId;
   final Map<String, dynamic> message;
+  final String heading;
+  final String action;
+  final Widget? preview;
+  final Future<int> Function(ApiClient api, List<String> rooms, String note)? submit;
 
   @override
   State<_ForwardSheet> createState() => _ForwardSheetState();
@@ -127,6 +168,11 @@ class _ForwardSheetState extends State<_ForwardSheet> {
   Future<void> _send() async {
     setState(() => _busy = true);
     try {
+      if (widget.submit != null) {
+        final n = await widget.submit!(context.read<AppConfig>().apiClient, _picked.toList(), _note.text);
+        if (mounted) Navigator.pop(context, n);
+        return;
+      }
       final out = await context.read<AppConfig>().apiClient.forwardChatMessage(
             widget.fromRoomId,
             '${widget.message['id']}',
@@ -155,11 +201,13 @@ class _ForwardSheetState extends State<_ForwardSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Row(children: [
-                Expanded(child: Text(tr('ส่งต่อข้อความ'), style: Theme.of(context).textTheme.titleMedium)),
+                Expanded(child: Text(tr(widget.heading), style: Theme.of(context).textTheme.titleMedium)),
                 if (_picked.isNotEmpty) Text(tr('เลือก ${_picked.length} ห้อง'), style: TextStyle(color: cs.primary)),
               ]),
             ),
-            if (preview.isNotEmpty)
+            if (widget.preview != null)
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Align(alignment: Alignment.centerLeft, child: widget.preview!))
+            else if (preview.isNotEmpty)
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 16),
                 padding: const EdgeInsets.all(10),
@@ -212,7 +260,7 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                 FilledButton(
                   key: const ValueKey('chat-forward-send'),
                   onPressed: _picked.isEmpty || _busy ? null : _send,
-                  child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr('ส่งต่อ')),
+                  child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr(widget.action)),
                 ),
               ]),
             ),

@@ -227,7 +227,7 @@ class _CommAiSummaryViewState extends State<CommAiSummaryView> {
             child: Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(_done.contains(i) ? NxI.checkSquare : Icons.check_box_outline_blank_rounded, size: 18, color: const Color(0xFF059669)),
+                Icon(_done.contains(i) ? NxI.checkSquare : NxI.square, size: 18, color: const Color(0xFF059669)),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text.rich(TextSpan(children: [

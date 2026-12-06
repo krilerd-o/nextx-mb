@@ -10,7 +10,10 @@ import '../../../core/thai_time.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_html_view.dart';
 import '../../../widgets/nx_icons.dart';
+import '../../../widgets/nx_attachments.dart' show NxImageCaption;
 import 'chat_attachments.dart';
+import 'chat_rich.dart';
+import 'chat_v4.dart' show chatRecordLinksToHtml, chatRecordLinkTarget;
 
 String chatSenderName(Map<String, dynamic> m) {
   final who = [m['first_name'], m['last_name']].where((e) => e != null && e.toString().isNotEmpty).join(' ');
@@ -146,6 +149,9 @@ class ChatMessageBubble extends StatelessWidget {
     this.replyFallback,
     this.highlighted = false,
     this.inThread = false,
+    this.flat = false,
+    this.nameOf,
+    this.onAddReaction,
   });
 
   final Map<String, dynamic> message;
@@ -161,6 +167,15 @@ class ChatMessageBubble extends StatelessWidget {
   final bool highlighted;
   final bool inThread;
 
+  /// Camp: Slack-style flat rows (avatar left, name + time, text below) instead of bubbles.
+  final bool flat;
+
+  /// Display name for a user id (thread participants). Optional.
+  final String? Function(String userId)? nameOf;
+
+  /// Flat rows: the small "add reaction" chip after the reactions.
+  final VoidCallback? onAddReaction;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -174,9 +189,18 @@ class ChatMessageBubble extends StatelessWidget {
     final edited = !deleted && (m['edited_at'] != null || m['is_edited'] == true);
     final fwd = m['forwarded_from'] is Map ? Map<String, dynamic>.from(m['forwarded_from'] as Map) : null;
     final reply = m['reply_to'] is Map ? Map<String, dynamic>.from(m['reply_to'] as Map) : replyFallback;
-    final link = body.isEmpty ? null : chatLinks(body).firstOrNull;
-    final onlyMedia = body.trim().isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null;
-    final bg = onlyMedia ? Colors.transparent : (mine ? cs.primary : cs.surfaceContainerHighest);
+    final html = body.isNotEmpty && chatBodyIsHtml(body);
+    final rich = deleted || html ? null : parseChatRich(body, appHost: Uri.tryParse(context.read<AppConfig>().apiBaseUrl)?.host);
+    final link = html ? chatLinks(body).firstOrNull : rich?.link;
+    final jumbo = (rich?.jumbo ?? 0) > 0 && atts.isEmpty && reply == null && fwd == null;
+    final onlyMedia = jumbo || (body.trim().isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null);
+    final created = DateTime.tryParse('${m['created_at'] ?? ''}');
+    final fresh = created != null && DateTime.now().difference(created).inSeconds.abs() < 20;
+    // Light theme: the page is surfaceContainerHighest, so incoming bubbles
+    // use the white card with a hairline to stay visible.
+    final light = Theme.of(context).brightness == Brightness.light;
+    final bg = onlyMedia ? Colors.transparent : (mine ? cs.primary : (light ? cs.surface : cs.surfaceContainerHighest));
+    final edge = !onlyMedia && !mine && light ? Border.all(color: cs.outlineVariant.withValues(alpha: 0.6), width: 0.6) : null;
     final fg = mine && !onlyMedia ? cs.onPrimary : cs.onSurface;
     final radius = BorderRadius.only(
       topLeft: const Radius.circular(18),
@@ -186,14 +210,7 @@ class ChatMessageBubble extends StatelessWidget {
     );
     final threadCount = int.tryParse('${m['thread_reply_count'] ?? ''}') ?? 0;
 
-    final bubble = Container(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
-      padding: onlyMedia ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      decoration: BoxDecoration(color: bg, borderRadius: radius),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    List<Widget> parts(bool onBubble, Color fg) => [
           if (fwd != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 3),
@@ -206,14 +223,58 @@ class ChatMessageBubble extends StatelessWidget {
               ]),
             ),
           if (m['reply_to_id'] != null && reply != null)
-            ChatReplyQuote(reply: reply, onBubble: mine, onTap: onJumpTo == null ? null : () => onJumpTo!('${reply['id'] ?? m['reply_to_id']}')),
+            ChatReplyQuote(reply: reply, onBubble: onBubble, onTap: onJumpTo == null ? null : () => onJumpTo!('${reply['id'] ?? m['reply_to_id']}')),
           if (deleted)
             Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.7), fontStyle: FontStyle.italic))
-          else if (body.trim().isNotEmpty)
-            NxHtmlView(html: _mentionsToHtml(chatMarkdownToHtml(body)), selectable: false, style: theme.textTheme.bodyMedium?.copyWith(color: fg)),
-          if (atts.isNotEmpty) ChatAttachments(attachments: atts, mine: mine && !onlyMedia),
-          if (link != null) ChatLinkPreview(url: link, mine: mine),
-          if (!onlyMedia)
+          else if (jumbo)
+            ChatJumboEmoji(text: rich!.text, count: rich.jumbo, fresh: fresh)
+          else if (rich != null && rich.text.isNotEmpty)
+            ChatRichText(text: rich.text, color: fg, onBubble: onBubble, me: me, style: theme.textTheme.bodyMedium)
+          else if (html)
+            NxHtmlView(
+              html: chatRecordLinksToHtml(_mentionsToHtml(chatMarkdownToHtml(body))),
+              selectable: false,
+              style: theme.textTheme.bodyMedium?.copyWith(color: fg),
+              linkColor: onBubble ? fg : null,
+              onOpenUrl: (url) async {
+                final rec = chatRecordLinkTarget(url);
+                if (rec != null) {
+                  chatOpenRecord(context, rec.$1, rec.$2);
+                  return;
+                }
+                await NxHtmlView.openExternal(url);
+              },
+            ),
+          for (final r in rich?.records ?? const <ChatRecordRef>[]) ChatRecordCard(record: r),
+          if (rich?.geo != null) ChatLocationCard(geo: rich!.geo!),
+          if (atts.isNotEmpty)
+            ChatAttachments(
+              attachments: atts,
+              mine: onBubble,
+              caption: NxImageCaption(
+                sender: chatSenderName(m),
+                when: chatPhotoWhen(m['created_at']),
+                onJump: onJumpTo == null ? null : () => onJumpTo!('${m['id']}'),
+              ),
+            ),
+          if (link != null) ChatLinkCard(url: link),
+        ];
+
+    if (flat) return _flat(context, m, deleted: deleted, parts: parts(false, cs.onSurface), reactions: reactions, edited: edited, threadCount: threadCount);
+
+
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
+      padding: onlyMedia ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      decoration: BoxDecoration(color: bg, borderRadius: radius, border: edge),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ...parts(mine && !onlyMedia, fg),
+          if (jumbo)
+            Text(chatClock(m['created_at']), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontSize: 10.5))
+          else if (!onlyMedia)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
@@ -242,28 +303,11 @@ class ChatMessageBubble extends StatelessWidget {
             padding: const EdgeInsets.only(top: 3),
             child: Wrap(spacing: 4, runSpacing: 4, children: [
               for (final r in reactions)
-                InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: onReact == null ? null : () => onReact!(r['emoji'].toString()),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: r['me'] == true ? cs.primaryContainer : cs.surfaceContainer,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: r['me'] == true ? cs.primary : cs.outlineVariant),
-                    ),
-                    child: Text('${r['emoji']} ${r['count'] ?? 1}', style: theme.textTheme.labelSmall),
-                  ),
-                ),
+                ChatReactionChip(emoji: '${r['emoji']}', count: int.tryParse('${r['count'] ?? 1}') ?? 1, mine: r['me'] == true, compact: true, onTap: onReact == null ? null : () => onReact!(r['emoji'].toString())),
             ]),
           ),
         if (threadCount > 0 && !inThread)
-          TextButton.icon(
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
-            onPressed: onOpenThread,
-            icon: const Icon(NxI.thread, size: 15),
-            label: Text(tr('$threadCount การตอบกลับ')),
-          ),
+          ChatThreadSummary(message: m, count: threadCount, nameOf: nameOf, onTap: onOpenThread, compact: true),
       ],
     );
 
@@ -288,9 +332,235 @@ class ChatMessageBubble extends StatelessWidget {
     return _SwipeToReply(onReply: onReply!, child: row);
   }
 
+  Widget _flat(
+    BuildContext context,
+    Map<String, dynamic> m, {
+    required bool deleted,
+    required List<Widget> parts,
+    required List<Map<String, dynamic>> reactions,
+    required bool edited,
+    required int threadCount,
+  }) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final head = showName;
+    final name = chatSenderName(m);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (head)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+              Flexible(
+                child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, fontSize: 15)),
+              ),
+              const SizedBox(width: 6),
+              Text(chatClock(m['created_at']), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
+          ),
+        if (m['broadcast_from_thread_root'] != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(NxI.thread, size: 12, color: cs.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Text(tr('ตอบกลับในเธรด'), key: const ValueKey('chat-from-thread'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
+          ),
+        if (deleted)
+          Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic))
+        else
+          ...parts,
+        if (edited)
+          Text(tr('(แก้ไขแล้ว)'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontSize: 10.5)),
+        if (reactions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(spacing: 5, runSpacing: 5, children: [
+              for (final r in reactions)
+                ChatReactionChip(emoji: '${r['emoji']}', count: int.tryParse('${r['count'] ?? 1}') ?? 1, mine: r['me'] == true, onTap: onReact == null ? null : () => onReact!(r['emoji'].toString())),
+              if (onAddReaction != null)
+                InkWell(
+                  key: const ValueKey('chat-add-reaction'),
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: onAddReaction,
+                  child: Container(
+                    height: 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 9),
+                    decoration: BoxDecoration(color: cs.surfaceContainer, borderRadius: BorderRadius.circular(14), border: Border.all(color: cs.outlineVariant)),
+                    child: Icon(NxI.smiley, size: 16, color: cs.onSurfaceVariant),
+                  ),
+                ),
+            ]),
+          ),
+        if (threadCount > 0 && !inThread)
+          ChatThreadSummary(message: m, count: threadCount, nameOf: nameOf, onTap: onOpenThread),
+      ],
+    );
+    final row = AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      decoration: BoxDecoration(
+        color: highlighted ? cs.primary.withValues(alpha: 0.12) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      padding: EdgeInsets.fromLTRB(4, head ? 10 : 2, 4, 2),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: 46,
+          child: head
+              ? Align(
+                  alignment: Alignment.topLeft,
+                  child: Padding(padding: const EdgeInsets.only(top: 2), child: ClipRRect(borderRadius: BorderRadius.circular(9), child: NxAvatar(label: name, size: 36))),
+                )
+              : null,
+        ),
+        Expanded(child: content),
+      ]),
+    );
+    final pressable = GestureDetector(
+      key: ValueKey('chat-flat-${m['id']}'),
+      behavior: HitTestBehavior.opaque,
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        onLongPress();
+      },
+      child: row,
+    );
+    if (onReply == null || deleted) return pressable;
+    return _SwipeToReply(onReply: onReply!, child: pressable);
+  }
+
   /// `@[12:Name]` → bold @Name.
   static String _mentionsToHtml(String body) =>
       body.replaceAllMapped(RegExp(r'@\[(\d+):((?:[^\[\]]|\[[^\[\]]*\])+)\]'), (m) => '<b>@${m[2]}</b>');
+}
+
+/// One reaction pill: emoji + count; mine is tinted.
+class ChatReactionChip extends StatelessWidget {
+  const ChatReactionChip({super.key, required this.emoji, required this.count, required this.mine, this.onTap, this.compact = false});
+  final String emoji;
+  final int count;
+  final bool mine;
+  final VoidCallback? onTap;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap == null
+          ? null
+          : () {
+              HapticFeedback.selectionClick();
+              onTap!();
+            },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: compact ? 24 : 28,
+        padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9),
+        decoration: BoxDecoration(
+          color: mine ? cs.primary.withValues(alpha: 0.14) : cs.surfaceContainer,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: mine ? cs.primary : cs.outlineVariant, width: mine ? 1.2 : 1),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(emoji, style: TextStyle(fontSize: compact ? 13 : 15)),
+          const SizedBox(width: 4),
+          Text('$count', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: mine ? cs.primary : cs.onSurfaceVariant)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Slack-style "thread summary" under a root message: who replied, how many, when.
+class ChatThreadSummary extends StatelessWidget {
+  const ChatThreadSummary({super.key, required this.message, required this.count, this.nameOf, this.onTap, this.compact = false});
+  final Map<String, dynamic> message;
+  final int count;
+  final String? Function(String userId)? nameOf;
+  final VoidCallback? onTap;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final ids = (message['thread_participant_ids'] is List ? message['thread_participant_ids'] as List : const []).map((e) => '$e').take(4).toList();
+    final names = [for (final id in ids) nameOf?.call(id) ?? '#$id'];
+    final last = message['thread_last_reply_at'];
+    final when = last == null ? '' : chatThreadAgo(last);
+    final unread = int.tryParse('${message['thread_unread_count'] ?? ''}') ?? 0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('chat-thread-summary-${message['id']}'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: compact ? null : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+              color: compact ? null : cs.surface,
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (names.isNotEmpty)
+                SizedBox(
+                  width: 22.0 + (names.length - 1) * 15,
+                  height: 22,
+                  child: Stack(children: [
+                    for (var i = 0; i < names.length; i++)
+                      Positioned(
+                        left: i * 15.0,
+                        child: Container(
+                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: cs.surface, width: 1.5)),
+                          child: ClipRRect(borderRadius: BorderRadius.circular(5), child: NxAvatar(label: names[i], size: 20)),
+                        ),
+                      ),
+                  ]),
+                )
+              else
+                Icon(NxI.thread, size: 16, color: cs.primary),
+              const SizedBox(width: 6),
+              Text(tr('$count การตอบกลับ'), style: theme.textTheme.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w800)),
+              if (unread > 0) ...[
+                const SizedBox(width: 6),
+                Container(
+                  key: ValueKey('chat-thread-unread-${message['id']}'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: const Color(0xFF0EA5E9), borderRadius: BorderRadius.circular(99)),
+                  child: Text('$unread ${tr('ใหม่')}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                ),
+              ],
+              if (when.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Flexible(child: Text(tr('ล่าสุด ${tr(when)}'), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant))),
+              ],
+              const SizedBox(width: 2),
+              Icon(NxI.caretRight, size: 14, color: cs.onSurfaceVariant),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "เมื่อสักครู่", "5 นาทีที่แล้ว", "2 ชม.ที่แล้ว", else the room-list date.
+String chatThreadAgo(dynamic raw, {DateTime? now}) {
+  final d = DateTime.tryParse('$raw');
+  if (d == null) return '';
+  final diff = (now ?? DateTime.now()).difference(d.toLocal());
+  if (diff.inMinutes < 1) return 'เมื่อสักครู่';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} นาทีที่แล้ว';
+  if (diff.inHours < 24) return '${diff.inHours} ชม.ที่แล้ว';
+  return chatRoomTime(raw);
 }
 
 class _SwipeToReply extends StatefulWidget {
@@ -344,4 +614,14 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
       ]),
     );
   }
+}
+
+/// "6 ธ.ค. 14:05" for the photo viewer (Thai time).
+String chatPhotoWhen(dynamic raw) {
+  final d = DateTime.tryParse('${raw ?? ''}');
+  if (d == null) return '';
+  final t = toThai(d);
+  const mo = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${t.day} ${tr(mo[t.month - 1])} ${two(t.hour)}:${two(t.minute)}';
 }
