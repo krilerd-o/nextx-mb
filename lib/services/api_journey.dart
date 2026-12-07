@@ -323,8 +323,6 @@ extension JourneyApi on ApiClient {
 
   /// Business SLA calendar: `{hours: {weekdays, start, end}, holidays: [...], matrix}`.
   Future<Map<String, dynamic>> getCaseSlaCalendar() async => _dataMap(await _send('GET', '/api/field-service/case-sla/calendar'));
-  Future<Map<String, dynamic>> createCaseWorkspaceTask(String caseId, {required int boardId, String? title}) async =>
-      _dataMap(await _send('POST', '/api/field-service/cases/$caseId/workspace-task', data: {'board_id': boardId, if (title != null && title.isNotEmpty) 'title': title}));
   Future<Map<String, dynamic>> createJobWorkspace(String jobId, {required int boardId, required String mode, String? title}) async =>
       _dataMap(await _send('POST', '/api/field-service/jobs/$jobId/workspace', data: {'board_id': boardId, 'mode': mode, if (title != null && title.isNotEmpty) 'title': title}));
 
