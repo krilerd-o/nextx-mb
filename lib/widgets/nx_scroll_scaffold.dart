@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../core/effects.dart';
 import 'nx_chrome.dart';
@@ -84,7 +85,14 @@ class _NxScrollScaffoldState extends State<NxScrollScaffold> {
   @override
   void dispose() {
     // Leaving a collapsed page must not strand the tab bar off-screen.
-    if (_chrome.collapsed) NxChromeBus.hidden.value = false;
+    // Unmounting happens mid-frame (the tree is locked): tell listeners after it.
+    if (_chrome.collapsed) {
+      if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+        NxChromeBus.hidden.value = false;
+      } else {
+        SchedulerBinding.instance.addPostFrameCallback((_) => NxChromeBus.hidden.value = false);
+      }
+    }
     _chrome.dispose();
     super.dispose();
   }

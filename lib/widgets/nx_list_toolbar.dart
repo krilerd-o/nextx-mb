@@ -215,7 +215,12 @@ class NxListToolbar extends StatefulWidget {
     this.extraActions = const [],
     this.iconMode = true,
     this.openFilters,
+    this.onSaveAsView,
   });
+
+  /// "บันทึกเป็นมุมมอง" in the filter sheet (screens with server Custom Views):
+  /// called with the chosen filters after the sheet closes.
+  final Future<void> Function(NxListQuery query)? onSaveAsView;
 
   /// Opens a screen's own filter sheet instead of the generic one (returns the
   /// new query, or null when dismissed).
@@ -428,9 +433,15 @@ class _NxListToolbarState extends State<NxListToolbar> {
         sorts: widget.sorts,
         prefs: widget.allowSavedViews ? widget.prefs : null,
         controller: controller,
+        saveAsView: widget.onSaveAsView != null,
       ),
     );
-    if (next != null) widget.onChanged(next);
+    if (next == null) return;
+    if (next is _SaveAsView) {
+      await widget.onSaveAsView?.call(next.query);
+      return;
+    }
+    widget.onChanged(next);
   }
 
   Future<void> _openSort() async {
@@ -658,8 +669,17 @@ class _NxListToolbarState extends State<NxListToolbar> {
   }
 }
 
+/// The sheet's answer "save these filters as a view" (not applied to the list).
+class _SaveAsView extends NxListQuery {
+  _SaveAsView(this.query);
+  final NxListQuery query;
+}
+
 class _FilterSheet extends StatefulWidget {
-  const _FilterSheet({required this.query, required this.groups, this.prefs, this.controller, this.sorts = const []});
+  const _FilterSheet({required this.query, required this.groups, this.prefs, this.controller, this.sorts = const [], this.saveAsView = false});
+
+  /// Offer "บันทึกเป็นมุมมอง" (pops a [_SaveAsView]).
+  final bool saveAsView;
   final NxListQuery query;
   final List<NxFilterGroup> groups;
 
@@ -680,6 +700,16 @@ class _FilterSheetState extends State<_FilterSheet> {
   /// Groups with many options start folded to their first few choices.
   final Set<String> _expanded = {};
   static const _foldAt = 8;
+
+  /// Long sheets list groups as headers that open on tap: the first group and
+  /// those with a choice start open.
+  late final Set<String> _open = {
+    // The first group with real choices (สถานะ); one-choice groups are a single row anyway.
+    ?widget.groups.where((g) => g.options.length > 1).firstOrNull?.key,
+    for (final g in widget.groups)
+      if (widget.query.values(g.key).isNotEmpty) g.key,
+  };
+  bool get _accordion => widget.groups.length > 5;
 
   @override
   void initState() {
@@ -774,6 +804,7 @@ class _FilterSheetState extends State<_FilterSheet> {
         for (final o in g.options)
           if (_q.has(g.key, o.value)) (g, o),
     ];
+    final canClear = _q.activeFilterCount > 0 || _q.sort != null;
     return Column(
       children: [
         Expanded(
@@ -781,15 +812,20 @@ class _FilterSheetState extends State<_FilterSheet> {
             controller: widget.controller,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             children: [
-              if (widget.groups.length > 3)
+              if (widget.groups.length > 5)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: TextField(
                     onChanged: (v) => setState(() => _find = v.trim()),
                     decoration: InputDecoration(
                       hintText: tr('ค้นหาฟิลด์…'),
                       prefixIcon: const Icon(NxI.magnifyingGlass, size: 18),
                       isDense: true,
+                      filled: true,
+                      fillColor: cs.onSurface.withValues(alpha: 0.05),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: cs.primary)),
                     ),
                   ),
                 ),
@@ -797,18 +833,24 @@ class _FilterSheetState extends State<_FilterSheet> {
                 Padding(
                   key: const ValueKey('filter-active'),
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: Wrap(spacing: 6, runSpacing: 6, children: [
-                    for (final (g, o) in active)
-                      InputChip(
-                        label: Text('${tr(g.label)}: ${tr(o.label)}'),
-                        deleteIcon: const Icon(NxI.x, size: 14),
-                        onDeleted: () => setState(() => _q = _q.toggle(g, o.value)),
-                        shape: const StadiumBorder(),
-                        backgroundColor: cs.primary.withValues(alpha: 0.10),
-                        side: BorderSide.none,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ]),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: [
+                      for (final (g, o) in active)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InputChip(
+                            label: Text('${tr(g.label)}: ${tr(o.label)}'),
+                            deleteIcon: const Icon(NxI.x, size: 14),
+                            onDeleted: () => setState(() => _q = _q.toggle(g, o.value)),
+                            shape: const StadiumBorder(),
+                            backgroundColor: cs.primary.withValues(alpha: 0.10),
+                            side: BorderSide.none,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                    ]),
+                  ),
                 ),
               if (_views.isNotEmpty && _find.isEmpty)
                 _card(
@@ -826,65 +868,37 @@ class _FilterSheetState extends State<_FilterSheet> {
                       ),
                   ]),
                 ),
+              // Sort: one scrolling row, no card.
               if (widget.sorts.isNotEmpty && _find.isEmpty)
-                _card(
-                  context,
-                  title: Row(children: [
-                    Icon(NxI.sortAscending, size: 16, color: cs.onSurfaceVariant),
-                    const SizedBox(width: 6),
-                    Text(tr('เรียงตาม'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                  ]),
-                  child: Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final o in widget.sorts)
-                      _chip(
-                        context,
-                        label: o.label,
-                        on: (_q.sort ?? widget.sorts.first.key) == o.key,
-                        onTap: () => setState(() => _q = _q.copyWith(sort: o.key)),
-                      ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: 2, bottom: 8),
+                      child: Row(children: [
+                        Icon(NxI.sortAscending, size: 15, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 6),
+                        Text(tr('เรียงตาม'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        for (final o in widget.sorts)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: _chip(
+                              context,
+                              label: o.label,
+                              on: (_q.sort ?? widget.sorts.first.key) == o.key,
+                              onTap: () => setState(() => _q = _q.copyWith(sort: o.key)),
+                            ),
+                          ),
+                      ]),
+                    ),
                   ]),
                 ),
-              for (final g in groups)
-                () {
-                  final f = _find.toLowerCase();
-                  var opts = g.options;
-                  if (f.isNotEmpty && !tr(g.label).toLowerCase().contains(f)) {
-                    opts = opts.where((o) => tr(o.label).toLowerCase().contains(f)).toList();
-                  }
-                  final fold = opts.length > _foldAt && !_expanded.contains(g.key) && _find.isEmpty;
-                  // Keep selected choices visible even when folded.
-                  final shown = fold ? [...opts.take(_foldAt), ...opts.skip(_foldAt).where((o) => _q.has(g.key, o.value))] : opts;
-                  final n = _q.values(g.key).length;
-                  return _card(
-                    context,
-                    key: ValueKey('filter-group-${g.key}'),
-                    title: Row(children: [
-                      Expanded(child: Text(tr(g.label), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
-                      if (n > 0) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(10)),
-                          child: Text('$n', style: theme.textTheme.labelSmall?.copyWith(color: cs.onPrimary, fontWeight: FontWeight.w700)),
-                        ),
-                        TextButton(
-                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-                          onPressed: () => setState(() => _q = _q.cleared(g.key)),
-                          child: Text(tr('ล้าง')),
-                        ),
-                      ],
-                    ]),
-                    child: Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (final o in shown)
-                        _chip(context, label: o.label, on: _q.has(g.key, o.value), onTap: () => setState(() => _q = _q.toggle(g, o.value))),
-                      if (fold)
-                        ActionChip(
-                          shape: const StadiumBorder(),
-                          label: Text(tr('ดูทั้งหมด (${opts.length})')),
-                          onPressed: () => setState(() => _expanded.add(g.key)),
-                        ),
-                    ]),
-                  );
-                }(),
+              for (final g in groups) _group(context, g),
             ],
           ),
         ),
@@ -896,15 +910,29 @@ class _FilterSheetState extends State<_FilterSheet> {
           ),
           child: Row(
             children: [
-              if (widget.prefs != null && _q.activeFilterCount > 0)
+              if (widget.saveAsView && _q.activeFilterCount > 0)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: IconButton.outlined(
+                    key: const ValueKey('filter-save-view'),
+                    tooltip: tr('บันทึกเป็นมุมมอง'),
+                    style: IconButton.styleFrom(minimumSize: const Size(48, 48), side: BorderSide(color: cs.outlineVariant)),
+                    onPressed: () => Navigator.pop(context, _SaveAsView(_q)),
+                    icon: Icon(NxI.star, color: cs.primary),
+                  ),
+                )
+              else if (widget.prefs != null && _q.activeFilterCount > 0)
                 IconButton(tooltip: tr('บันทึกมุมมอง'), onPressed: _saveView, icon: const Icon(NxI.star)),
               SizedBox(
                 height: 48,
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(),
-                  onPressed: _q.activeFilterCount == 0 && _q.sort == widget.query.sort
-                      ? null
-                      : () => setState(() => _q = NxListQuery(q: _q.q, sort: _q.sort)),
+                  key: const ValueKey('filter-clear'),
+                  style: OutlinedButton.styleFrom(
+                    shape: const StadiumBorder(),
+                    foregroundColor: cs.onSurface,
+                    side: BorderSide(color: canClear ? cs.outline : cs.outlineVariant.withValues(alpha: 0.5)),
+                  ),
+                  onPressed: canClear ? () => setState(() => _q = NxListQuery(q: _q.q)) : null,
                   child: Text(tr('ล้างทั้งหมด')),
                 ),
               ),
@@ -913,7 +941,8 @@ class _FilterSheetState extends State<_FilterSheet> {
                 child: SizedBox(
                   height: 48,
                   child: FilledButton(
-                    style: FilledButton.styleFrom(),
+                    key: const ValueKey('filter-apply'),
+                    style: FilledButton.styleFrom(shape: const StadiumBorder()),
                     onPressed: () => Navigator.pop(context, _q),
                     child: Text(_q.activeFilterCount > 0 ? tr('ใช้ตัวกรอง (${_q.activeFilterCount})') : tr('ใช้ตัวกรอง')),
                   ),
@@ -923,6 +952,117 @@ class _FilterSheetState extends State<_FilterSheet> {
           ),
         ),
       ],
+    );
+  }
+
+  /// One filter group: a card whose header (title · what is chosen · count)
+  /// folds it open / closed when the sheet is long.
+  Widget _group(BuildContext context, NxFilterGroup g) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final f = _find.toLowerCase();
+    var opts = g.options;
+    if (f.isNotEmpty && !tr(g.label).toLowerCase().contains(f)) {
+      opts = opts.where((o) => tr(o.label).toLowerCase().contains(f)).toList();
+    }
+    final fold = opts.length > _foldAt && !_expanded.contains(g.key) && _find.isEmpty;
+    // Keep selected choices visible even when folded.
+    final shown = fold ? [...opts.take(_foldAt), ...opts.skip(_foldAt).where((o) => _q.has(g.key, o.value))] : opts;
+    final chosen = [for (final o in g.options) if (_q.has(g.key, o.value)) tr(o.label)];
+    final n = chosen.length;
+    // One choice only (ขอบเขต: ของฉัน): title and its chip on one row.
+    if (_accordion && g.options.length == 1 && _find.isEmpty) {
+      final o = g.options.first;
+      final on = _q.has(g.key, o.value);
+      return Container(
+        key: ValueKey('filter-group-${g.key}'),
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: (on ? cs.primary : cs.outlineVariant).withValues(alpha: on ? 0.45 : 0.35)),
+        ),
+        child: Row(children: [
+          Expanded(child: Text(tr(g.label), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
+          _chip(context, label: o.label, on: on, onTap: () => setState(() => _q = _q.toggle(g, o.value))),
+        ]),
+      );
+    }
+    final open = !_accordion || _find.isNotEmpty || _open.contains(g.key);
+    final title = Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(tr(g.label), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+          if (!open && n > 0)
+            Text(
+              chosen.join(', '),
+              key: ValueKey('filter-summary-${g.key}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
+            ),
+        ]),
+      ),
+      if (n > 0) ...[
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(10)),
+          child: Text('$n', style: theme.textTheme.labelSmall?.copyWith(color: cs.onPrimary, fontWeight: FontWeight.w700)),
+        ),
+        if (open)
+          TextButton(
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+            onPressed: () => setState(() => _q = _q.cleared(g.key)),
+            child: Text(tr('ล้าง')),
+          ),
+      ],
+      if (_accordion && _find.isEmpty) ...[
+        const SizedBox(width: 4),
+        AnimatedRotation(
+          turns: open ? 0.5 : 0,
+          duration: const Duration(milliseconds: 180),
+          child: Icon(NxI.caretDown, size: 18, color: cs.onSurfaceVariant),
+        ),
+      ],
+    ]);
+    return Container(
+      key: ValueKey('filter-group-${g.key}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: (n > 0 ? cs.primary : cs.outlineVariant).withValues(alpha: n > 0 ? 0.45 : 0.35)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          key: ValueKey('filter-head-${g.key}'),
+          borderRadius: BorderRadius.circular(18),
+          onTap: !_accordion || _find.isNotEmpty
+              ? null
+              : () => setState(() => _open.contains(g.key) ? _open.remove(g.key) : _open.add(g.key)),
+          child: Padding(padding: const EdgeInsets.fromLTRB(14, 12, 12, 12), child: title),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          alignment: Alignment.topCenter,
+          child: !open
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                  child: Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final o in shown)
+                      _chip(context, label: o.label, on: _q.has(g.key, o.value), onTap: () => setState(() => _q = _q.toggle(g, o.value))),
+                    if (fold)
+                      ActionChip(
+                        shape: const StadiumBorder(),
+                        label: Text(tr('ดูทั้งหมด (${opts.length})')),
+                        onPressed: () => setState(() => _expanded.add(g.key)),
+                      ),
+                  ]),
+                ),
+        ),
+      ]),
     );
   }
 }
