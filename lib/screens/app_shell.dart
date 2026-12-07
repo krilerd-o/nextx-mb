@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../widgets/profile_drawer/server_sheets.dart' show showServerOfferSheet;
 import '../widgets/ai_consent_gate.dart';
 
 import '../core/nx_network.dart';
@@ -123,7 +124,7 @@ class _AppShellState extends State<AppShell> {
     final bp = NxBreakpoint.of(context);
     // Only the tab list and invite matter here; a full watch rebuilt every
     // open tab on each AppConfig notify (session refresh, unread, queue…).
-    context.select((AppConfig c) => (c.shellTabs.join(','), c.pendingInvite, c.hasPendingQr, c.navDock));
+    context.select((AppConfig c) => (c.shellTabs.join(','), c.pendingInvite, c.hasPendingQr, c.navDock, c.hasServerOffer));
     final config = context.read<AppConfig>();
     if (config.pendingInvite != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -137,6 +138,13 @@ class _AppShellState extends State<AppShell> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final qr = mounted ? config.takePendingQr() : null;
         if (qr != null) nxPush<bool>(context, QrLoginScanScreen(initial: qr));
+      });
+    }
+    if (config.hasServerOffer) {
+      // Signed in on a new phone: the account's other servers, to add here too.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final offer = mounted ? config.takeServerOffer() : null;
+        if (offer != null) showServerOfferSheet(context, offer);
       });
     }
     final ids = [...config.shellTabs, kMenuTabId];

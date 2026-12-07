@@ -170,6 +170,7 @@ class NxI {
   static const currencyCircleDollar = LucideIcons300.circleDollarSign;
   static const eyeSlash = LucideIcons300.eyeOff;
   static const sortAscending = LucideIcons300.arrowUpDown;
+  static const caretUpDown = LucideIcons300.chevronsUpDown;
   static const starFill = LucideIcons500.star;
   static const videoCamera = LucideIcons300.video;
   static const navigationArrow = LucideIcons300.navigation;

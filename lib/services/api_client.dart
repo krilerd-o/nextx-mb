@@ -577,6 +577,27 @@ class ApiClient {
     );
   }
 
+  // ── Account servers (`/api/me/servers`, feature `account_servers`): the
+  // NEXTX servers this account uses, kept on each of them so the list follows
+  // the user to every phone (lib/core/account_servers.dart).
+
+  /// `GET /api/me/servers` → `{list, self}`.
+  Future<({List<Map<String, dynamic>> list, String self})> getAccountServers() async {
+    final data = _dataMap(await _send('GET', '/api/me/servers'));
+    return (list: extractMapList(data['list']), self: '${data['self'] ?? ''}');
+  }
+
+  /// `POST /api/me/servers/sync {items}` → every entry, tombstones included.
+  Future<({List<Map<String, dynamic>> list, String self})> syncAccountServers(List<Map<String, Object?>> items) async {
+    final data = _dataMap(await _send('POST', '/api/me/servers/sync', data: {'items': items}));
+    return (list: extractMapList(data['list']), self: '${data['self'] ?? ''}');
+  }
+
+  /// `DELETE /api/me/servers/:id` — remove from the account (tombstone).
+  Future<void> deleteAccountServer(String idOrUrl) async {
+    await _send('DELETE', '/api/me/servers/${Uri.encodeComponent(idOrUrl)}');
+  }
+
   // ── Step-up verification (`/api/me/verify/*`): prove it is me before a
   // sensitive change; the returned `verify_token` goes with that change.
 

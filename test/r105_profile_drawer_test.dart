@@ -34,12 +34,17 @@ Map<String, Object?> _replies({String role = 'member', Map<String, Object?> extr
       ...extra,
     };
 
-Future<(AppConfig, FakeNextxAdapter)> _open(WidgetTester tester, {String role = 'member', Map<String, Object?> extra = const {}}) async {
+Future<(AppConfig, FakeNextxAdapter)> _open(WidgetTester tester, {String role = 'member', Map<String, Object?> extra = const {}, bool workspace = false}) async {
   final r = await pumpProfilePage(tester, _home, _replies(role: role, extra: extra), size: const Size(430, 1000));
   r.$1.debugOverrideSession(profileTestSession.copyWith(packageCode: 'next_x', businessRole: role == 'member' ? null : role));
   await tester.pump();
   await tester.tap(find.byKey(const ValueKey('avatar')));
   await tester.pumpAndSettle();
+  if (workspace) {
+    // Business · package: one tap on the context card.
+    await tester.tap(find.byKey(const ValueKey('drawer-context')));
+    await tester.pumpAndSettle();
+  }
   return r;
 }
 
@@ -56,41 +61,57 @@ void main() {
   setUp(() => drawerHandOff = (context, {required color, required badge, required title, required subtitle, origin, required action, goHome = true}) => action());
   tearDown(DocFormHooks.reset);
 
-  testWidgets('avatar opens the drawer: rail of Businesses, package pills, profile card, status, menus', (tester) async {
+  testWidgets('avatar opens the drawer: server rail, profile card, business · package card, two menu groups', (tester) async {
     await _open(tester);
     expect(find.byKey(const ValueKey('profile-drawer')), findsOneWidget);
+    // Rail: one tile per server (here the signed-in one), + and manage.
+    expect(find.byKey(const ValueKey('drawer-space-main')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-add-server')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-manage-servers')), findsOneWidget);
+    // Businesses are no longer on the rail.
+    expect(find.byKey(const ValueKey('drawer-biz-main-1')), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('drawer-profile-card')), matching: find.text('QA User')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('drawer-status')), matching: find.text('ไม่ว่าง · ประชุม')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('drawer-context')), matching: find.text('QA Co')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('drawer-context')), matching: find.textContaining('NEXT_X')), findsOneWidget);
+    for (final k in ['drawer-profile', 'drawer-signatures', 'drawer-notifications', 'drawer-devices', 'drawer-theme', 'drawer-settings', 'drawer-help', 'drawer-logout']) {
+      expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
+    }
+    // Language / light-dark moved into "ธีม ภาษา และเมนู".
+    expect(find.byKey(const ValueKey('drawer-lang-th')), findsNothing);
+    expect(find.byKey(const ValueKey('drawer-admin')), findsNothing, reason: 'members see no admin tools');
+    expect(find.descendant(of: find.byKey(const ValueKey('drawer-devices')), matching: find.text('2')), findsOneWidget);
+    // Business · package sheet.
+    await tester.tap(find.byKey(const ValueKey('drawer-context')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('workspace-sheet')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer-biz-main-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer-biz-main-2')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer-pkg-next_x')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer-pkg-next_s')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('drawer-profile-card')), matching: find.text('QA User')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('drawer-status')), matching: find.text('ไม่ว่าง · ประชุม')), findsOneWidget);
-    for (final k in ['drawer-profile', 'drawer-theme', 'drawer-devices', 'drawer-help', 'drawer-logout']) {
-      expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
-    }
-    expect(find.byKey(const ValueKey('drawer-admin')), findsNothing, reason: 'members see no admin tools');
-    expect(find.descendant(of: find.byKey(const ValueKey('drawer-devices')), matching: find.text('2')), findsOneWidget);
+    await tester.tapAt(const Offset(420, 10));
+    await tester.pumpAndSettle();
     // Swipe left closes it.
     await tester.fling(find.byKey(const ValueKey('profile-drawer')), const Offset(-400, 0), 1500);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('profile-drawer')), findsNothing);
   });
 
-  testWidgets('rail shows only businesses the user belongs to (server sent is_member: false rows)', (tester) async {
+  testWidgets('business sheet shows only businesses the user belongs to (server sent is_member: false rows)', (tester) async {
     await _open(tester, extra: {
       'GET /api/me/businesses': [
         {'id': 1, 'business_name': 'QA Co', 'business_code': 'QA', 'role': 'member', 'is_default': true, 'is_member': true},
         {'id': 2, 'business_name': 'Second Shop', 'business_code': 'SS', 'role': 'member', 'is_member': true},
         {'id': 3, 'business_name': 'Someone Else', 'business_code': 'SE', 'role': 'member', 'is_member': false},
       ],
-    });
+    }, workspace: true);
     expect(find.byKey(const ValueKey('drawer-biz-main-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer-biz-main-2')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer-biz-main-3')), findsNothing);
   });
 
   testWidgets('package pill switches the package', (tester) async {
-    final (config, _) = await _open(tester);
+    final (config, _) = await _open(tester, workspace: true);
     await tester.tap(find.byKey(const ValueKey('drawer-pkg-next_s')));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     await tester.pump(const Duration(seconds: 3));
@@ -101,7 +122,7 @@ void main() {
   });
 
   testWidgets('tap another Business: enters it with its only package', (tester) async {
-    final (config, _) = await _open(tester);
+    final (config, _) = await _open(tester, workspace: true);
     await tester.tap(find.byKey(const ValueKey('drawer-biz-main-2')));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     await tester.pump(const Duration(seconds: 3));
@@ -118,7 +139,7 @@ void main() {
       'GET /api/businesses/9/packages': [
         {'id': 91, 'code': 'next_x', 'name': 'NEXT X'},
       ],
-    });
+    }, workspace: true);
     await tester.tap(find.byKey(const ValueKey('drawer-add-biz')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add-biz-create')));
@@ -137,7 +158,7 @@ void main() {
     DocFormHooks.scanBarcode = (_) async => 'https://x.test/join?code=ABC123';
     final (_, api) = await _open(tester, extra: {
       'POST /api/me/join-business': {'joined': true, 'business_id': 2},
-    });
+    }, workspace: true);
     await tester.tap(find.byKey(const ValueKey('drawer-add-biz')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add-biz-join')));
@@ -152,9 +173,9 @@ void main() {
     await _flush(tester);
   });
 
-  testWidgets('long-press: leave after confirming; members cannot delete', (tester) async {
-    final (_, api) = await _open(tester, extra: {'POST /api/me/leave-business': {'left': true}});
-    await tester.longPress(find.byKey(const ValueKey('drawer-biz-main-2')));
+  testWidgets('⋯ on a business: leave after confirming; members cannot delete', (tester) async {
+    final (_, api) = await _open(tester, extra: {'POST /api/me/leave-business': {'left': true}}, workspace: true);
+    await tester.tap(find.byKey(const ValueKey('workspace-more-2')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('biz-act-delete')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('biz-act-leave')));
@@ -165,8 +186,8 @@ void main() {
   });
 
   testWidgets('owner deletes only after typing the name', (tester) async {
-    final (_, api) = await _open(tester, role: 'owner', extra: {'DELETE /api/businesses/1': {'deleted': true}});
-    await tester.longPress(find.byKey(const ValueKey('drawer-biz-main-1')));
+    final (_, api) = await _open(tester, role: 'owner', extra: {'DELETE /api/businesses/1': {'deleted': true}}, workspace: true);
+    await tester.tap(find.byKey(const ValueKey('workspace-more-1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('biz-act-delete')));
     await tester.pumpAndSettle();
