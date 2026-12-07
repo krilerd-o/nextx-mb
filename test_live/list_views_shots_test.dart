@@ -60,6 +60,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, -500));
       await _snap(tester, 'cv_4_edit_period$s');
+      // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       if (find.byKey(const ValueKey('nx-discard-dialog')).evaluate().isNotEmpty) {
