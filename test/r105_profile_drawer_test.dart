@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nextx_mobile/core/app_config.dart';
+import 'package:nextx_mobile/core/effects.dart';
 import 'package:nextx_mobile/screens/doc_form/barcode_scan_sheet.dart' show DocFormHooks;
 import 'package:nextx_mobile/services/realtime_service.dart';
 import 'package:nextx_mobile/widgets/nx_app_header.dart' show NxHubAvatar;
@@ -77,8 +78,6 @@ void main() {
     for (final k in ['drawer-profile', 'drawer-signatures', 'drawer-notifications', 'drawer-devices', 'drawer-theme', 'drawer-settings', 'drawer-help', 'drawer-logout']) {
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
-    // Language / light-dark moved into "ธีม ภาษา และเมนู".
-    expect(find.byKey(const ValueKey('drawer-lang-th')), findsNothing);
     expect(find.byKey(const ValueKey('drawer-admin')), findsNothing, reason: 'members see no admin tools');
     expect(find.descendant(of: find.byKey(const ValueKey('drawer-devices')), matching: find.text('2')), findsOneWidget);
     // Business · package sheet.
@@ -255,5 +254,30 @@ void main() {
     expect(statusOptionOf(null).label, 'ออนไลน์');
     expect(myContactQr(name: 'A;B', email: 'a@b.c', org: 'Co'), r'MECARD:N:A\;B;EMAIL:a@b.c;ORG:Co;;');
     expect(DrawerBiz.from(null, {'id': 3, 'business_name': 'Moai Next'}).initials, 'MN');
+  });
+
+  testWidgets('quick settings in the drawer: language, light / dark, screen size, smooth mode', (tester) async {
+    final (config, _) = await _open(tester);
+    expect(find.byKey(const ValueKey('drawer-quick')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('drawer-theme-mode-dark')));
+    await tester.pumpAndSettle();
+    expect(config.themeMode, ThemeMode.dark);
+    final before = config.uiScale;
+    await tester.tap(find.byKey(const ValueKey('drawer-scale-up')));
+    await tester.pumpAndSettle();
+    expect(config.uiScale, greaterThan(before));
+    await tester.tap(find.byKey(const ValueKey('drawer-effects-lite')));
+    await tester.pumpAndSettle();
+    final lite = Effects.preference.value;
+    await tester.tap(find.byKey(const ValueKey('drawer-effects-lite')));
+    await tester.pumpAndSettle();
+    expect(Effects.preference.value, isNot(lite));
+    await tester.tap(find.byKey(const ValueKey('drawer-lang-en')));
+    await tester.pumpAndSettle();
+    expect(config.uiLocaleCode, 'en');
+    expect(find.text('Language'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('drawer-lang-th')));
+    await tester.pumpAndSettle();
+    expect(config.uiLocaleCode, 'th');
   });
 }

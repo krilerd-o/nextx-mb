@@ -302,6 +302,7 @@ class NxI {
   static const laptop = LucideIcons300.laptop;
   static const tablet = LucideIcons300.tablet;
   static const sunMoon = LucideIcons300.sunMoon;
+  static const textSize = LucideIcons300.aLargeSmall;
   static const swatchBook = LucideIcons300.swatchBook;
   static const keyRound = LucideIcons300.keyRound;
   static const lockKeyhole = LucideIcons300.lockKeyhole;

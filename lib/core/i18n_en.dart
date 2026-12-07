@@ -6667,6 +6667,16 @@ const Map<String, String> enStrings = {
   'ธุรกิจบน': 'Businesses on',
   'ออกจาก': 'Sign out of',
   'ต้องยืนยันตัวตนเพิ่มบนเซิร์ฟเวอร์นี้': 'This server needs an extra sign-in step',
+  'บัญชีของฉัน': 'My account',
+  'แอปและช่วยเหลือ': 'App and help',
+  'ข้อมูลส่วนตัว รหัสผ่าน ความปลอดภัย': 'Personal info, password, security',
+  'ติดต่อเรา · มีอะไรใหม่': 'Contact us · What\'s new',
+  'อุปกรณ์ที่เข้าใช้': 'Signed-in devices',
+  'ธีม สี และเมนู': 'Theme, colours and menus',
+  'การตั้งค่าทั้งหมด': 'All settings',
+  'รหัสเข้าร่วม ใครออนไลน์ และอื่น ๆ': 'Join codes, who\'s online and more',
+  'โหมดลื่น (เอฟเฟกต์น้อย)': 'Smooth mode (fewer effects)',
+  'รหัสผ่านและความปลอดภัย': 'Password and security',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

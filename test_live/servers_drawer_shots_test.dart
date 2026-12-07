@@ -102,6 +102,9 @@ void main() {
       final d2 = await _run(tester, config.loginOnServer(_babc, email: 'qa@example.com', password: 'x'));
       await _run(tester, config.addSpaceInBackground(baseUrl: _babc, data: d2));
       await tester.pump();
+      // A long name and email: the card wraps them instead of cutting.
+      config.debugOverrideSession(profileTestSession.copyWith(displayName: 'Krilerd Oitthanakorn', email: 'krilerd.o@aisystem.co.th', businessRole: 'admin'));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('avatar')));
       await _snap(tester, 'app_1_drawer$s');
       await tester.tap(find.byKey(const ValueKey('drawer-context')));

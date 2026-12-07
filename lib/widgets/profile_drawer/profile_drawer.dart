@@ -8,6 +8,8 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_config.dart';
+import '../../core/effects.dart';
+import '../../core/ui_font.dart' show kUiScales;
 import '../../core/account_servers.dart';
 import '../../core/app_version.dart';
 import '../../core/hub_selection.dart';
@@ -464,42 +466,53 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
 
         // ── 2. Where: business · package on this server (tap to switch).
         _ContextCard(server: server, onTap: _workspace),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
 
-        // ── 3. Menus: two quiet groups, no headings.
+        // ── 3. Quick settings: one tap, no page to open.
+        const _QuickSettings(),
+        const SizedBox(height: 14),
+
+        // ── 4. Menus.
+        const _Heading('บัญชีของฉัน'),
         _Group(children: [
-          _Item(key: const ValueKey('drawer-profile'), icon: NxI.userCircle, title: 'โปรไฟล์และความปลอดภัย', onTap: () => _route(AppRoutes.profile)),
-          _Item(key: const ValueKey('drawer-signatures'), icon: NxI.signature, title: 'ลายเซ็น', onTap: () => _push(const MySignaturesScreen())),
-          _Item(key: const ValueKey('drawer-notifications'), icon: NxI.bell, title: 'การแจ้งเตือน', onTap: () => _push(const NotificationPrefsScreen())),
+          _Item(key: const ValueKey('drawer-profile'), icon: NxI.userCircle, tint: const Color(0xFF6366F1), title: 'โปรไฟล์', subtitle: 'รหัสผ่านและความปลอดภัย', onTap: () => _route(AppRoutes.profile)),
+          _Item(key: const ValueKey('drawer-signatures'), icon: NxI.signature, tint: const Color(0xFFEC4899), title: 'ลายเซ็น', onTap: () => _push(const MySignaturesScreen())),
+          _Item(key: const ValueKey('drawer-notifications'), icon: NxI.bell, tint: const Color(0xFFF97316), title: 'การแจ้งเตือน', onTap: () => _push(const NotificationPrefsScreen())),
           _Item(
             key: const ValueKey('drawer-devices'),
             icon: NxI.monitorSmartphone,
-            title: 'อุปกรณ์',
+            tint: const Color(0xFF0EA5E9),
+            title: 'อุปกรณ์ที่เข้าใช้',
             trailing: _deviceCount == null ? null : '$_deviceCount',
             onTap: () => _route(AppRoutes.devices),
           ),
         ]),
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
+        const _Heading('แอปและช่วยเหลือ'),
         _Group(children: [
           if (s.isBusinessAdmin)
             _Item(
               key: const ValueKey('drawer-admin'),
               icon: NxI.slidersHorizontal,
+              tint: const Color(0xFF4F46E5),
               title: 'ชุดโปรแกรมผู้ดูแล',
+              subtitle: 'รหัสเข้าร่วม ใครออนไลน์ และอื่น ๆ',
               onTap: () => showAdminToolsSheet(context, host: widget.host),
             ),
-          _Item(key: const ValueKey('drawer-theme'), icon: NxI.palette, title: 'ธีม ภาษา และเมนู', onTap: () => _push(const ThemeSettingsScreen())),
-          _Item(key: const ValueKey('drawer-settings'), icon: NxI.gear, title: 'การตั้งค่า', onTap: () => _route(AppRoutes.settings)),
+          _Item(key: const ValueKey('drawer-theme'), icon: NxI.palette, tint: const Color(0xFF8B5CF6), title: 'ธีม สี และเมนู', onTap: () => _push(const ThemeSettingsScreen())),
+          _Item(key: const ValueKey('drawer-settings'), icon: NxI.gear, tint: const Color(0xFF64748B), title: 'การตั้งค่าทั้งหมด', onTap: () => _route(AppRoutes.settings)),
           _Item(
             key: const ValueKey('drawer-help'),
             icon: NxI.headset,
-            title: 'ช่วยเหลือและมีอะไรใหม่',
+            tint: const Color(0xFF10B981),
+            title: 'ช่วยเหลือ',
+            subtitle: 'ติดต่อเรา · มีอะไรใหม่',
             trailing: 'v${AppVersion.value}',
             onTap: () => showHelpSheet(context, host: widget.host),
           ),
         ]),
 
-        // ── 4. Sign out (of this server, or all of them).
+        // ── 5. Sign out (of this server, or all of them).
         const SizedBox(height: 18),
         NxLogoutButton(
           key: const ValueKey('drawer-logout'),
@@ -772,9 +785,11 @@ class _Group extends StatelessWidget {
 }
 
 class _Item extends StatelessWidget {
-  const _Item({super.key, required this.icon, required this.title, required this.onTap, this.trailing});
+  const _Item({super.key, required this.icon, required this.title, required this.onTap, required this.tint, this.subtitle, this.trailing});
   final IconData icon;
+  final Color tint;
   final String title;
+  final String? subtitle;
   final String? trailing;
   final VoidCallback onTap;
 
@@ -782,23 +797,231 @@ class _Item extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
         child: Row(children: [
-          Icon(icon, size: 20, color: cs.onSurfaceVariant),
-          const SizedBox(width: 14),
-          Expanded(child: Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500))),
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: tint.withValues(alpha: dark ? 0.22 : 0.13), borderRadius: BorderRadius.circular(11)),
+            child: Icon(icon, size: 18, color: dark ? Color.lerp(tint, Colors.white, 0.35) : tint),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+              if (subtitle != null)
+                Text(tr(subtitle!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
+          ),
           if (trailing != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: Text(trailing!, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+            Container(
+              margin: const EdgeInsets.only(left: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(999)),
+              child: Text(trailing!, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
             ),
           const SizedBox(width: 4),
           Icon(NxI.caretRight, size: 15, color: cs.outline),
         ]),
       ),
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+      child: Text(
+        tr(text),
+        style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w700, letterSpacing: 0.2),
+      ),
+    );
+  }
+}
+
+// ───────────────────────────── Quick settings ─────────────────────────────
+
+/// Language, light / dark, screen size and effects — the switches people
+/// flip often, right in the drawer (the full set stays in "ธีม สี และเมนู").
+class _QuickSettings extends StatelessWidget {
+  const _QuickSettings();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final config = context.watch<AppConfig>();
+    final scaleIdx = kUiScales.indexOf(config.uiScale);
+    Widget row(IconData icon, String label, Widget control) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(children: [
+            Icon(icon, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 10),
+            Expanded(child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
+            control,
+          ]),
+        );
+    return Container(
+      key: const ValueKey('drawer-quick'),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: theme.brightness == Brightness.dark ? 0.35 : 0.45),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(children: [
+        row(
+          NxI.languages,
+          'ภาษา',
+          _Segmented<String>(
+            value: config.uiLocaleCode,
+            keyPrefix: 'drawer-lang',
+            items: const [('th', 'TH', null), ('en', 'EN', null)],
+            onChanged: (c) {
+              HapticFeedback.selectionClick();
+              config.setUiLocaleCode(c);
+            },
+          ),
+        ),
+        row(
+          NxI.sunMoon,
+          'ธีม',
+          _Segmented<ThemeMode>(
+            value: config.themeMode,
+            keyPrefix: 'drawer-theme-mode',
+            items: const [(ThemeMode.system, null, NxI.deviceMobile), (ThemeMode.light, null, NxI.sun), (ThemeMode.dark, null, NxI.moon)],
+            onChanged: (m) {
+              HapticFeedback.selectionClick();
+              config.setThemeMode(m);
+            },
+          ),
+        ),
+        row(
+          NxI.textSize,
+          'ขนาดหน้าจอ',
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(999)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              _RoundIcon(
+                key: const ValueKey('drawer-scale-down'),
+                icon: NxI.minus,
+                onTap: scaleIdx <= 0 ? null : () => config.setUiScale(kUiScales[scaleIdx - 1]),
+              ),
+              SizedBox(
+                width: 44,
+                child: Text(
+                  '${(config.uiScale * 100).round()}%',
+                  key: const ValueKey('drawer-scale-value'),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              _RoundIcon(
+                key: const ValueKey('drawer-scale-up'),
+                icon: NxI.plus,
+                onTap: scaleIdx < 0 || scaleIdx >= kUiScales.length - 1 ? null : () => config.setUiScale(kUiScales[scaleIdx + 1]),
+              ),
+            ]),
+          ),
+        ),
+        ValueListenableBuilder<EffectsPreference>(
+          valueListenable: Effects.preference,
+          builder: (context, pref, _) {
+            final light = pref == EffectsPreference.lite || pref == EffectsPreference.off;
+            return row(
+              NxI.lightning,
+              'โหมดลื่น (เอฟเฟกต์น้อย)',
+              SizedBox(
+                height: 32,
+                child: FittedBox(
+                  child: Switch(
+                    key: const ValueKey('drawer-effects-lite'),
+                    value: light,
+                    onChanged: (v) {
+                      HapticFeedback.selectionClick();
+                      Effects.setPreference(v ? EffectsPreference.lite : EffectsPreference.auto);
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+/// Pill segments: each item is (value, text, icon) — text or icon.
+class _Segmented<T> extends StatelessWidget {
+  const _Segmented({required this.value, required this.items, required this.onChanged, required this.keyPrefix});
+  final T value;
+  final List<(T, String?, IconData?)> items;
+  final ValueChanged<T> onChanged;
+  final String keyPrefix;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(999)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final (v, text, icon) in items)
+          Semantics(
+            selected: v == value,
+            button: true,
+            child: InkWell(
+              key: ValueKey('$keyPrefix-${v is Enum ? v.name : v}'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: v == value ? null : () => onChanged(v),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                height: 30,
+                constraints: const BoxConstraints(minWidth: 36),
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: v == value ? cs.primary : Colors.transparent, borderRadius: BorderRadius.circular(999)),
+                child: text != null
+                    ? Text(text, style: theme.textTheme.labelLarge?.copyWith(color: v == value ? cs.onPrimary : cs.onSurfaceVariant, fontWeight: FontWeight.w700))
+                    : Icon(icon, size: 16, color: v == value ? cs.onPrimary : cs.onSurfaceVariant),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class _RoundIcon extends StatelessWidget {
+  const _RoundIcon({super.key, required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      customBorder: const CircleBorder(),
+      onTap: onTap == null
+          ? null
+          : () {
+              HapticFeedback.selectionClick();
+              onTap!();
+            },
+      child: SizedBox(width: 30, height: 30, child: Icon(icon, size: 16, color: onTap == null ? cs.outline : cs.onSurface)),
     );
   }
 }
@@ -969,6 +1192,10 @@ class _PackagePill extends StatelessWidget {
   }
 }
 
+/// An email that wraps after `@` (zero-width space) instead of
+/// being cut: `krilerd.o@aisystem.co.th` → `krilerd.o@` / `aisystem.co.th`.
+String breakableEmail(String email) => email.replaceAll('@', '@\u200B');
+
 class _ProfileCard extends StatelessWidget {
   const _ProfileCard({required this.presence, required this.onOpen, required this.onQr, required this.onStatus});
   final Map<String, dynamic>? presence;
@@ -1003,12 +1230,12 @@ class _ProfileCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(22),
           onTap: onOpen,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 6, 12),
+            padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Stack(clipBehavior: Clip.none, children: [
                   CircleAvatar(
-                    radius: 30,
+                    radius: 24,
                     backgroundColor: cs.primaryContainer,
                     backgroundImage: image,
                     onBackgroundImageError: image == null ? null : (_, _) {},
@@ -1021,29 +1248,53 @@ class _ProfileCard extends StatelessWidget {
                     bottom: 0,
                     child: Container(
                       key: const ValueKey('drawer-presence-dot'),
-                      width: 16,
-                      height: 16,
-                      decoration: BoxDecoration(color: st.color, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 3)),
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(color: st.color, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 2.5)),
                     ),
                   ),
                 ]),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                    // Whole name: up to two lines before it is shortened.
                     Text(
-                      [if ((s.email ?? '').isNotEmpty && s.email != name) s.email!, if (role != null) tr(role)].join(' · '),
-                      maxLines: 1,
+                      name,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.2),
                     ),
+                    if ((s.email ?? '').isNotEmpty && s.email != name) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        breakableEmail(s.email!),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
+                      ),
+                    ],
+                    if (role != null) ...[
+                      const SizedBox(height: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
+                        child: Text(tr(role), style: theme.textTheme.labelSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
+                      ),
+                    ],
                   ]),
                 ),
-                IconButton(
-                  key: const ValueKey('drawer-qr'),
-                  tooltip: tr('QR ของฉัน'),
-                  icon: const Icon(NxI.qrCode),
-                  onPressed: onQr,
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: IconButton(
+                    key: const ValueKey('drawer-qr'),
+                    tooltip: tr('QR ของฉัน'),
+                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(backgroundColor: cs.surface.withValues(alpha: 0.7)),
+                    icon: Icon(NxI.qrCode, size: 18, color: cs.onSurfaceVariant),
+                    onPressed: onQr,
+                  ),
                 ),
               ]),
               const SizedBox(height: 10),
@@ -1067,7 +1318,7 @@ class _ProfileCard extends StatelessWidget {
                             presence == null || presence!.isEmpty
                                 ? tr('บอกทีมว่าตอนนี้เป็นอย่างไร…')
                                 : [tr(st.label), if (msg.isNotEmpty) msg].join(' · '),
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium?.copyWith(color: presence == null || presence!.isEmpty ? cs.onSurfaceVariant : cs.onSurface),
                           ),
