@@ -1,0 +1,223 @@
+// Case detail like the web: overview (KPI / profile / descriptions), work
+// tree, template picker + preview, relations (manual, not CI).
+// SHOTS_DIR=/some/dir flutter test test_live/case_web_parity_shots_test.dart
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:nextx_mobile/core/app_config.dart';
+import 'package:nextx_mobile/core/session_state.dart';
+import 'package:nextx_mobile/screens/crm/entity_detail_screen.dart';
+import 'package:nextx_mobile/screens/fsm/case_work_generate_screen.dart';
+
+import '../test/support/fake_api.dart';
+import 'shots_support.dart';
+
+String _wall(Duration d) {
+  final t = DateTime.now().toUtc().add(const Duration(hours: 7)).add(d);
+  String two(int n) => '$n'.padLeft(2, '0');
+  return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+}
+
+final _case = <String, dynamic>{
+  'id': 7,
+  'case_no': 'CS-2612-0042',
+  'case_name': 'แอร์ห้องประชุมชั้น 3 ไม่เย็น',
+  'case_status': 'กำลังดำเนินการ',
+  'case_type': 'Bug',
+  'case_priority': 'High',
+  'case_received_on': 'LINE OA',
+  'case_topic': 'ระบบปรับอากาศ',
+  'smownerid': 21,
+  'customer_name': 'คุณวิภา ศรีสุข',
+  'customer_mobile': '0812345678',
+  'open_datetime': _wall(const Duration(hours: -20)),
+  'acknowledge_datetime': _wall(const Duration(hours: -19)),
+  'due_datetime': _wall(const Duration(hours: 6)),
+  'estimate_workday': 480,
+  'actual_workday': 210,
+  'case_description_open':
+      '<p>ลูกค้าแจ้งว่าแอร์ห้องประชุมชั้น 3 เปิดแล้วมีแต่ลม ไม่เย็น ตั้งแต่เช้าวันนี้<br>รุ่น Daikin FTKC24 ติดตั้งปี 2023 · มีประชุมใหญ่พรุ่งนี้ 10:00</p>',
+};
+
+final _tree = {
+  'epics': [
+    {'id': 1, 'title': 'CS-2612-0042 · ซ่อมแอร์ห้องประชุม', 'board_id': 3, 'board_code': 'SV', 'item_no': 'SV-118', 'status_name': 'กำลังทำ', 'status_color': '#3B82F6'},
+  ],
+  'tasks': [
+    {'id': 11, 'type': 'task', 'epic_id': 1, 'board_id': 3, 'item_no': 'SV-119', 'title': 'ตรวจหน้างานและวัดแรงดันน้ำยา', 'assignee_id': 21, 'status_name': 'เสร็จ', 'status_color': '#10B981', 'status_is_done': 1},
+    {'id': 12, 'type': 'task', 'epic_id': 1, 'board_id': 3, 'item_no': 'SV-120', 'title': 'เปลี่ยนคาปาซิเตอร์คอมเพรสเซอร์', 'assignee_id': 22, 'status_name': 'กำลังทำ', 'status_color': '#3B82F6'},
+    {'id': 13, 'type': 'subtask', 'parent_id': 12, 'epic_id': 1, 'board_id': 3, 'item_no': 'SV-121', 'title': 'เบิกอะไหล่จากคลัง', 'assignee_id': 22, 'status_name': 'เสร็จ', 'status_color': '#10B981', 'status_is_done': 1},
+    {'id': 14, 'type': 'subtask', 'parent_id': 12, 'epic_id': 1, 'board_id': 3, 'item_no': 'SV-122', 'title': 'ทดสอบหลังเปลี่ยน 30 นาที', 'assignee_id': 22, 'status_name': 'รอทำ', 'status_color': '#94A3B8'},
+    {'id': 15, 'type': 'bug', 'epic_id': 1, 'board_id': 3, 'item_no': 'SV-123', 'title': 'ท่อน้ำทิ้งรั่วซึมใต้ฝ้า', 'assignee_id': 23, 'status_name': 'รอทำ', 'status_color': '#94A3B8'},
+    {'id': 16, 'type': 'task', 'epic_id': 1, 'board_id': 3, 'item_no': 'SV-124', 'title': 'สรุปรายงานและปิดงานกับลูกค้า', 'assignee_id': 21, 'status_name': 'รอทำ', 'status_color': '#94A3B8'},
+  ],
+  'board_ids': [3],
+  'progress': {'total': 7, 'done': 2, 'percent': 29},
+};
+
+Map<String, Object?> _replies() => {
+      'GET /api/entity/case/7': _case,
+      'GET /api/entity/case/7/comments': {'list': []},
+      'GET /api/entity/case/7/tags': {'list': []},
+      'GET /api/tags': {'list': []},
+      'GET /api/fields/case': {'list': [], 'picklists': {}},
+      'GET /api/entity/case/7/work-tree': _tree,
+      'GET /api/entity/case/7/worklogs': {'list': [
+        {'id': 1, 'time_spent_minutes': 90, 'user_name': 'สมชาย ช่างใหญ่', 'work_description': 'ตรวจหน้างาน วัดแรงดันน้ำยาปกติ คาปาซิเตอร์บวม', 'started_at': _wall(const Duration(hours: -18))},
+        {'id': 2, 'time_spent_minutes': 45, 'user_name': 'มานะ ใจดี', 'work_description': 'เบิกอะไหล่', 'started_at': _wall(const Duration(hours: -3))},
+      ]},
+      'GET /api/entity/case/7/status-events': {'list': []},
+      'GET /api/entity/case/7/related': {'groups': [
+        {'key': 'accounts', 'items': [{'id': 4, 'module': 'account', 'title': 'บริษัท สยามพลัส จำกัด', 'subtitle': 'AC-0004', 'status': 'Active'}]},
+        {'key': 'contacts', 'items': [{'id': 9, 'module': 'contact', 'title': 'วิภา ศรีสุข', 'subtitle': '081-234-5678', 'role': 'ผู้ดูแลอาคาร'}]},
+        {'key': 'activities', 'items': [
+          {'id': 8, 'module': 'activity', 'title': 'นัดเข้าตรวจหน้างาน', 'activitytype': 'Meeting', 'date_start': _wall(const Duration(hours: -19)), 'status': 'Held'},
+          {'id': 10, 'module': 'activity', 'title': 'นัดเปลี่ยนอะไหล่', 'activitytype': 'Meeting', 'date_start': _wall(const Duration(hours: 2)), 'status': 'Planned'},
+        ]},
+        {'key': 'contracts', 'items': [{'id': 12, 'module': 'service_contract', 'title': 'สัญญา MA ระบบปรับอากาศ 2026', 'subtitle': 'SC-0012', 'status': 'Active'}]},
+        {'key': 'files', 'items': [{'id': 31, 'module': 'file', 'title': 'รูปหน้างาน-คอมเพรสเซอร์.jpg', 'subtitle': 'image/jpeg', 'created_at': _wall(const Duration(hours: -18))}]},
+      ]},
+      'GET /api/entity/case/7/related-mails': {'list': [
+        {'message_external_id': 'm1', 'subject': 'แจ้งซ่อม: แอร์ห้องประชุมชั้น 3', 'from_name': 'วิภา ศรีสุข', 'link_kind': 'opened_from', 'sent_at': _wall(const Duration(hours: -20))},
+      ]},
+      'GET /api/field-service/case-sla/calendar': {'hours': {'weekdays': [0, 1, 2, 3, 4, 5, 6], 'start': '00:00', 'end': '23:59'}, 'holidays': [], 'matrix': {}},
+      'GET /api/users': {'list': [
+        {'user_id': 3, 'display_name': 'กมล ผู้จัดการ'},
+        {'user_id': 21, 'display_name': 'สมชาย ช่างใหญ่'},
+        {'user_id': 22, 'display_name': 'มานะ ใจดี'},
+        {'user_id': 23, 'display_name': 'สดใส รักงาน'},
+      ]},
+      'GET /api/review/case/7': {'data': null},
+      'GET /api/case-work-templates/categories': {'list': [
+        {'code': 'onsite', 'name': 'งานซ่อมหน้างาน'},
+        {'code': 'pm', 'name': 'บำรุงรักษา (PM)'},
+      ]},
+      'GET /api/case-work-templates': {'list': [
+        {
+          'id': 5,
+          'name': 'ซ่อมแอร์หน้างาน (มาตรฐาน)',
+          'description': 'ตรวจ → เปลี่ยนอะไหล่ → ทดสอบ → ปิดงาน',
+          'category': 'onsite',
+          'default_board_id': 3,
+          'stats': {'epic': 1, 'task': 3, 'subtask': 2, 'checklist': 4},
+          'tree': [
+            {'key': 'e1', 'type': 'epic', 'title': '{{case_no}} · ซ่อมแอร์', 'children': [
+              {'key': 't1', 'type': 'task', 'title': 'ตรวจหน้างาน', 'children': [
+                {'key': 'c1', 'type': 'checklist', 'title': 'วัดแรงดันน้ำยา'},
+                {'key': 'c2', 'type': 'checklist', 'title': 'ตรวจคาปาซิเตอร์'},
+              ]},
+              {'key': 't2', 'type': 'task', 'title': 'เปลี่ยนอะไหล่', 'children': [
+                {'key': 's1', 'type': 'subtask', 'title': 'เบิกอะไหล่'},
+                {'key': 's2', 'type': 'subtask', 'title': 'ทดสอบหลังเปลี่ยน'},
+              ]},
+              {'key': 't3', 'type': 'task', 'title': 'ปิดงานกับ {{customer_name}}'},
+            ]},
+          ],
+        },
+        {'id': 6, 'name': 'PM รายไตรมาส', 'category': 'pm', 'stats': {'epic': 1, 'task': 4}, 'tree': []},
+        {'id': 7, 'name': 'ติดตั้งใหม่', 'category': 'onsite', 'stats': {'epic': 1, 'task': 5, 'checklist': 6}, 'tree': []},
+      ]},
+      'GET /api/boards': {'list': [{'id': 3, 'name': 'Service Desk', 'code': 'SV'}]},
+    };
+
+void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => Directory.systemTemp.path,
+    );
+    await loadShotFonts();
+  });
+
+  Future<void> run(WidgetTester tester, Widget screen, String name, {bool dark = false, Size size = const Size(400, 860), Future<void> Function()? then}) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    final c = AppConfig();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+    c.debugOverrideSession(const SessionState(accessToken: 't', userId: '3', businessId: '1', businessRole: 'admin', businessName: 'บริษัท เน็กซ์ เทรดดิ้ง', displayName: 'กมล', menusLoaded: true, menuKeys: ['case', 'workspace']));
+    shotAdapter = FakeNextxAdapter(_replies());
+    c.apiClient.debugSetHttpAdapter(shotAdapter);
+    await tester.pumpWidget(shotApp(screen, c, dark: dark));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    if (then != null) await then();
+    await shot(tester, name);
+    await tester.pumpWidget(const SizedBox());
+    await settleFrames(tester, 40, 100);
+  }
+
+  Future<void> frames(WidgetTester tester, [int n = 10]) async {
+    for (var i = 0; i < n; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  Future<void> scrollBy(WidgetTester tester, double dy) async {
+    await tester.drag(find.byType(Scrollable).first, Offset(0, -dy));
+    await frames(tester, 8);
+  }
+
+  Widget detail() => const EntityDetailScreen(module: 'case', row: {'id': 7});
+
+  Future<void> tab(WidgetTester tester, String id) async {
+    final f = find.byKey(ValueKey('detail-tab-$id'));
+    await tester.ensureVisible(f);
+    await tester.tap(f);
+    await frames(tester, 14);
+  }
+
+  testWidgets('case web parity shots', (tester) async {
+    for (final dark in [false, true]) {
+      final s = dark ? '_dark' : '';
+      await run(tester, detail(), 'case_1_overview$s', dark: dark, size: const Size(400, 1400), then: () => scrollBy(tester, 250));
+      await run(tester, detail(), 'case_2_overview_more$s', dark: dark, size: const Size(400, 1400), then: () => scrollBy(tester, 1350));
+      await run(tester, detail(), 'case_3_work$s', dark: dark, size: const Size(400, 1100), then: () async {
+        await tab(tester, '2');
+        await scrollBy(tester, 280);
+      });
+      await run(tester, detail(), 'case_4_work_menu$s', dark: dark, size: const Size(400, 1100), then: () async {
+        await tab(tester, '2');
+        await scrollBy(tester, 280);
+        await tester.tap(find.byKey(const ValueKey('case-work-menu-task-12')));
+        await frames(tester, 8);
+      });
+      await run(tester, const CaseWorkGenerateScreen(caseId: '7', row: {..._caseStatic}), 'case_5_template_pick$s', dark: dark);
+      await run(tester, const CaseWorkGenerateScreen(caseId: '7', row: {..._caseStatic}), 'case_6_template_preview$s', dark: dark, then: () async {
+        await tester.tap(find.byKey(const ValueKey('case-work-tpl-5')));
+        await frames(tester, 10);
+      });
+      await run(tester, detail(), 'case_7_related$s', dark: dark, size: const Size(400, 1300), then: () async {
+        await tab(tester, '3');
+        await scrollBy(tester, 280);
+      });
+      await run(tester, detail(), 'case_8_detail_timelog$s', dark: dark, size: const Size(400, 1100), then: () async {
+        await tab(tester, '1');
+        await tester.tap(find.byKey(const ValueKey('case-worklogs-fold')));
+        await frames(tester, 6);
+        await scrollBy(tester, 280);
+      });
+    }
+  });
+}
+
+const _caseStatic = <String, dynamic>{
+  'id': 7,
+  'case_no': 'CS-2612-0042',
+  'case_name': 'แอร์ห้องประชุมชั้น 3 ไม่เย็น',
+  'customer_name': 'คุณวิภา ศรีสุข',
+  'smownerid': 21,
+  'open_datetime': '2026-12-06 09:30',
+  'due_datetime': '2026-12-08 17:00',
+};

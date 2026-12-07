@@ -71,6 +71,10 @@ extension _EntityDock on _EntityDetailScreenState {
 
   /// Scroll to a section of the primary tab (switching to it first).
   void _dockScroll(String id) {
+    if (widget.module == 'case' && id == 'related') {
+      _goTab('related');
+      return;
+    }
     final key = _dockAnchors[id] ?? _jobSections[id];
     if (!_wide && _tabsResolved() != _primaryTab) _goTab(_primaryTab);
     WidgetsBinding.instance.addPostFrameCallback((_) {

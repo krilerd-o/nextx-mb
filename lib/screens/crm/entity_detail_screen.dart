@@ -50,6 +50,9 @@ import '../docs/document_preview.dart';
 import '../docs/document_tab.dart';
 import '../../core/deal_stage.dart';
 import '../fsm/contract_flows.dart';
+import '../fsm/case_overview_tab.dart';
+import '../fsm/case_relations_tab.dart';
+import '../fsm/case_work_tab.dart';
 import '../fsm/service_more.dart';
 import 'entity_share_sheet.dart';
 import '../fsm/inspection_lines.dart';
@@ -141,7 +144,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   bool _jBusy = false;
 
   /// Current tab id (tabs differ per module / journey).
-  late String _tabId = widget.initialTab ?? (widget.module == 'inspection' ? 'insp-summary' : 'info');
+  late String _tabId = widget.initialTab ?? (widget.module == 'inspection' ? 'insp-summary' : (widget.module == 'case' ? 'overview' : 'info'));
 
   /// Comments tab: composer state (sticky at the bottom while the tab is open).
   late final NxCommentsController _commentsCtl;
@@ -345,7 +348,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   /// Tabs: (id, label). Journey pages are shorter and start at "สรุป".
   /// Wide (tablet / unfolded) layout: the primary tab sits in the left pane.
   bool _wide = false;
-  String get _primaryTab => _journey ? 'summary' : (widget.module == 'inspection' ? 'insp-summary' : 'info');
+  String get _primaryTab => _journey ? 'summary' : (widget.module == 'inspection' ? 'insp-summary' : (widget.module == 'case' ? 'overview' : 'info'));
 
   List<(String, String)> _tabs() {
     final all = _allTabs();
@@ -365,6 +368,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     if (_journey && widget.module == 'quotation') {
       return [('summary', 'สรุป'), ...doc, ('lines', 'รายการ'), ('approval', 'อนุมัติ'), ('activities', 'กิจกรรม'), ('info', 'ข้อมูล'), ('comments', comments), ('history', 'ประวัติ')];
     }
+    if (widget.module == 'case') {
+      // The web's case tabs (caseDetailTabConfig.js).
+      return [('overview', 'ภาพรวม'), ('info', 'รายละเอียด'), ('work', 'งาน'), ('related', 'เกี่ยวข้อง'), ('review', 'รีวิว'), ('history', 'ไทม์ไลน์'), ('comments', 'ความคิดเห็น')];
+    }
     return [if (widget.module == 'inspection') ...[('insp-summary', 'สรุป'), ('checklist', 'รายการตรวจ')], ('info', 'ข้อมูล'), ...doc, ('comments', comments), if (widget.module != 'activity') ('activities', 'กิจกรรม'), ('history', 'ประวัติ')];
   }
 
@@ -373,6 +380,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
 
   /// Case watchers: whether I follow this case (server supports cases only).
   bool? _following;
+  Future<Map<String, String>>? _caseUsers;
 
   Future<void> _loadFollow() async {
     try {
@@ -755,7 +763,6 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     final steps = caseSteps();
     final idx = caseStepIndex(st);
     final options = [for (final s in steps) (value: s.id, label: s.label), if (cancelled) (value: CaseStatus.cancelled, label: tr('ยกเลิก'))];
-    final actions = caseActions(st);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -782,29 +789,6 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
             label: Text(tr('ประวัติสถานะ')),
           ),
         ),
-        if (actions.isNotEmpty) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final a in actions)
-                a == 'cancel'
-                    ? OutlinedButton.icon(
-                        key: ValueKey('case-btn-$a'),
-                        style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFE11D48)),
-                        onPressed: () => _caseAction(a),
-                        icon: const Icon(NxI.x, size: 16),
-                        label: Text(caseActionLabel(a)),
-                      )
-                    : (a == actions.first ? FilledButton.icon : FilledButton.tonalIcon)(
-                        key: ValueKey('case-btn-$a'),
-                        onPressed: () => _caseAction(a),
-                        icon: Icon(switch (a) { 'accept' => NxI.check, 'close' => NxI.flag, 'wait' => NxI.pause, 'resume' => NxI.play, _ => NxI.arrowRight }, size: 16),
-                        label: Text(caseActionLabel(a)),
-                      ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -1001,6 +985,21 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
               key: ValueKey(bodyTab),
               child: switch (bodyTab) {
                 'summary' => _journeySummary(canEdit, session),
+                'overview' => CaseOverviewTab(
+                  key: ValueKey('case-overview-$_id'),
+                  caseId: _id,
+                  row: {..._row, 'id': _id},
+                  canEdit: canEdit && loggedIn,
+                  onAction: _caseAction,
+                  onGoTab: _goTab,
+                  onOpen: _openRecord,
+                  onChanged: _reload,
+                  reviewAnchor: _dockAnchors['review'],
+                  mandayAnchor: _dockAnchors['manday'],
+                ),
+                'work' => CaseWorkPanel(key: ValueKey('case-work-$_id'), caseId: _id, row: {..._row, 'id': _id}, canEdit: canEdit && loggedIn),
+                'related' => CaseRelationsPanel(caseId: _id, row: {..._row, 'id': _id}, canEdit: canEdit && loggedIn, onOpen: _openRecord, onChanged: _reload),
+                'review' => ReviewSummarySection(module: widget.module, id: _id, reloadToken: _row['modifiedtime'], canEdit: canEdit),
                 'document' => RecordDocumentTab(
                   key: ValueKey('doc-tab-${widget.module}-$_id-${_row['modifiedtime'] ?? ''}'),
                   module: widget.module,
@@ -1070,8 +1069,24 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                       const SizedBox(height: 12),
                     ],
                     ..._fieldSections(canEdit: canEdit && loggedIn, statusKey: statusKey),
+                    // Case: ลงเวลาและประวัติสถานะ; work / relations / review have their own tabs.
+                    if (widget.module == 'case' && _id.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      FutureBuilder<Map<String, String>>(
+                        future: _caseUsers ??= caseUserNames(context.read<AppConfig>().apiClient),
+                        builder: (context, snap) => CaseTimeLogCard(
+                          caseId: _id,
+                          row: _row,
+                          canEdit: canEdit && loggedIn,
+                          users: snap.data ?? const {},
+                          onChanged: _reload,
+                          title: 'ลงเวลาและประวัติสถานะ',
+                          statusHistory: true,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
-                    EntityOpsSection(
+                    if (widget.module != 'case') EntityOpsSection(
                       module: widget.module,
                       id: _id,
                       row: _row,
@@ -1083,7 +1098,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                       },
                     ),
                     // Customer review + QA of a case (and a job outside the journey summary).
-                    if ((widget.module == 'case' || (widget.module == 'job' && !_journey)) && _id.isNotEmpty && loggedIn)
+                    if (widget.module == 'job' && !_journey && _id.isNotEmpty && loggedIn)
                       KeyedSubtree(
                         key: _dockAnchors['review'],
                         child: ReviewSummarySection(module: widget.module, id: _id, reloadToken: _row['modifiedtime'], canEdit: canEdit, margin: const EdgeInsets.only(top: 12)),
@@ -1279,6 +1294,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     'checklist': NxI.listChecks,
     'insp-summary': NxI.chartPie,
     'document': NxI.fileText,
+    'overview': NxI.sparkle,
+    'work': NxI.kanban,
+    'related': NxI.link,
+    'review': NxI.star,
   };
 
   Widget _tabBar() {

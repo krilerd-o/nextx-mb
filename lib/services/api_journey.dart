@@ -261,13 +261,68 @@ extension JourneyApi on ApiClient {
       _dataMap(await _send('POST', '/api/entity/service_contract/$id/manday/transfer-to-account', data: body));
 
   // --- Case / Job → Workspace --------------------------------------------
-  Future<List<Map<String, dynamic>>> getCaseWorkTemplates() async {
-    final env = await _send('GET', '/api/case-work-templates', query: {'active': '1'});
+  Future<List<Map<String, dynamic>>> getCaseWorkTemplates({String? category}) async {
+    final env = await _send('GET', '/api/case-work-templates', query: {'active': '1', if (category != null && category != 'all') 'category': category});
     final d = env['data'];
     return extractMapList(d is Map ? d['list'] : d);
   }
   Future<Map<String, dynamic>> generateCaseWork(String caseId, Map<String, dynamic> body) async =>
       _dataMap(await _send('POST', '/api/entity/case/$caseId/generate-work', data: body));
+
+  /// Template categories: `{code, name, name_en}` rows.
+  Future<List<Map<String, dynamic>>> getCaseWorkTemplateCategories() async {
+    final env = await _send('GET', '/api/case-work-templates/categories');
+    final d = env['data'];
+    return extractMapList(d is Map ? d['list'] : d);
+  }
+
+  /// Every Workspace item of a case, like the web's work box:
+  /// `{epics, tasks, board_ids, progress: {total, done, percent}}`.
+  Future<Map<String, dynamic>> getCaseWorkTree(String caseId) async =>
+      _dataMap(await _send('GET', '/api/entity/case/$caseId/work-tree', query: {'fields': 'lite'}));
+
+  /// The case's service board + epic (created when missing).
+  Future<Map<String, dynamic>> ensureCaseWork(String caseId) async =>
+      _dataMap(await _send('POST', '/api/entity/case/$caseId/ensure-work'));
+
+  /// Unlink one item (`scope: item`) or it with its children (`scope: set`).
+  Future<Map<String, dynamic>> unlinkCaseWork(String caseId, {required String kind, required String id, required String scope}) async =>
+      _dataMap(await _send('POST', '/api/entity/case/$caseId/work-unlink', data: {'item_kind': kind, 'item_id': int.tryParse(id) ?? id, 'scope': scope}));
+
+  /// Link an existing epic / task (and its subtasks) to a case.
+  Future<void> linkWorkspaceItemToCase(String boardId, String kind, String id, String caseId) async =>
+      _send('POST', '/api/boards/$boardId/${kind == 'epic' ? 'epics' : 'tasks'}/$id/cases', data: {'case_id': int.tryParse(caseId) ?? caseId});
+
+  /// Time logged on a case, newest first.
+  Future<List<Map<String, dynamic>>> getCaseWorklogs(String caseId, {int limit = 50}) async {
+    final env = await _send('GET', '/api/entity/case/$caseId/worklogs', query: {'limit': '$limit'});
+    final d = env['data'];
+    return extractMapList(d is Map ? d['list'] : d);
+  }
+
+  /// `{time_spent_minutes, time_remaining_minutes?, work_description?, started_at?}`.
+  Future<Map<String, dynamic>> addCaseWorklog(String caseId, Map<String, dynamic> body) async =>
+      _dataMap(await _send('POST', '/api/entity/case/$caseId/worklogs', data: body));
+
+  /// Sum the board worklogs of the case's work into `actual_workday`.
+  Future<Map<String, dynamic>> recomputeCaseActualWorkday(String caseId) async =>
+      _dataMap(await _send('POST', '/api/entity/case/$caseId/recompute-actual-workday'));
+
+  /// Emails linked to a case (opened from / commented from / child of thread).
+  Future<List<Map<String, dynamic>>> getCaseRelatedMails(String caseId) async {
+    final env = await _send('GET', '/api/entity/case/$caseId/related-mails');
+    final d = env['data'];
+    return extractMapList(d is Map ? d['list'] : d);
+  }
+
+  /// Case relation boxes: link (`{id}` / `{file_id}`) and unlink.
+  Future<void> addCaseRelation(String caseId, String kind, Map<String, dynamic> body) async =>
+      _send('POST', '/api/entity/case/$caseId/relations/$kind', data: body);
+  Future<void> removeCaseRelation(String caseId, String kind, String targetId) async =>
+      _send('DELETE', '/api/entity/case/$caseId/relations/$kind/$targetId');
+
+  /// Business SLA calendar: `{hours: {weekdays, start, end}, holidays: [...], matrix}`.
+  Future<Map<String, dynamic>> getCaseSlaCalendar() async => _dataMap(await _send('GET', '/api/field-service/case-sla/calendar'));
   Future<Map<String, dynamic>> createCaseWorkspaceTask(String caseId, {required int boardId, String? title}) async =>
       _dataMap(await _send('POST', '/api/field-service/cases/$caseId/workspace-task', data: {'board_id': boardId, if (title != null && title.isNotEmpty) 'title': title}));
   Future<Map<String, dynamic>> createJobWorkspace(String jobId, {required int boardId, required String mode, String? title}) async =>
