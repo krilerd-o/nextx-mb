@@ -567,13 +567,18 @@ class ApiClient {
 
   /// Devices signed in to this account (`GET /api/me/sessions`, feature `device_sessions`).
   /// `unavailable` = the server has no session table yet (needs an update).
-  Future<({List<Map<String, dynamic>> list, String? currentSid, bool unavailable})> getDeviceSessions() async {
-    final env = await _send('GET', '/api/me/sessions');
+  /// `GET /api/me/sessions` — signed-in devices; with [history] also every
+  /// sign-in of the last 90 days, signed-out ones included (`history` is null
+  /// on servers that do not send it).
+  Future<({List<Map<String, dynamic>> list, String? currentSid, bool unavailable, List<Map<String, dynamic>>? history})> getDeviceSessions({bool history = false}) async {
+    final env = await _send('GET', '/api/me/sessions', query: history ? const {'history': '1'} : null);
     final data = env['data'];
+    final h = data is Map ? data['history'] : null;
     return (
       list: extractMapList(data),
       currentSid: data is Map ? data['current_sid']?.toString() : null,
       unavailable: data is Map && (data['unavailable'] == true || data['available'] == false),
+      history: h is List ? extractMapList(h) : null,
     );
   }
 

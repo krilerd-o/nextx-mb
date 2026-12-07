@@ -6685,6 +6685,21 @@ const Map<String, String> enStrings = {
   'ทุกอุปกรณ์ รวมเครื่องนี้': 'Every device, this one included',
   'ทุกเครื่องต้องเข้าสู่ระบบใหม่': 'Every device must sign in again',
   'แตะเพื่อดูรายการ': 'Tap to see the list',
+  'กำลังใช้': 'Active',
+  'ยังดูประวัติไม่ได้': 'History not available yet',
+  'ระบบ MOAI NEXT ของพื้นที่ทำงานนี้ยังไม่ส่งประวัติการเข้าสู่ระบบ (ต้องอัปเดตเซิร์ฟเวอร์)': 'This workspace\'s MOAI NEXT server doesn\'t send sign-in history yet (server update needed)',
+  'ยังไม่มีประวัติการเข้าสู่ระบบ': 'No sign-in history yet',
+  'ไม่พบรายการที่ตรงกับตัวกรอง': 'Nothing matches these filters',
+  'มีการเข้าสู่ระบบจากเครื่องอื่น': 'Signed in on another device',
+  'เกินจำนวนเครื่องที่ใช้ได้': 'Device limit reached',
+  'ไม่ได้ใช้งานนาน': 'Inactive too long',
+  'ผู้ดูแลให้ออกจากระบบ': 'Signed out by an admin',
+  'ออกจากระบบเอง': 'Signed out',
+  'ไม่ทราบวัน': 'Unknown day',
+  'ออกจากระบบเมื่อ': 'Signed out at',
+  'สาเหตุ': 'Reason',
+  'ใช้งานครั้งสุดท้าย': 'Last used',
+  'ยังใช้อยู่': 'Still signed in',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7583,4 +7598,7 @@ const Map<String, String> enHistory = {
   'ออกจากระบบ {} เครื่อง · เครื่องนี้ใช้ต่อได้': 'Sign out {} devices · this one stays signed in',
   'ออกจากระบบทั้งหมด ({})': 'Sign out all ({})',
   'เข้าสู่ระบบ {} ครั้ง': 'Signed in {} times',
+  'แสดง {} จาก {} ครั้ง · 90 วันล่าสุด': 'Showing {} of {} sign-ins · last 90 days',
+  'เข้าสู่ระบบ {} ครั้ง · 90 วันล่าสุด': '{} sign-ins · last 90 days',
+  'แสดงเพิ่มอีก {} ครั้ง': 'Show {} more',
 };

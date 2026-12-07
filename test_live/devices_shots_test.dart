@@ -37,6 +37,17 @@ Map<String, Object?> _replies() => {
           for (var n = 0; n < 9; n++)
             {'sid': 'o$n', 'client': n.isEven ? 'mobile' : 'web', 'platform': n.isEven ? 'ios' : 'windows', 'device_name': n.isEven ? 'iPhone' : null, 'user_agent': _chrome, 'ip': '10.9.0.$n', 'app_version': n.isEven ? '0.9.${n}+2$n' : null, 'last_seen_at': _ago(Duration(days: 9 + n))},
         ],
+        'history': [
+          {'sid': 'me', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1+14', 'ip': '183.89.11.219', 'created_at': _ago(const Duration(hours: 2)), 'current': true},
+          {'sid': 'c1', 'client': 'web', 'platform': 'windows', 'user_agent': _chrome, 'ip': '183.89.11.10', 'created_at': _ago(const Duration(hours: 5))},
+          {'sid': 'x1', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1+13', 'ip': '183.89.11.219', 'created_at': _ago(const Duration(hours: 9)), 'ended': true, 'ended_at': _ago(const Duration(hours: 2)), 'ended_reason': 'replaced'},
+          {'sid': 'e1', 'client': 'web', 'platform': 'windows', 'user_agent': _edge, 'ip': '183.89.11.10', 'created_at': _ago(const Duration(days: 1, hours: 1))},
+          {'sid': 'x2', 'client': 'web', 'platform': 'macos', 'user_agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit Safari/605.1', 'ip': '49.228.5.77', 'created_at': _ago(const Duration(days: 1, hours: 6)), 'ended': true, 'ended_at': _ago(const Duration(days: 1, hours: 4)), 'ended_reason': 'logout'},
+          {'sid': 'i1', 'client': 'mobile', 'platform': 'ios', 'device_name': 'iPhone', 'app_version': '1.0.0+334', 'ip': '110.164.2.8', 'created_at': _ago(const Duration(days: 3))},
+          {'sid': 'x3', 'client': 'mobile', 'platform': 'ios', 'device_name': 'iPhone', 'app_version': '1.0.0+330', 'ip': '110.164.2.8', 'created_at': _ago(const Duration(days: 4)), 'ended': true, 'ended_at': _ago(const Duration(days: 3)), 'ended_reason': 'limit'},
+          {'sid': 'x4', 'client': 'web', 'platform': 'windows', 'user_agent': _chrome, 'ip': '10.9.0.4', 'created_at': _ago(const Duration(days: 12)), 'ended': true, 'ended_at': _ago(const Duration(days: 11)), 'ended_reason': 'admin'},
+          {'sid': 'x5', 'client': 'mobile', 'platform': 'android', 'device_name': 'Google sdk_gphone64_arm64', 'app_version': '1.0.0+9', 'created_at': _ago(const Duration(days: 45)), 'ended': true, 'ended_at': _ago(const Duration(days: 14)), 'ended_reason': 'idle'},
+        ],
       },
       'GET /api/notifications/devices': {
         'items': [
@@ -79,6 +90,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('dev-push')));
       await _snap(tester, 'devices_3_push$s');
+      await tester.tapAt(const Offset(200, 30));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dev-tab-history')));
+      await _snap(tester, 'devices_4_history$s');
+      await tester.tap(find.byKey(const ValueKey('dev-hf-ended')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dev-hf-week')));
+      await _snap(tester, 'devices_5_history_filtered$s');
+      await tester.tap(find.byKey(const ValueKey('dev-history-x1')));
+      await _snap(tester, 'devices_6_history_detail$s');
     });
   }
 }
