@@ -101,7 +101,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('dev-search')), '');
     await tester.pumpAndSettle();
 
-    expect(find.text('ออกจากระบบเครื่องที่ไม่ได้ใช้เกิน 30 วัน (30)'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('dev-revoke-idle')), matching: find.text('ออกจากระบบ 30 เครื่อง')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('dev-revoke-idle')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
@@ -133,12 +133,17 @@ void main() {
       'GET /api/me/sessions': _sessions(),
       'DELETE /api/me/sessions/web1': {'revoked': 'web1'},
     }, size: const Size(430, 2400));
-    await tester.tap(find.byKey(const ValueKey('dev-kick-web1')));
+    // Row → details → sign out (no red icon on every row).
+    await tester.tap(find.byKey(const ValueKey('dev-row-web1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dev-detail-kick-web1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dev-confirm-cancel')));
     await tester.pumpAndSettle();
     expect(api.callKeys, isNot(contains('DELETE /api/me/sessions/web1')));
-    await tester.tap(find.byKey(const ValueKey('dev-kick-web1')));
+    await tester.tap(find.byKey(const ValueKey('dev-row-web1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dev-detail-kick-web1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
     await tester.pumpAndSettle();
@@ -150,7 +155,7 @@ void main() {
       'GET /api/me/sessions': _sessions(),
       'POST /api/me/sessions/revoke-others': {'ok': true},
     }, size: const Size(430, 2400));
-    expect(find.text('ออกจากระบบอุปกรณ์อื่นทั้งหมด (2)'), findsOneWidget);
+    expect(find.text('ออกจากระบบ 2 เครื่อง · เครื่องนี้ใช้ต่อได้'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('dev-revoke-others')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
@@ -175,5 +180,142 @@ void main() {
     expect(find.byKey(const ValueKey('dev-this-device')), findsOneWidget);
     expect(find.byKey(const ValueKey('dev-unavailable')), findsOneWidget);
     expect(find.byKey(const ValueKey('dev-error')), findsNothing);
+  });
+
+  test('same device signed in more than once is one entry; two PCs on Chrome stay two', () {
+    final l = <Map<String, dynamic>>[
+      {'sid': 'h1', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1+14'},
+      {'sid': 'h2', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1+14'},
+      {'sid': 'h3', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.0+9'},
+      {'sid': 'c1', 'client': 'web', 'platform': 'windows', 'user_agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36', 'ip': '1.1.1.1'},
+      {'sid': 'c2', 'client': 'web', 'platform': 'windows', 'user_agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36', 'ip': '2.2.2.2'},
+    ];
+    final m = mergeSameDevices(l);
+    expect(m.map((e) => e.map((s) => s['sid']).toList()).toList(), [
+      ['h1', 'h2'],
+      ['h3'],
+      ['c1'],
+      ['c2'],
+    ]);
+  });
+
+  testWidgets('a device signed in twice: one row ×2, sheet lists both, sign out one or all', (tester) async {
+    final (_, api) = await pumpProfilePage(tester, const DevicesScreen(), {
+      'GET /api/me/sessions': {
+        'current_sid': 'me',
+        'list': [
+          {'sid': 'me', 'client': 'mobile', 'platform': 'android', 'device_name': 'Pixel 8', 'last_seen_at': _isoAgo(Duration.zero), 'current': true},
+          {'sid': 'h1', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1', 'last_seen_at': _isoAgo(const Duration(hours: 1))},
+          {'sid': 'h2', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1', 'last_seen_at': _isoAgo(const Duration(hours: 2))},
+        ],
+      },
+      'DELETE /api/me/sessions/h1': {'revoked': 'h1'},
+      'DELETE /api/me/sessions/h2': {'revoked': 'h2'},
+    }, size: const Size(430, 2400));
+    expect(find.byKey(const ValueKey('dev-row-h1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dev-row-h2')), findsNothing);
+    expect(find.text('×2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dev-row-h1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-kick-h1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dev-kick-h2')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dev-sessions-kick-h1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
+    await tester.pumpAndSettle();
+    expect(callCount(api, 'DELETE /api/me/sessions/h1'), 1);
+    expect(callCount(api, 'DELETE /api/me/sessions/h2'), 1);
+  });
+  test('history capsules combine: time, app / web, still in / ended; reasons and day labels', () {
+    final now = DateTime(2026, 12, 7, 15);
+    final list = <Map<String, dynamic>>[
+      {'sid': 'a', 'client': 'mobile', 'created_at': '2026-12-07T01:00:00Z'},
+      {'sid': 'b', 'client': 'web', 'created_at': '2026-12-05T01:00:00Z', 'ended': true, 'ended_reason': 'replaced'},
+      {'sid': 'c', 'client': 'mobile', 'created_at': '2026-11-20T01:00:00Z', 'revoked_at': '2026-11-21T01:00:00Z', 'revoked_reason': 'idle'},
+      {'sid': 'd', 'client': 'web', 'created_at': '2026-09-20T01:00:00Z', 'ended': true},
+    ];
+    List<String> ids(List<Map<String, dynamic>> l) => [for (final s in l) s['sid'] as String];
+    expect(ids(filterHistory(list, range: HistoryRange.today, now: now)), ['a']);
+    expect(ids(filterHistory(list, range: HistoryRange.week, now: now)), ['a', 'b']);
+    expect(ids(filterHistory(list, range: HistoryRange.month, now: now)), ['a', 'b', 'c']);
+    expect(ids(filterHistory(list, kind: DeviceFilter.web, now: now)), ['b', 'd']);
+    expect(ids(filterHistory(list, ended: true, now: now)), ['b', 'c', 'd']);
+    expect(ids(filterHistory(list, range: HistoryRange.month, kind: DeviceFilter.web, ended: true, now: now)), ['b']);
+    expect(historyEndReason(list[1]), 'มีการเข้าสู่ระบบจากเครื่องอื่น');
+    expect(historyEndReason(list[2]), 'ไม่ได้ใช้งานนาน');
+    expect(historyEndReason(list[3]), 'ออกจากระบบแล้ว');
+    expect(historyDayLabel('2026-12-07T01:00:00Z', now: now), 'วันนี้');
+    expect(historyDayLabel('2026-12-06T01:00:00Z', now: now), 'เมื่อวาน');
+    expect(historyDayLabel('2026-11-20T01:00:00Z', now: now), '20/11/2569');
+  });
+
+  testWidgets('tabs: กำลังใช้ keeps the devices, ประวัติ lists every sign-in with capsules', (tester) async {
+    final (_, api) = await pumpProfilePage(tester, const DevicesScreen(), {
+      'GET /api/me/sessions': {
+        ..._sessions(),
+        'history': [
+          {'sid': 'me', 'client': 'mobile', 'platform': 'android', 'device_name': 'Pixel 8', 'created_at': _isoAgo(const Duration(hours: 1)), 'current': true},
+          {'sid': 'web1', 'client': 'web', 'platform': 'windows', 'user_agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36', 'ip': '203.0.113.9', 'created_at': _isoAgo(const Duration(hours: 3))},
+          {'sid': 'old1', 'client': 'web', 'platform': 'macos', 'user_agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit Safari/605.1', 'ip': '198.51.100.4', 'created_at': _isoAgo(const Duration(days: 3)), 'ended': true, 'ended_at': _isoAgo(const Duration(days: 2)), 'ended_reason': 'logout'},
+          {'sid': 'old2', 'client': 'mobile', 'platform': 'ios', 'device_name': 'iPhone เก่า', 'created_at': _isoAgo(const Duration(days: 40)), 'ended': true, 'ended_at': _isoAgo(const Duration(days: 39)), 'ended_reason': 'idle'},
+        ],
+      },
+    }, size: const Size(430, 2400));
+    expect(api.calls.any((c) => c.path == '/api/me/sessions' && c.queryParameters['history'] == '1'), isTrue);
+    expect(find.byKey(const ValueKey('dev-this-device')), findsOneWidget);
+    expect(find.text('กำลังใช้ (3)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('dev-tab-history')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-this-device')), findsNothing);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('dev-history-count'))).data, 'เข้าสู่ระบบ 4 ครั้ง · 90 วันล่าสุด');
+    for (final sid in ['me', 'web1', 'old1', 'old2']) {
+      expect(find.byKey(ValueKey('dev-history-$sid')), findsOneWidget);
+    }
+    expect(find.descendant(of: find.byKey(const ValueKey('dev-history-badge-me')), matching: find.text('เครื่องนี้')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('dev-history-badge-web1')), matching: find.text('ใช้อยู่')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('dev-history-badge-old1')), matching: find.textContaining('ออกจากระบบเอง')), findsOneWidget);
+
+    // Capsules narrow step by step; counts follow the other capsules.
+    expect(tester.widget<Text>(find.byKey(const ValueKey('dev-hf-ended-n'))).data, '2');
+    await tester.tap(find.byKey(const ValueKey('dev-hf-ended')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-history-web1')), findsNothing);
+    expect(find.byKey(const ValueKey('dev-history-old2')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('dev-hf-week-n'))).data, '1');
+    await tester.tap(find.byKey(const ValueKey('dev-hf-week')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-history-old2')), findsNothing);
+    expect(find.byKey(const ValueKey('dev-history-old1')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('dev-history-count'))).data, 'แสดง 1 จาก 4 ครั้ง · 90 วันล่าสุด');
+    await tester.tap(find.byKey(const ValueKey('dev-hf-app')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-history-empty')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dev-hf-clear')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-history-old2')), findsOneWidget);
+
+    // An ended sign-in: when and why, no sign-out button.
+    await tester.tap(find.byKey(const ValueKey('dev-history-old1')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('dev-ended-reason-old1'))).data, 'ออกจากระบบเอง');
+    expect(find.byKey(const ValueKey('dev-ended-at-old1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dev-detail-kick-old1')), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    // Still signed in: the usual sheet, with sign-out.
+    await tester.tap(find.byKey(const ValueKey('dev-history-web1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-detail-kick-web1')), findsOneWidget);
+  });
+
+  testWidgets('older server without history → a note in ประวัติ', (tester) async {
+    await pumpProfilePage(tester, const DevicesScreen(), {'GET /api/me/sessions': _sessions()}, size: const Size(430, 1600));
+    await tester.tap(find.byKey(const ValueKey('dev-tab-history')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-history-unavailable')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dev-tab-active')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-this-device')), findsOneWidget);
   });
 }

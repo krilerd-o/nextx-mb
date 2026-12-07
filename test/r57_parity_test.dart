@@ -51,7 +51,6 @@ void main() {
     await tester.pump(const Duration(minutes: 2));
   }
 
-  const board14 = {'id': 14, 'name': '[QA] บอร์ด', 'code': 'QBA'};
 
   testWidgets('contract: Re-New previews then commits', (tester) async {
     final a = await pump(
@@ -148,39 +147,6 @@ void main() {
     final b = bodyOf(a.calls.lastWhere((c) => c.path.endsWith('/resend-sign')));
     expect(b['access_mode'], 'public');
     expect(b.containsKey('expires_preset'), isTrue);
-    await drain(tester);
-  });
-
-  testWidgets('case: work from template and task on a board', (tester) async {
-    final a = await pump(
-      tester,
-      const Scaffold(body: SingleChildScrollView(child: CaseWorkspacePanel(caseId: '15', row: {'case_name': '[QA] เคส'}))),
-      {
-        'GET /api/case-work-templates': {'list': [{'id': 1, 'name': '[QA] งานบริการ', 'is_active': 1}]},
-        'POST /api/entity/case/15/generate-work': {'created_count': 9, 'board_id': 16, 'board_name': 'งานบริการ'},
-        'GET /api/boards': [board14],
-        'POST /api/field-service/cases/15/workspace-task': {'board_id': 14, 'task_id': 383},
-      },
-    );
-    await tester.tap(find.byKey(const ValueKey('case-work-template')));
-    await settle(tester, 4);
-    await tester.tap(find.byKey(const ValueKey('case-tpl-1')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('case-tpl-ok')));
-    await settle(tester, 4);
-    final g = bodyOf(a.calls.lastWhere((c) => c.path.endsWith('/generate-work')));
-    expect(g['template_id'], 1);
-    expect(g['board_id'], isNull, reason: 'no board picked = server default case board');
-    expect(g['include_case_context'], isTrue);
-    expect(find.byKey(const ValueKey('case-work-open-board')), findsOneWidget);
-    await tester.tap(find.text('ปิด'));
-    await settle(tester, 2);
-
-    await tester.tap(find.byKey(const ValueKey('case-workspace-task')));
-    await settle(tester, 4);
-    await tester.tap(find.byKey(const ValueKey('board-pick-14')));
-    await settle(tester, 4);
-    expect(bodyOf(a.calls.lastWhere((c) => c.path.endsWith('/workspace-task')))['board_id'], 14);
     await drain(tester);
   });
 

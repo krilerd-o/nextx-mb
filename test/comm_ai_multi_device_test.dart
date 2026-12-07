@@ -17,6 +17,7 @@ import 'package:nextx_mobile/services/calls/call_service.dart';
 import 'package:nextx_mobile/services/calls/live_transcription.dart';
 import 'package:nextx_mobile/services/calls/recording_upload_queue.dart';
 import 'package:nextx_mobile/services/realtime_service.dart';
+import 'package:nextx_mobile/widgets/nx_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -446,14 +447,14 @@ void main() {
     testWidgets('follow-up ticked on another device updates the open summary (call or chat)', (tester) async {
       await pump(tester, const SingleChildScrollView(child: CommAiSummaryView(result: result, summaryId: '41')), {});
       Icon icon(int i) => tester.widget<Icon>(find.descendant(of: find.byKey(ValueKey('comm-ai-action-$i')), matching: find.byType(Icon)).first);
-      expect(icon(1).icon, Icons.check_box_outline_blank_rounded);
+      expect(icon(1).icon, NxI.square);
       RealtimeService.instance.dispatchForTest('ai:summary_actions', {'summary_id': 99, 'source': 'chat', 'source_id': 9, 'action_done': [0, 1]});
       await settle(tester);
-      expect(icon(1).icon, Icons.check_box_outline_blank_rounded, reason: 'another summary');
+      expect(icon(1).icon, NxI.square, reason: 'another summary');
       RealtimeService.instance.dispatchForTest('ai:summary_actions', {'summary_id': 41, 'source': 'call', 'source_id': 'c1', 'action_done': [1]});
       await settle(tester);
-      expect(icon(1).icon, isNot(Icons.check_box_outline_blank_rounded));
-      expect(icon(0).icon, Icons.check_box_outline_blank_rounded);
+      expect(icon(1).icon, isNot(NxI.square));
+      expect(icon(0).icon, NxI.square);
       await tester.pumpWidget(const SizedBox());
     });
   });

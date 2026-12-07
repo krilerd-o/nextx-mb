@@ -210,9 +210,68 @@ class OmniUnread extends ChangeNotifier {
 }
 
 
+/// Unread team-chat messages (Team Chat and Camp share rooms), from
+/// `/api/menu-counts`. Re-read on chat notifications and room updates.
+class ChatUnread extends ChangeNotifier {
+  ChatUnread._() {
+    _subs = [
+      RealtimeService.instance.on('notification').listen((_) => _soon()),
+      RealtimeService.instance.on('room_updated').listen((_) => _soon()),
+      RealtimeService.instance.on('new_message').listen((_) => _soon()),
+      RealtimeService.instance.on('read_receipt').listen((_) => _soon()),
+    ];
+  }
+  static final ChatUnread instance = ChatUnread._();
+
+  // ignore: unused_field
+  late final List<StreamSubscription<RealtimeEvent>> _subs;
+  int _count = 0;
+  ApiClient? _api;
+  Timer? _debounce;
+
+  int get count => _count;
+
+  void _soon() {
+    if (_api == null) return;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 1500), () {
+      final api = _api;
+      if (api != null) refresh(api);
+    });
+  }
+
+  @visibleForTesting
+  void reset() {
+    _debounce?.cancel();
+    _api = null;
+    _count = 0;
+  }
+
+  /// Re-read soon (a room was opened / marked read).
+  void refreshSoon() => _soon();
+
+  Future<void> refresh(ApiClient api) async {
+    _api = api;
+    try {
+      set(await api.getChatUnreadCount());
+    } catch (e) {
+      debugPrint('[chat-unread] $e');
+    }
+  }
+
+  @visibleForTesting
+  void set(int v) {
+    final next = v < 0 ? 0 : v;
+    if (next == _count) return;
+    _count = next;
+    notifyListeners();
+  }
+}
+
 /// Live count shown on a menu row ([MenuItemDef.id]), or null when the row has none.
 ({Listenable listenable, int Function() count})? menuItemCounter(String id) => switch (id) {
       'approvals' => (listenable: PendingApprovals.instance, count: () => PendingApprovals.instance.count),
       'omni-chat' => (listenable: OmniUnread.instance, count: () => OmniUnread.instance.count),
+      'chat' || 'camp' => (listenable: ChatUnread.instance, count: () => ChatUnread.instance.count),
       _ => null,
     };

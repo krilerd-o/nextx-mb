@@ -36,7 +36,11 @@ class WorkspaceItemFormScreen extends StatefulWidget {
     this.aiFill,
     this.aiFilledKeys = const [],
     this.aiChatText,
+    this.extraBody = const {},
   });
+
+  /// Sent with a new item as is (e.g. `case_id` when created from a case).
+  final Map<String, dynamic> extraBody;
 
   /// "ไอแซคช่วยกรอก" (from the AI chat).
   final AiFillFn? aiFill;
@@ -292,7 +296,10 @@ class _WorkspaceItemFormScreenState extends State<WorkspaceItemFormScreen> {
         'recurrence_type': _values['recurrence_type'] ?? 'none',
       },
     };
-    if (!_isEdit) body.removeWhere((k, v) => v == null);
+    if (!_isEdit) {
+      body.removeWhere((k, v) => v == null);
+      body.addAll(widget.extraBody);
+    }
     setState(() => _saving = true);
     final api = context.read<AppConfig>().apiClient;
     try {

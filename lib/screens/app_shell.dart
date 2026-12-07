@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../widgets/profile_drawer/server_sheets.dart' show showServerOfferSheet;
 import '../widgets/ai_consent_gate.dart';
 
 import '../core/nx_network.dart';
@@ -21,6 +22,7 @@ import 'ai/assistant/ai_assistant_screen.dart';
 import 'auth/qr_login_scan_screen.dart';
 import 'approvals/approvals_screen.dart';
 import 'calendar/calendar_home_screen.dart';
+import 'camp/camp_home_screen.dart';
 import 'chat/chat_home_screen.dart';
 import 'omni/omni_inbox_screen.dart';
 import 'commerce/commerce_home_screen.dart';
@@ -61,6 +63,8 @@ Widget shellTabScreen(String id) {
       return const CalendarHomeScreen();
     case 'chat':
       return const ChatHomeScreen();
+    case 'camp':
+      return const CampHomeScreen();
     case 'omni':
       return const OmniInboxScreen();
     case 'mail':
@@ -120,7 +124,7 @@ class _AppShellState extends State<AppShell> {
     final bp = NxBreakpoint.of(context);
     // Only the tab list and invite matter here; a full watch rebuilt every
     // open tab on each AppConfig notify (session refresh, unread, queue…).
-    context.select((AppConfig c) => (c.shellTabs.join(','), c.pendingInvite, c.hasPendingQr, c.navDock));
+    context.select((AppConfig c) => (c.shellTabs.join(','), c.pendingInvite, c.hasPendingQr, c.navDock, c.hasServerOffer));
     final config = context.read<AppConfig>();
     if (config.pendingInvite != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -136,6 +140,13 @@ class _AppShellState extends State<AppShell> {
         if (qr != null) nxPush<bool>(context, QrLoginScanScreen(initial: qr));
       });
     }
+    if (config.hasServerOffer) {
+      // Signed in on a new phone: the account's other servers, to add here too.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final offer = mounted ? config.takeServerOffer() : null;
+        if (offer != null) showServerOfferSheet(context, offer);
+      });
+    }
     final ids = [...config.shellTabs, kMenuTabId];
     if (!ids.contains(_current)) {
       // Reopen the tab used last time if it's still allowed.
@@ -149,6 +160,8 @@ class _AppShellState extends State<AppShell> {
     _prewarm(ids);
     final notifIndex = ids.indexOf('notifications');
     final omniIndex = ids.indexOf('omni');
+    final chatIndex = ids.indexOf('chat');
+    final campIndex = ids.indexOf('camp');
     final destinations = [
       for (final id in ids)
         if (id == kMenuTabId)
@@ -162,10 +175,11 @@ class _AppShellState extends State<AppShell> {
     if (routeVisible || _shownDock == null) _shownDock = config.navDock;
     final dock = _shownDock!;
     final nav = ListenableBuilder(
-      listenable: Listenable.merge([UnreadNotifications.instance, OmniUnread.instance]),
+      listenable: Listenable.merge([UnreadNotifications.instance, OmniUnread.instance, ChatUnread.instance]),
       builder: (context, _) {
         final unread = UnreadNotifications.instance.count;
         final omniUnread = OmniUnread.instance.count;
+        final chatUnread = ChatUnread.instance.count;
         return NxTabNav(
           destinations: destinations,
           selectedIndex: selected,
@@ -180,6 +194,8 @@ class _AppShellState extends State<AppShell> {
           badges: {
             if (notifIndex >= 0 && unread > 0) notifIndex: unread,
             if (omniIndex >= 0 && omniUnread > 0) omniIndex: omniUnread,
+            if (chatIndex >= 0 && chatUnread > 0) chatIndex: chatUnread,
+            if (campIndex >= 0 && chatUnread > 0) campIndex: chatUnread,
           },
         );
       },

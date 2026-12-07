@@ -20,6 +20,7 @@ import '../../screens/commerce/commerce_home_screen.dart';
 import '../../screens/app_shell.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/calendar/calendar_home_screen.dart';
+import '../../screens/camp/camp_home_screen.dart';
 import '../../screens/chat/chat_home_screen.dart';
 import '../../screens/omni/omni_channels_screen.dart';
 import '../../screens/omni/omni_conversation_screen.dart';
@@ -58,6 +59,7 @@ import '../../screens/mail/mail_home_screen.dart';
 import '../../screens/search/global_search_screen.dart';
 import '../app_alice.dart';
 import '../app_config.dart';
+import '../menu_access.dart';
 import '../push_navigation.dart';
 import 'app_routes.dart';
 import 'onboarding_redirect.dart';
@@ -371,6 +373,10 @@ GoRouter createAppRouter(AppConfig config) {
         path: AppRoutes.chatHome,
         builder: (_, _) => const ChatHomeScreen(),
       ),
+      GoRoute(
+        path: AppRoutes.campHome,
+        builder: (_, _) => const CampHomeScreen(),
+      ),
       // Omni Chat (customer chats). /omni-chat/channels before /omni-chat/:id.
       GoRoute(
         path: AppRoutes.omniChat,
@@ -542,6 +548,14 @@ GoRouter createAppRouter(AppConfig config) {
       GoRoute(
         path: '/chat/:roomId',
         builder: (_, state) => ChatByIdLoader(roomId: state.pathParameters['roomId'] ?? ''),
+      ),
+      GoRoute(
+        path: '/camp/:roomId',
+        builder: (context, state) => ChatByIdLoader(
+          roomId: state.pathParameters['roomId'] ?? '',
+          camp: MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.camp),
+          focusMessageId: state.uri.queryParameters['mid'],
+        ),
       ),
     ],
   );

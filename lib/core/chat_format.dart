@@ -94,11 +94,54 @@ String chatRoomPreview(Map<String, dynamic> room, String? me) {
     final call = _map(m['call']);
     text = '${call?['media'] == 'video' ? '📹' : '📞'} ${chatCallLabel(call, me).title}';
   } else {
-    text = chatPlainText(m['body']?.toString()).replaceAll(RegExp(r'\s+'), ' ');
+    text = chatFriendlyPreview(chatPlainText(m['body']?.toString())).replaceAll(RegExp(r'\s+'), ' ').trim();
     if (text.isEmpty && m['attachment_kind'] != null) text = chatKindLabel(m['attachment_kind'].toString());
     if (m['forwarded'] == true) text = '↪ $text';
   }
   return who.isEmpty ? text : '$who: $text';
+}
+
+const _recordEmoji = {
+  'activity': ('📅', 'กิจกรรม'), 'task': ('✅', 'งาน'), 'lead': ('🎯', 'ผู้มุ่งหวัง'), 'contact': ('👤', 'ผู้ติดต่อ'),
+  'account': ('🏢', 'ลูกค้า'), 'case': ('🎧', 'เคส'), 'product': ('📦', 'สินค้า'), 'service': ('🔧', 'บริการ'),
+  'deal': ('🤝', 'ดีล'), 'quotation': ('🧾', 'ใบเสนอราคา'), 'job': ('🛠️', 'งานบริการ'), 'contract': ('📄', 'สัญญา'),
+};
+
+/// Room-list wording for rich messages: shared records, locations, code and links
+/// read as "🎯 ผู้มุ่งหวัง: …", "📍 ตำแหน่ง", "💻 โค้ด", "🔗 example.com" instead of raw tokens.
+String chatFriendlyPreview(String text) {
+  var s = text.trim();
+  if (s.isEmpty) return s;
+  // "/" command message: "✅ มีงานใหม่: X. กดดูรายละเอียด: [activity:8]" → "✅ มีงานใหม่: X"
+  final slash = RegExp(r'\.?\s*(กดดูรายละเอียด|View details)\s*:?\s*\[[a-z_]+:\d+\]', caseSensitive: false);
+  if (slash.hasMatch(s) && s.replaceAll(slash, '').trim().isNotEmpty) return s.replaceAll(slash, '').trim();
+  final tokens = RegExp(r'\[([a-z_]+):(\d+)\]');
+  final only = s.replaceAll(tokens, '').trim();
+  if (only.isEmpty) {
+    final t = tokens.firstMatch(s)!;
+    final look = _recordEmoji[t[1]] ?? ('📌', t[1]!);
+    return '${look.$1} ${look.$2} #${t[2]}';
+  }
+  s = s.replaceAllMapped(tokens, (t) {
+    final look = _recordEmoji[t[1]];
+    return look == null ? '' : '${look.$1}${look.$2}';
+  }).replaceAll(RegExp(r' {2,}'), ' ').trim();
+  if (RegExp(r'https?://(www\.)?(maps\.google|google\.[a-z.]+/maps|maps\.app\.goo\.gl)').hasMatch(s)) {
+    final label = s.split('\n').first.replaceAll(RegExp(r'https?://\S+'), '').replaceAll('📍', '').trim();
+    return '📍 ${label.isEmpty ? 'แชร์ตำแหน่ง' : label}';
+  }
+  if (s.contains('```')) {
+    final before = s.substring(0, s.indexOf('```')).trim();
+    final lang = RegExp(r'```([a-zA-Z0-9+#]*)').firstMatch(s)?[1] ?? '';
+    final code = '💻 ${lang.isEmpty ? 'โค้ด' : 'โค้ด $lang'}';
+    return before.isEmpty ? code : '$before $code';
+  }
+  final url = RegExp(r'^https?://\S+$').firstMatch(s);
+  if (url != null) {
+    final host = Uri.tryParse(s)?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '';
+    return '🔗 ${host.isEmpty ? 'ลิงก์' : host}';
+  }
+  return s;
 }
 
 /// "14:05" today, "เมื่อวาน", weekday this week, else "9 พ.ย."

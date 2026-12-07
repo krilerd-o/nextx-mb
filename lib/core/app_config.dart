@@ -44,6 +44,7 @@ import 'ui_font.dart';
 import 'shell_tabs.dart';
 import 'push_navigation.dart';
 import 'spaces.dart';
+import 'account_servers.dart';
 
 const String _keyApiBaseUrl = 'api_base_url';
 const String _keyThemeMode = 'theme_mode';
@@ -86,6 +87,7 @@ const _secureTokenKey = 'access_token';
 const String _keySpaces = 'spaces_v1';
 const String _keySpaceActive = 'spaces_active_v1';
 const String _keySpaceAddReturn = 'spaces_add_return_v1';
+const String _keyKnownServers = 'known_servers_v1';
 String _spaceTokenKey(String id) => 'space_token_$id';
 
 /// Preferences that make up "the current session" — saved per Space and put
@@ -302,6 +304,13 @@ class AppConfig extends ChangeNotifier {
   MobileServerInfo? get serverInfo => _serverInfo;
 
   UpdateNeed get updateNeed => updateNeedFor(_serverInfo, AppVersion.value);
+
+  @visibleForTesting
+  void debugSetServerInfo(MobileServerInfo? info) {
+    _serverInfo = info;
+    _serverInfoAt = info == null ? null : DateTime.now();
+    notifyListeners();
+  }
 
   String get _serverInfoKey => '${_keyServerInfo}_${serverLabel(_apiBaseUrl)}';
 
@@ -647,6 +656,7 @@ class AppConfig extends ChangeNotifier {
     _activeSpaceId = prefs.getString(_keySpaceActive);
     _addReturnId = prefs.getString(_keySpaceAddReturn);
     await _loadUserScoped(prefs);
+    await _loadAccountServers(prefs);
     await AppLock.instance.load(loggedIn: _session.isLoggedIn);
     _loadServerInfo(prefs);
     _ready = true;
@@ -676,6 +686,7 @@ class AppConfig extends ChangeNotifier {
         try {
           await DevicePushService.instance.sync(this);
         } catch (_) {}
+        unawaited(syncAccountServers());
       }
       notifyListeners();
     }
@@ -881,6 +892,8 @@ class AppConfig extends ChangeNotifier {
     UnreadNotifications.instance.refresh(apiClient);
     PendingApprovals.instance.refresh(apiClient, userId: _session.userId);
     if (_session.canAccess('social-platform')) OmniUnread.instance.refresh(apiClient);
+    if (_session.canAccess('community-chat') || _session.canAccess('camp')) ChatUnread.instance.refresh(apiClient);
+    if (_serverInfo?.has('chat_v4') ?? false) unawaited(apiClient.ensureChatFileToken());
     bindCalls(this);
     unawaited(syncServerLanguage());
   }
@@ -1060,6 +1073,7 @@ class AppConfig extends ChangeNotifier {
   }) async {
     _api.attachSession(baseUrl: _apiBaseUrl);
     final data = await _api.login(email: email, password: password, remember: true);
+    _offerCredentials = (email: email, password: password, at: DateTime.now());
     await _completeLogin(data, fallbackEmail: email);
   }
 
@@ -1229,6 +1243,7 @@ class AppConfig extends ChangeNotifier {
       businessId: bid,
     );
     await _loadUserScoped(prefs);
+    await _loadAccountServers(prefs);
     notifyListeners();
     // Signed in from here on: the screen moves on now. Profile refresh is
     // bounded; push / offline queue / realtime run in the background so a
@@ -1240,6 +1255,19 @@ class AppConfig extends ChangeNotifier {
     }
     _connectRealtime();
     unawaited(_afterLoginBackground());
+    unawaited(_afterLoginServers());
+  }
+
+  /// After a sign-in: this server belongs to the account now; sync the list
+  /// and offer the account's other servers that are not on this phone.
+  Future<void> _afterLoginServers() async {
+    try {
+      await _syncActiveSpace();
+      await _touchAccountServer(_apiBaseUrl);
+      await syncAccountServers(offer: !addingSpace);
+    } catch (e) {
+      debugPrint('[login] servers: $e');
+    }
   }
 
   Future<void> _afterLoginBackground() async {
@@ -1544,6 +1572,14 @@ class AppConfig extends ChangeNotifier {
     notifyListeners();
     final next = _recentSpace();
     if (next != null) await switchSpace(next.id);
+  }
+
+  /// Signs out of every Space on this phone (the active one last).
+  Future<void> logoutAll() async {
+    for (final sp in [..._spaces]) {
+      if (sp.id != _activeSpaceId) await removeSpace(sp.id);
+    }
+    await logout();
   }
 
   Future<void> addSearchHistory(String query) async {
@@ -2027,6 +2063,36 @@ class AppConfig extends ChangeNotifier {
     _spaces = list;
     await _saveSpaces(await SharedPreferences.getInstance());
     notifyListeners();
+    await _accountOrderFromSpaces();
+  }
+
+  /// The rail order is the account's order too (web, other phones): servers
+  /// of this account on this phone first, in rail order, then the rest.
+  Future<void> _accountOrderFromSpaces() async {
+    final email = (_session.email ?? '').trim().toLowerCase();
+    if (email.isEmpty || _accountServers.isEmpty) return;
+    final order = <String>[];
+    for (final sp in _spaces) {
+      if ((sp.email ?? '').trim().toLowerCase() != email) continue;
+      final u = _spaceUrl(sp);
+      if (u.isNotEmpty && !order.contains(u)) order.add(u);
+    }
+    final here = normalizeServerUrl(_apiBaseUrl);
+    if (!order.contains(here)) order.insert(0, here);
+    for (final s in _accountServers) {
+      if (!order.contains(s.url)) order.add(s.url);
+    }
+    final now = DateTime.now().toUtc();
+    final changed = [
+      for (final s in _accountServers)
+        if (!s.removed && order.indexOf(s.url) != s.sortOrder) s.copyWith(sortOrder: order.indexOf(s.url), updatedAt: now),
+    ];
+    if (changed.isEmpty) return;
+    _accountServers = mergeAccountServers(_accountServers, changed);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(accountServersCacheKey(email), encodeAccountServers(_accountServers));
+    notifyListeners();
+    unawaited(syncAccountServers());
   }
 
   /// A client signed in as [sp] (for its unread count / sign-out) without
@@ -2089,6 +2155,309 @@ class AppConfig extends ChangeNotifier {
     _spaces = [for (final s in _spaces) if (s.id != id) s];
     await _saveSpaces(await SharedPreferences.getInstance());
     notifyListeners();
+  }
+
+  // ── Account servers: the NEXTX servers this account uses, stored on each
+  // of its servers (`/api/me/servers`) so they follow the user to any phone.
+
+  List<AccountServer> _accountServers = const [];
+  List<AccountServer> _knownServers = const [];
+  bool _syncingServers = false;
+  bool _syncServersAgain = false;
+  bool _syncServersAgainOffer = false;
+  DateTime? _lastServersSync;
+  List<AccountServer>? _serverOffer;
+
+  /// Email + password of the last password sign-in, in memory only, to try
+  /// the same account on the other servers the user picks right after.
+  ({String email, String password, DateTime at})? _offerCredentials;
+
+  /// Servers of this account (live, in the user's order).
+  List<AccountServer> get accountServers => [for (final s in _accountServers) if (!s.removed) s];
+
+  /// Every server this phone has seen for any account (login screen picker).
+  List<AccountServer> get knownServers => _knownServers;
+
+  /// The url of a Space as stored for the account.
+  String _spaceUrl(Space s) => normalizeServerUrl(s.baseUrl);
+
+  /// This account's servers that are not signed in on this phone yet.
+  List<AccountServer> get accountServersNotOnDevice {
+    final email = (_session.email ?? '').trim().toLowerCase();
+    final here = normalizeServerUrl(_apiBaseUrl);
+    return [
+      for (final s in accountServers)
+        if (s.url != here && !_spaces.any((sp) => _spaceUrl(sp) == s.url && (email.isEmpty || (sp.email ?? '').trim().toLowerCase() == email))) s,
+    ];
+  }
+
+  /// A sign-in found servers of this account that are not on this phone.
+  bool get hasServerOffer => (_serverOffer ?? const []).isNotEmpty;
+
+  /// The servers to offer (once); null when there is nothing to show.
+  List<AccountServer>? takeServerOffer() {
+    final o = _serverOffer;
+    _serverOffer = null;
+    return o == null || o.isEmpty ? null : o;
+  }
+
+  /// The password of the sign-in that just happened (10 minutes at most).
+  ({String email, String password})? get offerCredentials {
+    final c = _offerCredentials;
+    if (c == null) return null;
+    if (DateTime.now().difference(c.at) > const Duration(minutes: 10)) {
+      _offerCredentials = null;
+      return null;
+    }
+    return (email: c.email, password: c.password);
+  }
+
+  void clearOfferCredentials() => _offerCredentials = null;
+
+  @visibleForTesting
+  void debugSetOfferCredentials(String email, String password) => _offerCredentials = (email: email, password: password, at: DateTime.now());
+
+  Future<void> _loadAccountServers(SharedPreferences prefs) async {
+    final email = _session.email ?? '';
+    _accountServers = email.isEmpty ? const [] : decodeAccountServers(prefs.getString(accountServersCacheKey(email)));
+    _knownServers = decodeAccountServers(prefs.getString(_keyKnownServers));
+  }
+
+  /// Marks [url] as used by this account now (a new or re-added server wins
+  /// over an older removal made on another phone).
+  Future<void> _touchAccountServer(String url, {String? email}) async {
+    final e = (email ?? _session.email ?? '').trim().toLowerCase();
+    final u = normalizeServerUrl(url);
+    if (e.isEmpty || u.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final cached = decodeAccountServers(prefs.getString(accountServersCacheKey(e)));
+    final old = cached.where((c) => c.url == u).firstOrNull;
+    if (old != null && !old.removed) return;
+    final entry = AccountServer(
+      url: u,
+      label: old?.label,
+      color: old?.color,
+      sortOrder: old?.sortOrder ?? cached.where((c) => !c.removed).length,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    final next = mergeAccountServers(cached, [entry]);
+    await prefs.setString(accountServersCacheKey(e), encodeAccountServers(next));
+    if (e == (_session.email ?? '').trim().toLowerCase()) _accountServers = next;
+  }
+
+  /// Merges this phone's list with the account's list on the current server
+  /// and on every other signed-in server of the same account (quietly, best
+  /// effort). With [offer], servers of the account that are not on this
+  /// phone (and were not skipped before) are offered after the sign-in.
+  Future<void> syncAccountServers({bool offer = false}) async {
+    if (!_session.isLoggedIn) return;
+    if (_syncingServers) {
+      // An edit made while a sync runs: sync once more when it is done.
+      _syncServersAgain = true;
+      _syncServersAgainOffer = _syncServersAgainOffer || offer;
+      return;
+    }
+    final email = (_session.email ?? '').trim().toLowerCase();
+    if (email.isEmpty) return;
+    _syncingServers = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final here = normalizeServerUrl(_apiBaseUrl);
+      var list = mergeAccountServers(
+        accountServersFromSpaces([..._spaces, Space(id: '', baseUrl: here, email: email)], email: email),
+        decodeAccountServers(prefs.getString(accountServersCacheKey(email))),
+      );
+      if (_serverHasAccountServers(prefs, here)) {
+        try {
+          final res = await _api.syncAccountServers([for (final s in list) s.toSync()]);
+          list = mergeAccountServers(list, [for (final r in res.list) ?AccountServer.fromJson({...r, 'self': '${r['url']}' == res.self})]);
+        } catch (e) {
+          _noteNoServersApi(here, e);
+          debugPrint('[servers] sync: $e');
+        }
+      }
+      // The same account on other servers of this phone: carry the merged list there too.
+      for (final sp in _spaces) {
+        final u = _spaceUrl(sp);
+        if (sp.id == _activeSpaceId || u == here || (sp.email ?? '').trim().toLowerCase() != email) continue;
+        if (!_serverHasAccountServers(prefs, u)) continue;
+        try {
+          final api = await spaceClient(sp);
+          if (api == null) continue;
+          final other = await api.syncAccountServers([for (final s in list) s.toSync()]).timeout(const Duration(seconds: 12));
+          list = mergeAccountServers(list, [for (final r in other.list) ?AccountServer.fromJson({...r, 'self': false})]);
+        } catch (e) {
+          _noteNoServersApi(u, e);
+          debugPrint('[servers] sync ${sp.host}: $e');
+        }
+      }
+      // Edits made on this phone while the calls ran win (newer updatedAt).
+      list = mergeAccountServers(list, [for (final s in _accountServers) if (s.updatedAt != null && s.updatedAt!.millisecondsSinceEpoch > 0) s]);
+      _lastServersSync = DateTime.now();
+      // Only this server is "self" here.
+      list = [for (final s in list) s.self == (s.url == here) ? s : AccountServer.fromJson({...s.toJson(), 'self': s.url == here})!];
+      _accountServers = list;
+      await prefs.setString(accountServersCacheKey(email), encodeAccountServers(list));
+      _knownServers = mergeAccountServers(_knownServers, [for (final s in list) if (!s.removed) s.copyWith(updatedAt: DateTime.now().toUtc())]);
+      await prefs.setString(_keyKnownServers, encodeAccountServers(_knownServers));
+      if (offer) {
+        final skipped = (prefs.getStringList(accountServersSkipKey(email)) ?? const []).toSet();
+        final o = [for (final s in accountServersNotOnDevice) if (!skipped.contains(s.url)) s];
+        _serverOffer = o.isEmpty ? null : o;
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[servers] sync: $e');
+    } finally {
+      _syncingServers = false;
+    }
+    if (_syncServersAgain) {
+      final again = _syncServersAgainOffer;
+      _syncServersAgain = false;
+      _syncServersAgainOffer = false;
+      await syncAccountServers(offer: again);
+    }
+  }
+
+  /// On resume: sync again when the last one is a few minutes old, so a
+  /// server added on the web or another phone shows up without a restart.
+  Future<void> syncAccountServersIfStale() async {
+    final last = _lastServersSync;
+    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 3)) return;
+    await syncAccountServers();
+  }
+
+  /// Servers that answered 404 for `/api/me/servers` (older backend): not
+  /// asked again until the app restarts.
+  final Set<String> _noServersApi = {};
+
+  void _noteNoServersApi(String url, Object e) {
+    final code = switch (e) {
+      ApiException(:final statusCode) => statusCode,
+      ApiEnvelopeException(:final statusCode) => statusCode,
+      DioException(:final response) => response?.statusCode,
+      _ => null,
+    };
+    if (code == 404) _noServersApi.add(url);
+  }
+
+  /// Whether [url] keeps the account's server list: its `/api/health` says
+  /// `account_servers`, or it is not known yet (then try once).
+  bool _serverHasAccountServers(SharedPreferences prefs, String url) {
+    if (_noServersApi.contains(url)) return false;
+    MobileServerInfo? info;
+    if (url == normalizeServerUrl(_apiBaseUrl)) {
+      info = _serverInfo;
+    } else {
+      try {
+        final raw = prefs.getString('${_keyServerInfo}_${serverLabel(url)}');
+        info = raw == null ? null : MobileServerInfo.fromJson(jsonDecode(raw));
+      } catch (_) {}
+    }
+    return info == null || info.has('account_servers');
+  }
+
+  /// "ข้ามไปก่อน": don't offer these servers again after the next sign-in.
+  Future<void> skipServerOffer(Iterable<String> urls) async {
+    final email = (_session.email ?? '').trim().toLowerCase();
+    if (email.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final set = {...?prefs.getStringList(accountServersSkipKey(email)), ...urls};
+    await prefs.setStringList(accountServersSkipKey(email), set.toList());
+  }
+
+  /// Renames / recolours a server of the account (and every Space on it).
+  Future<void> updateAccountServer(String url, {String? label, String? color}) async {
+    final email = (_session.email ?? '').trim().toLowerCase();
+    final u = normalizeServerUrl(url);
+    final old = _accountServers.where((s) => s.url == u).firstOrNull ?? AccountServer(url: u);
+    final trimmed = label?.trim();
+    final next = old.copyWith(label: trimmed, clearLabel: trimmed != null && trimmed.isEmpty, color: color, removed: false, updatedAt: DateTime.now().toUtc());
+    _accountServers = mergeAccountServers(_accountServers, [next]);
+    final prefs = await SharedPreferences.getInstance();
+    if (email.isNotEmpty) await prefs.setString(accountServersCacheKey(email), encodeAccountServers(_accountServers));
+    notifyListeners();
+    unawaited(syncAccountServers());
+  }
+
+  /// Removes a server from the account (every phone stops offering it). A
+  /// Space on it, if any, is signed out on this phone too.
+  Future<void> removeAccountServer(String url) async {
+    final email = (_session.email ?? '').trim().toLowerCase();
+    final u = normalizeServerUrl(url);
+    if (u.isEmpty || u == normalizeServerUrl(_apiBaseUrl)) return;
+    final old = _accountServers.where((s) => s.url == u).firstOrNull ?? AccountServer(url: u);
+    _accountServers = mergeAccountServers(_accountServers, [old.copyWith(removed: true, updatedAt: DateTime.now().toUtc())]);
+    final prefs = await SharedPreferences.getInstance();
+    if (email.isNotEmpty) await prefs.setString(accountServersCacheKey(email), encodeAccountServers(_accountServers));
+    for (final sp in [..._spaces]) {
+      if (_spaceUrl(sp) == u && (sp.email ?? '').trim().toLowerCase() == email && sp.id != _activeSpaceId) await removeSpace(sp.id);
+    }
+    notifyListeners();
+    await syncAccountServers();
+  }
+
+  /// Signs in to [url] with [email] / [password] on a separate client (the
+  /// current Space is untouched). Returns the server's `{token, user,
+  /// business}`; throws when it does not work there (other password, 2FA…).
+  Future<Map<String, dynamic>> loginOnServer(String url, {required String email, required String password}) async {
+    final u = normalizeServerUrl(url);
+    final api = ApiClient(dio: Dio(BaseOptions(baseUrl: u, connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 20))));
+    final fake = debugSpaceAdapter?.call(Space(id: '', baseUrl: u));
+    // ignore: invalid_use_of_visible_for_testing_member
+    if (fake != null) api.debugSetHttpAdapter(fake);
+    api.attachSession(baseUrl: u);
+    final data = await api.login(email: email, password: password, remember: true);
+    if ((data['token']?.toString() ?? '').isEmpty) throw ApiException(401, 'ต้องยืนยันตัวตนเพิ่มบนเซิร์ฟเวอร์นี้');
+    return data;
+  }
+
+  /// Adds a Space from a sign-in made elsewhere ([data] = `{token, user,
+  /// business}`) without leaving the current one; it opens on the next switch.
+  Future<Space> addSpaceInBackground({required String baseUrl, required Map<String, dynamic> data, String email = ''}) async {
+    final url = normalizeServerUrl(baseUrl);
+    final token = data['token']?.toString() ?? '';
+    if (url.isEmpty || token.isEmpty) throw ApiException(500, 'ไม่พบ token จากเซิร์ฟเวอร์');
+    await _syncActiveSpace();
+    final user = asStringKeyedMap(data['user']);
+    final business = asStringKeyedMap(data['business']);
+    final uid = user?['id']?.toString() ?? '';
+    final emailOut = user?['email1']?.toString() ?? email;
+    final display = _displayFromUser(user, emailOut);
+    final bid = business?['id']?.toString();
+    final bname = business?['business_name']?.toString();
+    final existing = findSpaceFor(_spaces, url, uid);
+    final sp = (existing ?? Space(id: newSpaceId(), baseUrl: url)).copyWith(
+      baseUrl: url,
+      userId: uid,
+      email: emailOut,
+      displayName: display,
+      businessName: bname,
+      bundle: {
+        _keyApiBaseUrl: url,
+        _keyServerConfirmed: true,
+        _keyUserId: uid,
+        _keyEmail: emailOut,
+        _keyDisplayName: display,
+        if (bid != null && bid.isNotEmpty) _keyBusinessId: bid,
+        if (bname != null && bname.isNotEmpty) _keyBusinessName: bname,
+      },
+    );
+    await _secure.write(key: _spaceTokenKey(sp.id), value: token);
+    _spaces = upsertSpace(_spaces, sp);
+    final prefs = await SharedPreferences.getInstance();
+    _recentServers = pushRecentServer(_recentServers, url);
+    await prefs.setStringList(_keyRecentServers, _recentServers);
+    final loginId = email.trim().isNotEmpty ? email.trim() : emailOut;
+    if (loginId.isNotEmpty) {
+      _recentAccounts = pushRecentAccount(_recentAccounts, RecentAccount(server: url, loginId: loginId, name: display));
+      await prefs.setString(_keyRecentAccounts, encodeRecentAccounts(_recentAccounts));
+    }
+    await _saveSpaces(prefs);
+    await _touchAccountServer(url, email: emailOut);
+    notifyListeners();
+    unawaited(DevicePushService.instance.sync(this).catchError((Object e) => debugPrint('[servers] push: $e')));
+    return sp;
   }
 
   /// Repaints listeners after an app-wide visual setting changed (effects level).

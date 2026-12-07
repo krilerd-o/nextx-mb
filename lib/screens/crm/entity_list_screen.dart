@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'entity_detail_parts.dart';
 import 'entity_detail_screen.dart';
 import 'entity_record_actions.dart';
+import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import 'entity_row_action_sheet.dart';
 import 'lead_convert_sheet.dart';
 import 'card_scan/card_scan_models.dart';
@@ -201,6 +202,11 @@ class _EntityListScreenState extends State<EntityListScreen> {
         );
       case EntityRowAction.comment:
         await EntityRecordActions.openComments(context, module: widget.module, row: row);
+      case EntityRowAction.shareToChat:
+        final n = await showChatShareRecordSheet(context, module: widget.module, id: id, title: entityTitle(row, module: widget.module));
+        if (n != null && n > 0 && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('แชร์เข้าแชทแล้ว $n ห้อง'))));
+        }
       case EntityRowAction.edit:
         if (await EntityRecordActions.edit(context, module: widget.module, row: row, root: true) && mounted) {
           _load(reset: true);
@@ -470,6 +476,26 @@ class _EntityListScreenState extends State<EntityListScreen> {
     }
   }
 
+  /// Field / option / user names for one-line view summaries.
+  CvLabels get _cvLabels {
+    final s = _schema;
+    return CvLabels(
+      fields: {
+        if (s != null)
+          for (final f in s.fields) f['name']?.toString() ?? '': nxLabel(f, fallback: f['name']?.toString() ?? ''),
+      },
+      values: {
+        if (s != null)
+          for (final e in s.picklists.entries) e.key: {for (final o in e.value) (o['value'] ?? o['value_th'] ?? '').toString(): nxLabel(o)},
+      },
+      presets: {for (final o in _periodPresets) o.value: tr(o.label)},
+      users: {
+        for (final g in _ownerGroups)
+          for (final o in g.options) o.value: o.label,
+      },
+    );
+  }
+
   Future<void> _pickView() async {
     final cvs = _cvs;
     if (cvs == null) return;
@@ -479,8 +505,50 @@ class _EntityListScreenState extends State<EntityListScreen> {
       views: cvs,
       currentId: _cvId,
       onChanged: _loadViews,
+      labels: _cvLabels,
     );
     if (id == null || !mounted) return;
+    await _useView(id);
+  }
+
+  /// The filters chosen in the sheet as a new Custom View; once saved the list
+  /// switches to it and the temporary filters are cleared.
+  Future<void> _saveAsView(NxListQuery q) async {
+    final conds = <Map<String, dynamic>>[];
+    if (q.has('scope', 'mine') && widget.module != 'activity') {
+      final uid = context.read<AppConfig>().session.userId;
+      if (uid != null && uid.isNotEmpty) conds.add({'field': 'smownerid', 'operator': 'eq', 'value': uid});
+    }
+    for (final e in q.filters.entries) {
+      if (e.value.isEmpty) continue;
+      if (e.key.startsWith('pl:') || e.key.startsWith('ow:')) {
+        conds.add({'field': e.key.substring(3), 'operator': 'in', 'value': e.value.toList()});
+      }
+    }
+    final preset = q.single('pp');
+    final sort = q.sort?.split(':');
+    final prefill = <String, dynamic>{
+      'name': '',
+      'visibility': 'private',
+      'conditions_logic': 'and',
+      'conditions': conds,
+      if (preset != null)
+        'period': {
+          'field': q.single('pf') ?? (_dateFields.any((f) => f.value == 'createdtime') || _dateFields.isEmpty ? 'createdtime' : _dateFields.first.value),
+          'preset': preset,
+        },
+      if (sort != null && sort.length == 2) ...{'sort_field': sort[0], 'sort_order': sort[1]},
+    };
+    final id = await openCustomViewEditor(context, module: widget.module, prefill: prefill);
+    if (id == null || id.isEmpty || !mounted) return;
+    await _loadViews(reloadList: false);
+    if (!mounted) return;
+    setState(() => _query = NxListQuery(q: _query.q));
+    _prefs.saveQuery(const NxListQuery());
+    await _useView(id);
+  }
+
+  Future<void> _useView(String id) async {
     setState(() => _cvId = id.isEmpty ? _cvs?.defaultId : id);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -508,6 +576,10 @@ class _EntityListScreenState extends State<EntityListScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (custom) ...[
+              Container(width: 7, height: 7, decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+            ],
             Flexible(
               child: Text(
                 cv?.displayName ?? tr('ทั้งหมด'),
@@ -1021,6 +1093,7 @@ class _EntityListScreenState extends State<EntityListScreen> {
       quickGroup: _statusKey == null ? 'scope' : 'pl:$_statusKey',
       leading: [if (_cvs != null && twoPane) _cvChip()],
       allowSavedViews: false,
+      onSaveAsView: _cvs == null ? null : _saveAsView,
       searchHint: 'ค้นหา$_title',
       resultCount: _loading ? null : (_total ?? _visible.length),
       onChanged: _onQuery,

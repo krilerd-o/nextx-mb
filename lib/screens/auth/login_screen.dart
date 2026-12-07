@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -8,11 +7,11 @@ import '../../core/legal_links.dart';
 import '../../core/app_config.dart';
 import '../../core/auth_errors.dart';
 import '../../core/auth_redirect.dart';
-import '../../core/navigation/app_routes.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/server_profile.dart';
 import '../../services/apple_auth.dart';
 import '../../services/google_auth.dart';
+import '../../widgets/profile_drawer/server_sheets.dart' show showLoginServerPicker;
 import '../../widgets/nx_hero_cta.dart';
 import '../../widgets/nx_app_logo.dart';
 import '../../widgets/fields/nx_field_chrome.dart';
@@ -639,10 +638,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     customBorder: const StadiumBorder(),
                     onTap: _loading
                         ? null
-                        : () async {
-                            await config.resetServerChoice();
-                            if (context.mounted) context.go(AppRoutes.server);
-                          },
+                        : () => showLoginServerPicker(context),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                       child: Row(

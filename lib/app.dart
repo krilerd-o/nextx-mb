@@ -80,6 +80,7 @@ class _NextXMobileAppState extends State<NextXMobileApp>
       UnreadNotifications.instance.refreshIfBound();
       context.read<AppConfig>().refreshSessionIfStale();
       context.read<AppConfig>().ensureLive();
+      context.read<AppConfig>().syncAccountServersIfStale();
     }
   }
 

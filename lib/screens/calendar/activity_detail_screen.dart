@@ -4,6 +4,7 @@ import '../../widgets/nx_scroll_scaffold.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
+import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import '../docs/document_preview.dart';
 import '../../core/entity_display.dart';
 import '../../services/api_client.dart';
@@ -499,6 +500,16 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             label: 'ส่งออก / แชร์',
             icon: NxI.shareNetwork,
             onTap: _export,
+          ),
+          NxHeaderMenuItem(
+            label: 'แชร์เข้าแชท',
+            icon: NxI.chatCircle,
+            onTap: () async {
+              final n = await showChatShareRecordSheet(context, module: 'activity', id: _id, title: '${_row['subject'] ?? ''}');
+              if (n != null && n > 0 && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('แชร์เข้าแชทแล้ว $n ห้อง'))));
+              }
+            },
           ),
           NxHeaderMenuItem(
             label: 'ถ่ายรูป / แนบไฟล์',

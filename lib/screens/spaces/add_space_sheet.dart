@@ -17,7 +17,10 @@ import '../../core/nx_page_route.dart';
 /// password, signed in right here. The current Space stays as it is until the
 /// sign-in works; then the new Space opens with the usual colour hand-off.
 /// (No full login screen; wrong password / server errors stay in the window.)
-Future<void> showAddSpaceSheet(BuildContext context, {String? baseUrl}) async {
+///
+/// [email] pre-fills the account; with [background] the new Space is only
+/// added (the current one stays open). Resolves true when one was added.
+Future<bool> showAddSpaceSheet(BuildContext context, {String? baseUrl, String? email, bool background = false}) async {
   final config = context.read<AppConfig>();
   final host = context;
   final result = await showModalBottomSheet<Object>(
@@ -27,16 +30,19 @@ Future<void> showAddSpaceSheet(BuildContext context, {String? baseUrl}) async {
     backgroundColor: Colors.transparent,
     builder: (_) => ChangeNotifierProvider<AppConfig>.value(
       value: config,
-      child: _AddSpaceSheet(initialServer: baseUrl ?? config.apiBaseUrl),
+      child: _AddSpaceSheet(initialServer: baseUrl ?? config.apiBaseUrl, initialEmail: email),
     ),
   );
-  if (result == null || !host.mounted) return;
+  if (result == null || !host.mounted) return false;
   if (result == _scan) {
     // Scan the web's login QR: the scanner adds (or opens) the Space itself.
-    await nxPush<bool>(host, const QrLoginScanScreen(addSpace: true));
-    return;
+    return await nxPush<bool>(host, const QrLoginScanScreen(addSpace: true)) == true;
   }
-  if (result is! _Added) return;
+  if (result is! _Added) return false;
+  if (background) {
+    await config.addSpaceInBackground(baseUrl: result.url, data: result.data, email: result.email);
+    return true;
+  }
   final preview = Space(
     id: '',
     baseUrl: result.url,
@@ -53,6 +59,7 @@ Future<void> showAddSpaceSheet(BuildContext context, {String? baseUrl}) async {
       email: result.email,
     ),
   );
+  return true;
 }
 
 /// Sheet result: open the QR scanner.
@@ -67,8 +74,9 @@ class _Added {
 }
 
 class _AddSpaceSheet extends StatefulWidget {
-  const _AddSpaceSheet({required this.initialServer});
+  const _AddSpaceSheet({required this.initialServer, this.initialEmail});
   final String initialServer;
+  final String? initialEmail;
 
   @override
   State<_AddSpaceSheet> createState() => _AddSpaceSheetState();
@@ -78,7 +86,7 @@ class _AddSpaceSheetState extends State<_AddSpaceSheet> {
   late final _server = TextEditingController(
     text: serverLabel(widget.initialServer),
   );
-  final _email = TextEditingController();
+  late final _email = TextEditingController(text: widget.initialEmail ?? '');
   final _password = TextEditingController();
   bool _editServer = false;
   bool _byQr = false; // "สแกน QR" tab

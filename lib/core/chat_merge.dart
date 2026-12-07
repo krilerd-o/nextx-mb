@@ -74,3 +74,35 @@ List<Map<String, dynamic>> chatReactions(Map<String, dynamic> m) {
 
 bool isOwnChatMessage(Map<String, dynamic> m, String? myUserId) =>
     myUserId != null && myUserId.isNotEmpty && m['user_id']?.toString() == myUserId;
+
+/// A reply arrived in a thread I am not looking at: bump its root's reply count,
+/// last-reply time and participants, and — when I follow the thread (I wrote the
+/// root or replied before) and the reply is not mine — its unread count.
+List<Map<String, dynamic>> bumpChatThreadRoot(List<Map<String, dynamic>> messages, Map<String, dynamic> reply, String? me) {
+  final root = reply['thread_root_id']?.toString();
+  if (root == null || root.isEmpty || root == 'null') return messages;
+  final mine = isOwnChatMessage(reply, me);
+  return [
+    for (final m in messages)
+      if ('${m['id']}' != root)
+        m
+      else
+        () {
+          final ids = [...(m['thread_participant_ids'] is List ? m['thread_participant_ids'] as List : const [])];
+          final follows = me != null && ('${m['user_id']}' == me || ids.any((x) => '$x' == me));
+          final uid = reply['user_id'];
+          return {
+            ...m,
+            'thread_reply_count': (int.tryParse('${m['thread_reply_count'] ?? 0}') ?? 0) + 1,
+            'thread_last_reply_at': reply['created_at'] ?? DateTime.now().toUtc().toIso8601String(),
+            'thread_participant_ids': [if (uid != null && !ids.any((x) => '$x' == '$uid')) uid, ...ids],
+            if (follows && !mine) 'thread_unread_count': (int.tryParse('${m['thread_unread_count'] ?? 0}') ?? 0) + 1,
+          };
+        }(),
+  ];
+}
+
+/// I opened a thread: its root has nothing unread.
+List<Map<String, dynamic>> clearChatThreadUnread(List<Map<String, dynamic>> messages, String rootId) => [
+      for (final m in messages) '${m['id']}' == rootId && m['thread_unread_count'] != null ? {...m, 'thread_unread_count': 0} : m,
+    ];

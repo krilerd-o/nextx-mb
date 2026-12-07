@@ -8,7 +8,7 @@ import '../../widgets/nx_icons.dart';
 import 'entity_record_actions.dart';
 
 /// Commands offered when a list row is long-pressed.
-enum EntityRowAction { convert, status, comment, edit, duplicate, delete, select }
+enum EntityRowAction { convert, status, comment, shareToChat, edit, duplicate, delete, select }
 
 /// Long-press menu for a record: a big-icon grid (status, comment, edit,
 /// duplicate, delete, multi-select) like the web row menu. Returns the pick.
@@ -91,6 +91,13 @@ class EntityRowActionGrid extends StatelessWidget {
         badge: (commentCount ?? 0) > 0 ? '$commentCount' : null,
         color: const Color(0xFF0EA5E9),
         onTap: () => Navigator.pop(context, EntityRowAction.comment),
+      ),
+      _ActionTile(
+        key: const ValueKey('row-act-share-chat'),
+        icon: NxI.chatShare,
+        label: 'แชร์เข้าแชท',
+        color: const Color(0xFF8B5CF6),
+        onTap: () => Navigator.pop(context, EntityRowAction.shareToChat),
       ),
       if (perms.canEdit) ...[
         _ActionTile(

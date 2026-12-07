@@ -24,11 +24,15 @@ class NxHeaderMenuItem {
     required this.label,
     required this.onTap,
     this.icon,
+    this.id,
   });
 
   final String label;
   final VoidCallback onTap;
   final IconData? icon;
+
+  /// Widget key of the menu row (tests / deep checks).
+  final String? id;
 }
 
 enum NxHeaderMode { hub, page }
@@ -464,6 +468,7 @@ class _PageBar extends StatelessWidget {
           children: [
             for (final item in items)
               ListTile(
+                key: item.id == null ? null : ValueKey<String>(item.id!),
                 leading: item.icon == null ? null : Icon(item.icon),
                 title: Text(tr(item.label)),
                 onTap: () {
@@ -587,6 +592,7 @@ class _PageBar extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(left: 10),
                 child: _CircleBtn(
+                  key: const ValueKey('nx-header-menu'),
                   icon: NxI.dotsThreeCircle,
                   tooltip: tr('เพิ่มเติม'),
                   onTap: () => _openMenu(context, items),

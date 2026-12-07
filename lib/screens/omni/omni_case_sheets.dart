@@ -836,7 +836,7 @@ class _AccountCasesSheetState extends State<_AccountCasesSheet> {
     final prColor = RegExp(r'สูง|ด่วน|high|urgent', caseSensitive: false).hasMatch(pr) ? cs.error : (RegExp(r'ต่ำ|low', caseSensitive: false).hasMatch(pr) ? cs.onSurfaceVariant : const Color(0xFFD97706));
     return ListTile(
       key: ValueKey('omni-case-${r['id']}'),
-      leading: Icon(Icons.circle, size: 10, color: prColor),
+      leading: NxDot(color: prColor),
       minLeadingWidth: 12,
       title: Text('${r['case_name'] ?? r['case_no'] ?? '#${r['id']}'}', maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import '../omni/omni_record_chats_section.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
@@ -27,6 +28,10 @@ import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_hero_cta.dart';
 import '../../widgets/fields/nx_field_chrome.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/case_channel_avatar.dart';
+import '../../widgets/record_share_sheet.dart';
+import '../../widgets/record_tag_sheet.dart';
+import '../fsm/case_sheets.dart';
 import '../../core/effects.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_skeleton.dart';
@@ -49,6 +54,11 @@ import '../docs/document_preview.dart';
 import '../docs/document_tab.dart';
 import '../../core/deal_stage.dart';
 import '../fsm/contract_flows.dart';
+import '../fsm/case_header.dart';
+import '../fsm/case_overview_tab.dart';
+import '../fsm/case_work_store.dart';
+import '../fsm/case_relations_tab.dart';
+import '../fsm/case_work_tab.dart';
 import '../fsm/service_more.dart';
 import 'entity_share_sheet.dart';
 import '../fsm/inspection_lines.dart';
@@ -62,7 +72,6 @@ import '../../widgets/nx_scroll_tabs.dart';
 import '../journey/quotation_journey.dart';
 import '../calendar/activity_detail_screen.dart';
 import '../calendar/activity_form_screen.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../widgets/nx_refresh.dart';
 import '../../widgets/nx_refresh_bar.dart';
 import '../../core/nx_swr_cache.dart';
@@ -140,7 +149,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   bool _jBusy = false;
 
   /// Current tab id (tabs differ per module / journey).
-  late String _tabId = widget.initialTab ?? (widget.module == 'inspection' ? 'insp-summary' : 'info');
+  late String _tabId = widget.initialTab ?? (widget.module == 'inspection' ? 'insp-summary' : (widget.module == 'case' ? 'overview' : 'info'));
 
   /// Comments tab: composer state (sticky at the bottom while the tab is open).
   late final NxCommentsController _commentsCtl;
@@ -188,9 +197,18 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     // since only switching tabs loads it otherwise.
     if (_tabId == 'history') WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadTimeline(); });
     // Review notifications (`?section=review`): jump to the review card.
-    if (widget.initialTab == 'review') WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToReviewWhenReady());
+    // (Cases have their own รีวิว tab: initialTab opens it directly.)
+    if (widget.initialTab == 'review' && widget.module != 'case') WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToReviewWhenReady());
     _probeJourney();
-    if (widget.module == 'case') _loadFollow();
+    if ((widget.module == 'case' || widget.module == 'job') && context.read<AppConfig>().isLoggedIn && _id.isNotEmpty) _loadReviewGate();
+    if (widget.module == 'case') {
+      _loadFollow();
+      if (context.read<AppConfig>().isLoggedIn && _id.isNotEmpty) {
+        _caseWork = CaseWorkStore(api: context.read<AppConfig>().apiClient, caseId: _id)..addListener(_onCaseWork);
+        _caseWork!.reload();
+        _loadRelatedCount();
+      }
+    }
     if (context.read<AppConfig>().isLoggedIn) {
       context
           .read<AppConfig>()
@@ -213,8 +231,35 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   StreamSubscription<PhotoTarget>? _uploadedSub;
   Timer? _uploadReload;
 
+  /// Case: the work shared by ภาพรวม / งาน / the tab badge, the related
+  /// count, the work tab's filter and a token that reloads the tabs.
+  CaseWorkStore? _caseWork;
+  int _caseOpenWork = 0;
+  int? _relatedCount;
+  String _workFilter = 'all';
+  int _caseReloadToken = 0;
+
+  void _onCaseWork() {
+    final n = _caseWork?.openCount ?? 0;
+    if (n != _caseOpenWork && mounted) setState(() => _caseOpenWork = n);
+  }
+
+  Future<void> _loadRelatedCount() async {
+    final n = await caseRelationsTotal(context.read<AppConfig>().apiClient, _id);
+    if (n != null && mounted) setState(() => _relatedCount = n);
+  }
+
+  void _openCaseWork(String filter) {
+    setState(() {
+      _workFilter = filter;
+      _tabId = 'work';
+    });
+  }
+
   @override
   void dispose() {
+    _caseWork?.removeListener(_onCaseWork);
+    _caseWork?.dispose();
     _uploadedSub?.cancel();
     _uploadReload?.cancel();
     _heroScroll.dispose();
@@ -293,7 +338,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToSection(id));
       return;
     }
-    setState(() => _tabId = id);
+    setState(() {
+      _tabId = id;
+      if (id == 'work') _workFilter = 'all';
+    });
     if (id == 'history') _loadTimeline();
   }
 
@@ -344,7 +392,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   /// Tabs: (id, label). Journey pages are shorter and start at "สรุป".
   /// Wide (tablet / unfolded) layout: the primary tab sits in the left pane.
   bool _wide = false;
-  String get _primaryTab => _journey ? 'summary' : (widget.module == 'inspection' ? 'insp-summary' : 'info');
+  String get _primaryTab => _journey ? 'summary' : (widget.module == 'inspection' ? 'insp-summary' : (widget.module == 'case' ? 'overview' : 'info'));
 
   List<(String, String)> _tabs() {
     final all = _allTabs();
@@ -364,6 +412,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     if (_journey && widget.module == 'quotation') {
       return [('summary', 'สรุป'), ...doc, ('lines', 'รายการ'), ('approval', 'อนุมัติ'), ('activities', 'กิจกรรม'), ('info', 'ข้อมูล'), ('comments', comments), ('history', 'ประวัติ')];
     }
+    if (widget.module == 'case') {
+      // The web's case tabs (caseDetailTabConfig.js).
+      return [('overview', 'ภาพรวม'), ('info', 'รายละเอียด'), ('work', 'งาน'), ('related', 'เกี่ยวข้อง'), ('review', 'รีวิว'), ('history', 'ไทม์ไลน์'), ('comments', 'ความคิดเห็น')];
+    }
     return [if (widget.module == 'inspection') ...[('insp-summary', 'สรุป'), ('checklist', 'รายการตรวจ')], ('info', 'ข้อมูล'), ...doc, ('comments', comments), if (widget.module != 'activity') ('activities', 'กิจกรรม'), ('history', 'ประวัติ')];
   }
 
@@ -372,6 +424,18 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
 
   /// Case watchers: whether I follow this case (server supports cases only).
   bool? _following;
+  Future<Map<String, String>>? _caseUsers;
+
+  /// Review settings and my QA right for this record: "ขอรีวิว" / "รีวิวภายใน"
+  /// show only when the business has them on (and I may do internal QA).
+  ReviewRecordData? _reviewGate;
+
+  Future<void> _loadReviewGate() async {
+    try {
+      final d = await context.read<AppConfig>().apiClient.getRecordReview(widget.module, _id);
+      if (mounted) setState(() => _reviewGate = d);
+    } catch (_) {}
+  }
 
   Future<void> _loadFollow() async {
     try {
@@ -380,28 +444,13 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     } catch (_) {}
   }
 
-  Future<void> _toggleFollow() async {
-    final next = !(_following ?? false);
-    setState(() => _following = next);
-    try {
-      await context.read<AppConfig>().apiClient.setCaseFollow(_id, next);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(next ? 'ติดตามเคสนี้แล้ว — จะได้รับแจ้งเตือนเมื่อมีความเคลื่อนไหว' : 'เลิกติดตามแล้ว'))));
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _following = !next);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-    }
-  }
-
   /// Web link to this record (opens NEXTX on the web, or this app via deep link).
   Future<void> _shareLink() async {
     final base = Uri.tryParse(context.read<AppConfig>().apiBaseUrl);
     if (base == null) return;
     final url = base.replace(path: '/modules/${widget.module}/view/$_id', query: null).toString();
     final title = entityTitle(_row, module: widget.module);
-    await Share.share('$title\n$url', subject: title);
+    await showRecordShareSheet(context, title: title, subtitle: '${_row['${widget.module}_no'] ?? ''}'.replaceAll('null', ''), url: url);
   }
 
   /// Opened records feed Home's "เปิดล่าสุด".
@@ -448,6 +497,18 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       fields: _fields,
       picklists: _picklists,
     ));
+  }
+
+  /// Pull to refresh: the record, and on a case also its work, relations,
+  /// worklogs and activities (tabs keep their data between switches otherwise).
+  Future<void> _pullRefresh() async {
+    if (widget.module == 'case' && _caseWork != null) {
+      setState(() => _caseReloadToken++);
+      _timelineLoaded = false;
+      await Future.wait([_reload(), _caseWork!.reload(), _loadRelatedCount()]);
+      return;
+    }
+    await _reload();
   }
 
   Future<void> _reload() async {
@@ -754,10 +815,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     final steps = caseSteps();
     final idx = caseStepIndex(st);
     final options = [for (final s in steps) (value: s.id, label: s.label), if (cancelled) (value: CaseStatus.cancelled, label: tr('ยกเลิก'))];
-    final actions = caseActions(st);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        CaseHeaderBar(caseId: _id, row: _row, onOpenCase: (id) => _openRecord('case', id)),
         EntityStatusStepper(
           options: options,
           current: cancelled ? CaseStatus.cancelled : steps[idx < 0 ? 0 : idx].id,
@@ -772,38 +833,6 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
             _caseAction(a);
           },
         ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            key: const ValueKey('case-history-btn'),
-            onPressed: () => showCaseStatusHistory(context, _id),
-            icon: const Icon(NxI.clockCounterClockwise, size: 16),
-            label: Text(tr('ประวัติสถานะ')),
-          ),
-        ),
-        if (actions.isNotEmpty) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final a in actions)
-                a == 'cancel'
-                    ? OutlinedButton.icon(
-                        key: ValueKey('case-btn-$a'),
-                        style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFE11D48)),
-                        onPressed: () => _caseAction(a),
-                        icon: const Icon(NxI.x, size: 16),
-                        label: Text(caseActionLabel(a)),
-                      )
-                    : (a == actions.first ? FilledButton.icon : FilledButton.tonalIcon)(
-                        key: ValueKey('case-btn-$a'),
-                        onPressed: () => _caseAction(a),
-                        icon: Icon(switch (a) { 'accept' => NxI.check, 'close' => NxI.flag, 'wait' => NxI.pause, 'resume' => NxI.play, _ => NxI.arrowRight }, size: 16),
-                        label: Text(caseActionLabel(a)),
-                      ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -838,24 +867,6 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       await _reload();
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-    }
-  }
-
-  Future<void> _toggleTag(Map<String, dynamic> tag) async {
-    final tagId = int.tryParse(tag['id']?.toString() ?? '');
-    if (tagId == null) return;
-    final assigned = _tags.any((t) => t['id']?.toString() == tagId.toString());
-    try {
-      final api = context.read<AppConfig>().apiClient;
-      if (assigned) {
-        await api.removeEntityTag(widget.module, _id, tagId);
-      } else {
-        await api.assignEntityTag(widget.module, _id, tagId);
-      }
-      await _reload();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
     }
   }
 
@@ -908,7 +919,13 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                   child: Transform.translate(offset: Offset(0, 18 * t), child: Transform.scale(scale: 1 - 0.45 * t, child: child)),
                 );
               },
-              child: Hero(tag: 'entity-${widget.module}-$_id', child: NxAvatar(label: title, size: 72, imageUrl: _photoUrl)),
+              child: Hero(
+                tag: 'entity-${widget.module}-$_id',
+                // Case: where it came in (like the web's channel icon), not initials.
+                child: widget.module == 'case' && _photoUrl == null
+                    ? CaseChannelAvatar(channel: _row['case_received_on'], sourceSystem: _row['source_system'])
+                    : NxAvatar(label: title, size: 72, imageUrl: _photoUrl),
+              ),
             ),
             about: _aboutKey == null ? null : '${_row[_aboutKey]}',
             // Phone: the record dock carries call / mail / map / share.
@@ -1000,6 +1017,34 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
               key: ValueKey(bodyTab),
               child: switch (bodyTab) {
                 'summary' => _journeySummary(canEdit, session),
+                'overview' => CaseOverviewTab(
+                  key: ValueKey('case-overview-$_id'),
+                  caseId: _id,
+                  row: {..._row, 'id': _id},
+                  canEdit: canEdit && loggedIn,
+                  onAction: _caseAction,
+                  onGoTab: _goTab,
+                  onOpen: _openRecord,
+                  onChanged: _reload,
+                  store: _caseWork,
+                  onOpenWork: _openCaseWork,
+                  reloadToken: _caseReloadToken,
+                  reviewAnchor: _dockAnchors['review'],
+                  mandayAnchor: _dockAnchors['manday'],
+                ),
+                'work' => CaseWorkPanel(key: ValueKey('case-work-$_id'), caseId: _id, row: {..._row, 'id': _id}, canEdit: canEdit && loggedIn, store: _caseWork, initialFilter: _workFilter),
+                'related' => CaseRelationsPanel(
+                  caseId: _id,
+                  row: {..._row, 'id': _id},
+                  canEdit: canEdit && loggedIn,
+                  onOpen: _openRecord,
+                  onChanged: _reload,
+                  reloadToken: _caseReloadToken,
+                  onCounts: (n) {
+                    if (n != _relatedCount && mounted) setState(() => _relatedCount = n);
+                  },
+                ),
+                'review' => ReviewSummarySection(module: widget.module, id: _id, reloadToken: _row['modifiedtime'], canEdit: canEdit),
                 'document' => RecordDocumentTab(
                   key: ValueKey('doc-tab-${widget.module}-$_id-${_row['modifiedtime'] ?? ''}'),
                   module: widget.module,
@@ -1069,8 +1114,24 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                       const SizedBox(height: 12),
                     ],
                     ..._fieldSections(canEdit: canEdit && loggedIn, statusKey: statusKey),
+                    // Case: ลงเวลาและประวัติสถานะ; work / relations / review have their own tabs.
+                    if (widget.module == 'case' && _id.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      FutureBuilder<Map<String, String>>(
+                        future: _caseUsers ??= caseUserNames(context.read<AppConfig>().apiClient),
+                        builder: (context, snap) => CaseTimeLogCard(
+                          caseId: _id,
+                          row: _row,
+                          canEdit: canEdit && loggedIn,
+                          users: snap.data ?? const {},
+                          onChanged: _reload,
+                          title: 'ลงเวลาและประวัติสถานะ',
+                          statusHistory: true,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
-                    EntityOpsSection(
+                    if (widget.module != 'case') EntityOpsSection(
                       module: widget.module,
                       id: _id,
                       row: _row,
@@ -1082,7 +1143,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                       },
                     ),
                     // Customer review + QA of a case (and a job outside the journey summary).
-                    if ((widget.module == 'case' || (widget.module == 'job' && !_journey)) && _id.isNotEmpty && loggedIn)
+                    if (widget.module == 'job' && !_journey && _id.isNotEmpty && loggedIn)
                       KeyedSubtree(
                         key: _dockAnchors['review'],
                         child: ReviewSummarySection(module: widget.module, id: _id, reloadToken: _row['modifiedtime'], canEdit: canEdit, margin: const EdgeInsets.only(top: 12)),
@@ -1132,6 +1193,17 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
         menu: loggedIn && !_loading
             ? [
                 NxHeaderMenuItem(label: 'แชร์ลิงก์', icon: NxI.shareNetwork, onTap: _shareLink),
+                if (MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.chat) || MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.camp))
+                  NxHeaderMenuItem(
+                    label: 'แชร์เข้าแชท',
+                    icon: NxI.chatCircle,
+                    onTap: () async {
+                      final n = await showChatShareRecordSheet(context, module: widget.module, id: _id, title: entityTitle(_row, module: widget.module));
+                      if (n != null && n > 0 && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('แชร์เข้าแชทแล้ว $n ห้อง'))));
+                      }
+                    },
+                  ),
                 NxHeaderMenuItem(label: 'แชร์ให้ผู้ใช้ / Role', icon: NxI.users, onTap: () => showEntityShareSheet(context, module: widget.module, id: _id, title: entityTitle(_row, module: widget.module))),
                 NxHeaderMenuItem(
                   label: 'ถามไอแซค',
@@ -1144,8 +1216,9 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                     ),
                   ),
                 ),
+                if (widget.module == 'case') NxHeaderMenuItem(id: 'case-history-btn', label: 'ประวัติสถานะ', icon: NxI.clockCounterClockwise, onTap: () => showCaseStatusHistory(context, _id)),
                 if (widget.module == 'case' && _following != null)
-                  NxHeaderMenuItem(label: _following! ? 'เลิกติดตามเคส' : 'ติดตามเคส', icon: _following! ? NxI.bellSlash : NxI.bellRinging, onTap: _toggleFollow),
+                  NxHeaderMenuItem(label: _following! ? 'กำลังติดตาม' : 'ติดตามเคส', icon: _following! ? NxI.bellRinging : NxI.bell, onTap: _openFollow),
                 if (canEdit) ...[
                   if (_catalog.isNotEmpty) NxHeaderMenuItem(label: 'แท็ก', icon: NxI.tag, onTap: _pickTags),
                   NxHeaderMenuItem(label: 'ถ่ายรูป / แนบไฟล์', icon: NxI.camera, onTap: _quickAttach),
@@ -1170,7 +1243,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
               NxRefresh(
                 edgeOffset: NxScrollScaffold.topInset(context),
                 color: theme.colorScheme.primary,
-                onRefresh: _reload,
+                onRefresh: _pullRefresh,
                 child: NxSwipeTabs(
                   index: _tabIndex(),
                   count: _tabs().length,
@@ -1211,7 +1284,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
             child: NxRefresh(
               edgeOffset: top,
               color: theme.colorScheme.primary,
-              onRefresh: _reload,
+              onRefresh: _pullRefresh,
               child: ListView(
                 key: const ValueKey('detail-pane-left'),
                 controller: _leftScroll,
@@ -1267,6 +1340,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     'checklist': NxI.listChecks,
     'insp-summary': NxI.chartPie,
     'document': NxI.fileText,
+    'overview': NxI.sparkle,
+    'work': NxI.kanban,
+    'related': NxI.link,
+    'review': NxI.star,
   };
 
   Widget _tabBar() {
@@ -1276,7 +1353,16 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
       labels: [for (final t in tabs) t.$2],
       // Four short tabs fit on a phone as words; icons only when there are more.
       icons: tabs.length <= 4 ? null : [for (final t in tabs) _tabIcons[t.$1]],
-      badges: [for (final t in tabs) t.$1 == 'comments' ? _comments.length : null],
+      badges: [
+        for (final t in tabs)
+          switch (t.$1) {
+            'comments' => _comments.length,
+            // Case: work still to do / everything linked.
+            'work' => _caseOpenWork > 0 ? _caseOpenWork : null,
+            'related' => (_relatedCount ?? 0) > 0 ? _relatedCount : null,
+            _ => null,
+          },
+      ],
       index: _tabIndex(),
       onChanged: (i) => _goTab(tabs[i].$1),
     );
@@ -1284,7 +1370,10 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
 
   String _tabsResolved() {
     final tabs = _tabs();
-    return tabs.any((t) => t.$1 == _tabId) ? _tabId : tabs.first.$1;
+    if (tabs.any((t) => t.$1 == _tabId)) return _tabId;
+    // Wide case page: ภาพรวม sits on the left, the right pane opens on งาน.
+    if (widget.module == 'case' && tabs.any((t) => t.$1 == 'work')) return 'work';
+    return tabs.first.$1;
   }
 
   Widget _journeyStrip(bool canEdit) {
@@ -1461,25 +1550,28 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   }
 
   Future<void> _pickTags() async {
-    await showNxLiftSheet<void>(
-      context: context,
-      builder: (ctx, scroll) {
-        return ListView(
-          controller: scroll,
-          children: [
-            for (final t in _catalog)
-              CheckboxListTile(
-                title: Text(tr(t['name']?.toString() ?? '')),
-                value: _tags.any((x) => x['id']?.toString() == t['id']?.toString()),
-                onChanged: (_) {
-                  Navigator.pop(ctx);
-                  _toggleTag(t);
-                },
-              ),
-          ],
-        );
+    final api = context.read<AppConfig>().apiClient;
+    final messenger = ScaffoldMessenger.of(context);
+    var changed = false;
+    await showRecordTagSheet(
+      context,
+      catalog: _catalog,
+      selected: {for (final t in _tags) '${t['id']}'},
+      onToggle: (tag, add) async {
+        final tagId = int.tryParse('${tag['id']}');
+        if (tagId == null) return false;
+        try {
+          add ? await api.assignEntityTag(widget.module, _id, tagId) : await api.removeEntityTag(widget.module, _id, tagId);
+          changed = true;
+          return true;
+        } catch (e) {
+          messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+          return false;
+        }
       },
     );
+    // Closed by back / swipe too: reload once for whatever changed.
+    if (changed && mounted) await _reload();
   }
 
   static const _skipKeys = {'id', 'business_id', '_shared_permission', '_dashboard_unowned'};

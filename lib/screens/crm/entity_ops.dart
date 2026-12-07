@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../docs/document_preview.dart';
-import '../fsm/case_manday.dart';
 import '../fsm/service_more.dart';
 import 'lead_convert_sheet.dart';
 import '../journey/job_parts.dart';
@@ -26,7 +25,6 @@ import '../../widgets/nx_confirm_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_surface_card.dart';
 import '../calendar/activity_detail_screen.dart';
-import '../calendar/activity_form_screen.dart';
 import '../deep_link_loaders.dart';
 import '../workspace/workspace_board_screen.dart';
 import 'entity_create_screen.dart';
@@ -170,19 +168,6 @@ class EntityOpsSection extends StatelessWidget {
           const SizedBox(height: 12),
           _a('manday', ContractMandayPanel(id: id, canEdit: canEdit)),
           ContractExtrasPanel(id: id, row: row, canEdit: canEdit),
-        ],
-        if (module == 'case') ...[
-          CreateJobFromParentBar(
-            label: 'สร้างใบสั่งงานจากเคส',
-            parentModule: 'case',
-            parent: row,
-            onOpen: onOpen,
-          ),
-          const SizedBox(height: 12),
-          CreateActivityFromCaseBar(id: id, onOpen: onOpen),
-          const SizedBox(height: 12),
-          _a('manday', CaseMandayPanel(id: id, row: row, canEdit: canEdit)),
-          if (canEdit) CaseWorkspacePanel(caseId: id, row: row),
         ],
         if (module == 'account') ...[
           const SizedBox(height: 12),
@@ -1546,32 +1531,6 @@ class _ContractMandayPanelState extends State<ContractMandayPanel> {
   }
 }
 
-
-class CreateActivityFromCaseBar extends StatelessWidget {
-  const CreateActivityFromCaseBar({super.key, required this.id, required this.onOpen});
-  final String id;
-  final OpenEntityFn onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return OutlinedButton(
-      onPressed: () async {
-        final saved = await nxPush<bool>(
-          context,
-          ActivityFormScreen(
-            title: 'สร้างนัดหมายจากเคส',
-            initial: {'related_module': 'case', 'related_id': int.tryParse(id) ?? id, 'related_case_id': id},
-          ),
-        );
-        if (saved == true && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('สร้างนัดหมายแล้ว'))));
-        }
-      },
-      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-      child: Text(tr('สร้างนัดหมายจากเคส')),
-    );
-  }
-}
 
 class AccountMandayPanel extends StatefulWidget {
   const AccountMandayPanel({super.key, required this.id, this.canEdit = true});
