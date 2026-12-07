@@ -291,6 +291,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('dev-push')), findsOneWidget);
       expect(find.text('อุปกรณ์ที่รับแจ้งเตือน (3)'), findsOneWidget);
+      // One row on the page; the list opens in a sheet.
+      await tester.tap(find.byKey(const ValueKey('dev-push')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('dev-push-this-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('dev-push-this-2')), findsNothing);
       expect(find.text('iPhone ของสมชาย'), findsOneWidget);

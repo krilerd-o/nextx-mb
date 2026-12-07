@@ -101,7 +101,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('dev-search')), '');
     await tester.pumpAndSettle();
 
-    expect(find.text('ออกจากระบบเครื่องที่ไม่ได้ใช้เกิน 30 วัน (30)'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('dev-revoke-idle')), matching: find.text('ออกจากระบบ 30 เครื่อง')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('dev-revoke-idle')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
@@ -133,12 +133,17 @@ void main() {
       'GET /api/me/sessions': _sessions(),
       'DELETE /api/me/sessions/web1': {'revoked': 'web1'},
     }, size: const Size(430, 2400));
-    await tester.tap(find.byKey(const ValueKey('dev-kick-web1')));
+    // Row → details → sign out (no red icon on every row).
+    await tester.tap(find.byKey(const ValueKey('dev-row-web1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dev-detail-kick-web1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dev-confirm-cancel')));
     await tester.pumpAndSettle();
     expect(api.callKeys, isNot(contains('DELETE /api/me/sessions/web1')));
-    await tester.tap(find.byKey(const ValueKey('dev-kick-web1')));
+    await tester.tap(find.byKey(const ValueKey('dev-row-web1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dev-detail-kick-web1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
     await tester.pumpAndSettle();
@@ -150,7 +155,7 @@ void main() {
       'GET /api/me/sessions': _sessions(),
       'POST /api/me/sessions/revoke-others': {'ok': true},
     }, size: const Size(430, 2400));
-    expect(find.text('ออกจากระบบอุปกรณ์อื่นทั้งหมด (2)'), findsOneWidget);
+    expect(find.text('ออกจากระบบ 2 เครื่อง · เครื่องนี้ใช้ต่อได้'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('dev-revoke-others')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
@@ -175,5 +180,50 @@ void main() {
     expect(find.byKey(const ValueKey('dev-this-device')), findsOneWidget);
     expect(find.byKey(const ValueKey('dev-unavailable')), findsOneWidget);
     expect(find.byKey(const ValueKey('dev-error')), findsNothing);
+  });
+
+  test('same device signed in more than once is one entry; two PCs on Chrome stay two', () {
+    final l = <Map<String, dynamic>>[
+      {'sid': 'h1', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1+14'},
+      {'sid': 'h2', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1+14'},
+      {'sid': 'h3', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.0+9'},
+      {'sid': 'c1', 'client': 'web', 'platform': 'windows', 'user_agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36', 'ip': '1.1.1.1'},
+      {'sid': 'c2', 'client': 'web', 'platform': 'windows', 'user_agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36', 'ip': '2.2.2.2'},
+    ];
+    final m = mergeSameDevices(l);
+    expect(m.map((e) => e.map((s) => s['sid']).toList()).toList(), [
+      ['h1', 'h2'],
+      ['h3'],
+      ['c1'],
+      ['c2'],
+    ]);
+  });
+
+  testWidgets('a device signed in twice: one row ×2, sheet lists both, sign out one or all', (tester) async {
+    final (_, api) = await pumpProfilePage(tester, const DevicesScreen(), {
+      'GET /api/me/sessions': {
+        'current_sid': 'me',
+        'list': [
+          {'sid': 'me', 'client': 'mobile', 'platform': 'android', 'device_name': 'Pixel 8', 'last_seen_at': _isoAgo(Duration.zero), 'current': true},
+          {'sid': 'h1', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1', 'last_seen_at': _isoAgo(const Duration(hours: 1))},
+          {'sid': 'h2', 'client': 'mobile', 'platform': 'android', 'device_name': 'HUAWEI SGT-LX9', 'app_version': '1.0.1', 'last_seen_at': _isoAgo(const Duration(hours: 2))},
+        ],
+      },
+      'DELETE /api/me/sessions/h1': {'revoked': 'h1'},
+      'DELETE /api/me/sessions/h2': {'revoked': 'h2'},
+    }, size: const Size(430, 2400));
+    expect(find.byKey(const ValueKey('dev-row-h1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dev-row-h2')), findsNothing);
+    expect(find.text('×2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dev-row-h1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dev-kick-h1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dev-kick-h2')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dev-sessions-kick-h1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dev-confirm-ok')));
+    await tester.pumpAndSettle();
+    expect(callCount(api, 'DELETE /api/me/sessions/h1'), 1);
+    expect(callCount(api, 'DELETE /api/me/sessions/h2'), 1);
   });
 }

@@ -6677,6 +6677,14 @@ const Map<String, String> enStrings = {
   'รหัสเข้าร่วม ใครออนไลน์ และอื่น ๆ': 'Join codes, who\'s online and more',
   'โหมดลื่น (เอฟเฟกต์น้อย)': 'Smooth mode (fewer effects)',
   'รหัสผ่านและความปลอดภัย': 'Password and security',
+  'ทุกการเข้าสู่ระบบของเครื่องนี้จะต้องเข้าสู่ระบบใหม่': 'Every sign-in of this device will have to sign in again',
+  'โหลดไม่สำเร็จ — แตะเพื่อลองใหม่': 'Could not load — tap to try again',
+  'ออกจากระบบหลายเครื่อง': 'Sign out of several devices',
+  'เครื่องที่ไม่ได้ใช้เกิน 30 วัน': 'Devices unused for over 30 days',
+  'อุปกรณ์อื่นทั้งหมด': 'All other devices',
+  'ทุกอุปกรณ์ รวมเครื่องนี้': 'Every device, this one included',
+  'ทุกเครื่องต้องเข้าสู่ระบบใหม่': 'Every device must sign in again',
+  'แตะเพื่อดูรายการ': 'Tap to see the list',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7570,4 +7578,9 @@ const Map<String, String> enHistory = {
   'ออกจาก {} บนเครื่องนี้?': 'Sign out of {} on this device?',
   'ลบ {} ออกจากบัญชี?': 'Remove {} from your account?',
   'ออกจากทุกเซิร์ฟเวอร์ ({})': 'Sign out of all servers ({})',
+  'ออกจากระบบ "{}" ({})?': 'Sign out "{}" ({})?',
+  'ออกจากระบบ {} เครื่อง': 'Sign out {} devices',
+  'ออกจากระบบ {} เครื่อง · เครื่องนี้ใช้ต่อได้': 'Sign out {} devices · this one stays signed in',
+  'ออกจากระบบทั้งหมด ({})': 'Sign out all ({})',
+  'เข้าสู่ระบบ {} ครั้ง': 'Signed in {} times',
 };
