@@ -1214,10 +1214,11 @@ class _ProfileCard extends StatelessWidget {
     final st = statusOptionOf(presence);
     final msg = (presence?['status_message'] ?? '').toString();
     final role = switch (s.businessRole) { 'owner' => 'เจ้าของ', 'admin' => 'ผู้ดูแล', _ => null };
+    final noStatus = presence == null || presence!.isEmpty;
     return Container(
       key: const ValueKey('drawer-profile-card'),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(24),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -1227,110 +1228,112 @@ class _ProfileCard extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(24),
           onTap: onOpen,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Stack(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 18, 14, 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                // Photo in a thin ring of the status colour, dot at the edge.
                 Stack(clipBehavior: Clip.none, children: [
-                  CircleAvatar(
-                    radius: 24,
-                    backgroundColor: cs.primaryContainer,
-                    backgroundImage: image,
-                    onBackgroundImageError: image == null ? null : (_, _) {},
-                    child: image == null
-                        ? Text(name.characters.take(1).toString().toUpperCase(), style: theme.textTheme.titleLarge?.copyWith(color: cs.onPrimaryContainer, fontWeight: FontWeight.w800))
-                        : null,
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: st.color.withValues(alpha: 0.55), width: 2)),
+                    child: CircleAvatar(
+                      radius: 36,
+                      backgroundColor: cs.primaryContainer,
+                      backgroundImage: image,
+                      onBackgroundImageError: image == null ? null : (_, _) {},
+                      child: image == null
+                          ? Text(name.characters.take(1).toString().toUpperCase(), style: theme.textTheme.headlineSmall?.copyWith(color: cs.onPrimaryContainer, fontWeight: FontWeight.w800))
+                          : null,
+                    ),
                   ),
                   Positioned(
-                    right: 0,
-                    bottom: 0,
+                    right: 2,
+                    bottom: 2,
                     child: Container(
                       key: const ValueKey('drawer-presence-dot'),
-                      width: 14,
-                      height: 14,
-                      decoration: BoxDecoration(color: st.color, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 2.5)),
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(color: st.color, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 3)),
                     ),
                   ),
                 ]),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    // Whole name: up to two lines before it is shortened.
-                    Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.2),
-                    ),
-                    if ((s.email ?? '').isNotEmpty && s.email != name) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        breakableEmail(s.email!),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
-                      ),
-                    ],
-                    if (role != null) ...[
-                      const SizedBox(height: 5),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-                        child: Text(tr(role), style: theme.textTheme.labelSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
-                      ),
-                    ],
-                  ]),
+                const SizedBox(height: 10),
+                Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800, height: 1.2),
                 ),
-                const SizedBox(width: 4),
-                SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: IconButton(
-                    key: const ValueKey('drawer-qr'),
-                    tooltip: tr('QR ของฉัน'),
-                    padding: EdgeInsets.zero,
-                    style: IconButton.styleFrom(backgroundColor: cs.surface.withValues(alpha: 0.7)),
-                    icon: Icon(NxI.qrCode, size: 18, color: cs.onSurfaceVariant),
-                    onPressed: onQr,
+                if ((s.email ?? '').isNotEmpty && s.email != name) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    breakableEmail(s.email!),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
                   ),
-                ),
-              ]),
-              const SizedBox(height: 10),
-              // Status: tap to change.
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Material(
+                ],
+                if (role != null) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
+                    child: Text(tr(role), style: theme.textTheme.labelSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                // Status: a full-width pill, tap to change.
+                Material(
                   color: cs.surface.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(999),
                   child: InkWell(
                     key: const ValueKey('drawer-status'),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(999),
                     onTap: onStatus,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: const EdgeInsets.fromLTRB(16, 11, 14, 11),
                       child: Row(children: [
                         Container(width: 10, height: 10, decoration: BoxDecoration(color: st.color, shape: BoxShape.circle)),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            presence == null || presence!.isEmpty
-                                ? tr('บอกทีมว่าตอนนี้เป็นอย่างไร…')
-                                : [tr(st.label), if (msg.isNotEmpty) msg].join(' · '),
+                            noStatus ? tr('บอกทีมว่าตอนนี้เป็นอย่างไร…') : [tr(st.label), if (msg.isNotEmpty) msg].join(' · '),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(color: presence == null || presence!.isEmpty ? cs.onSurfaceVariant : cs.onSurface),
+                            style: theme.textTheme.bodyMedium?.copyWith(color: noStatus ? cs.onSurfaceVariant : cs.onSurface),
                           ),
                         ),
+                        const SizedBox(width: 6),
                         Icon(NxI.pencilSimple, size: 16, color: cs.onSurfaceVariant),
                       ]),
                     ),
                   ),
                 ),
+              ]),
+            ),
+            // QR: small, in the corner, out of the text's way.
+            Positioned(
+              top: 8,
+              right: 8,
+              child: SizedBox(
+                width: 36,
+                height: 36,
+                child: IconButton(
+                  key: const ValueKey('drawer-qr'),
+                  tooltip: tr('QR ของฉัน'),
+                  padding: EdgeInsets.zero,
+                  style: IconButton.styleFrom(backgroundColor: cs.surface.withValues(alpha: 0.7)),
+                  icon: Icon(NxI.qrCode, size: 18, color: cs.onSurfaceVariant),
+                  onPressed: onQr,
+                ),
               ),
-            ]),
-          ),
+            ),
+          ]),
         ),
       ),
     );
