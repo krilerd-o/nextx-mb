@@ -76,6 +76,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('drawer-context')), matching: find.text('QA Co')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('drawer-context')), matching: find.textContaining('NEXT_X')), findsOneWidget);
     for (final k in ['drawer-profile', 'drawer-signatures', 'drawer-notifications', 'drawer-devices', 'drawer-theme', 'drawer-settings', 'drawer-help', 'drawer-logout']) {
+      await tester.scrollUntilVisible(find.byKey(ValueKey(k)), 200, scrollable: find.descendant(of: find.byKey(const ValueKey('profile-drawer')), matching: find.byType(Scrollable)).last);
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
     expect(find.byKey(const ValueKey('drawer-admin')), findsNothing, reason: 'members see no admin tools');

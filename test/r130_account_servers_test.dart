@@ -240,7 +240,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('avatar')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('drawer-logout')));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('drawer-logout')), 200, scrollable: find.descendant(of: find.byKey(const ValueKey('profile-drawer')), matching: find.byType(Scrollable)).last);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('drawer-logout')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('logout-choice')), findsOneWidget);
