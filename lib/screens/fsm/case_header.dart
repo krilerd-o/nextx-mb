@@ -137,7 +137,7 @@ class _CaseHeaderBarState extends State<CaseHeaderBar> {
     return Padding(
       key: const ValueKey('case-head-bar'),
       padding: const EdgeInsets.only(bottom: 10),
-      child: Wrap(spacing: 6, runSpacing: 6, children: items),
+      child: Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: items),
     );
   }
 }

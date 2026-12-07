@@ -29,7 +29,7 @@ class CaseWorkStore extends ChangeNotifier {
   final Map<String, Future<List<WsStatus>>> _statuses = {};
 
   int get openCount => caseWorkOpenCount(rows);
-  int get total => int.tryParse('${progress['total'] ?? ''}') ?? rows.where((r) => !r.isEpic).length;
+  int get total => int.tryParse('${progress['total'] ?? ''}') ?? 0;
 
   /// First load (no-op when already loaded or loading).
   Future<void> ensure() => loaded ? Future.value() : (_inFlight ?? reload());
@@ -48,7 +48,7 @@ class CaseWorkStore extends ChangeNotifier {
       epics = extractMapList(tree['epics']);
       tasks = extractMapList(tree['tasks']);
       rows = buildCaseWorkRows(epics, tasks);
-      progress = tree['progress'] is Map ? Map<String, dynamic>.from(tree['progress'] as Map) : const {};
+      _recount();
       if (u.isNotEmpty) users = {for (final x in u) '${x['id'] ?? x['user_id']}': userDisplayName(x)};
       error = null;
       loaded = true;
@@ -80,12 +80,17 @@ class CaseWorkStore extends ChangeNotifier {
       tasks = [for (final t in tasks) '${t['id']}' == id && caseWorkRowKey({...t, 'type': '${t['type'] ?? ''}'.isEmpty ? 'task' : t['type']}) == key ? next : t];
     }
     rows = buildCaseWorkRows(epics, tasks);
-    // Same count as the server (`caseWorkGenerateService` progress): every task row, checklists included.
-    if (tasks.isNotEmpty) {
-      final done = tasks.where((t) => caseWorkDone({...t, 'type': t['type'] ?? 'task'})).length;
-      progress = {...progress, 'total': tasks.length, 'done': done, 'percent': (done * 100 / tasks.length).round()};
-    }
+    _recount();
     _notify();
+  }
+
+  /// Work progress counted like the epic cards: tasks and sub-tasks, not
+  /// checklist lines (the server's own `progress` counts those too).
+  void _recount() {
+    final work = rows.where((r) => !r.isEpic && r.type != 'checklist');
+    final total = work.length;
+    final done = work.where((r) => caseWorkDone(r.item)).length;
+    progress = {'total': total, 'done': done, 'percent': total == 0 ? 0 : (done * 100 / total).round()};
   }
 
   void _notify() {

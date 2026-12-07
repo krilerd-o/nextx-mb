@@ -108,6 +108,7 @@ class CaseKpiStrip extends StatefulWidget {
     this.progress,
     this.loggedMinutes,
     this.onLogTime,
+    this.afterActions,
   });
 
   final String caseId;
@@ -121,6 +122,9 @@ class CaseKpiStrip extends StatefulWidget {
 
   /// "ลงเวลา" on the owner card (editors).
   final VoidCallback? onLogTime;
+
+  /// Shown right under the actions card (the case's opening description).
+  final Widget? afterActions;
 
   @override
   State<CaseKpiStrip> createState() => _CaseKpiStripState();
@@ -232,6 +236,7 @@ class _CaseKpiStripState extends State<CaseKpiStrip> {
           ]),
         ],
       ]),
+      if (widget.afterActions != null) ...[const SizedBox(height: 12), widget.afterActions!],
       const SizedBox(height: 10),
       // Cards as tall as the tallest one (text scale safe), scrolled sideways.
       SingleChildScrollView(
@@ -1127,6 +1132,7 @@ class _CaseOverviewTabState extends State<CaseOverviewTab> {
           progress: _store.loaded ? _store.progress : null,
           loggedMinutes: _logged,
           onLogTime: widget.canEdit ? _logTime : null,
+          afterActions: CaseDescriptionBox(caseId: widget.caseId, row: row, field: 'case_description_open', title: 'รายละเอียดเปิดเคส', canEdit: widget.canEdit, onSaved: widget.onChanged),
         ),
       ),
       gap,
@@ -1138,8 +1144,6 @@ class _CaseOverviewTabState extends State<CaseOverviewTab> {
         onAllDetails: () => widget.onGoTab('info'),
         onChange: widget.canEdit ? _changeCustomer : null,
       ),
-      gap,
-      CaseDescriptionBox(caseId: widget.caseId, row: row, field: 'case_description_open', title: 'รายละเอียดเปิดเคส', canEdit: widget.canEdit, onSaved: widget.onChanged),
       // Closing notes only once there is something to close (or written already).
       if (closed || closedText) ...[
         gap,

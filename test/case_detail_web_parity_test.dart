@@ -141,7 +141,8 @@ void main() {
     // KPI: actions for in-progress, SLA breached (due 1 Dec), board progress.
     expect(find.byKey(const ValueKey('case-btn-close')), findsOneWidget);
     expect(find.text('หลุด SLA'), findsOneWidget);
-    expect(find.textContaining('1/3'), findsWidgets);
+    // Counted like the epic cards (2 tasks, 1 done), not the server's 1/3.
+    expect(find.textContaining('1/2'), findsWidgets);
     // Profile: the linked account; opening description as text.
     expect(find.byKey(const ValueKey('case-profile-account-4')), findsOneWidget);
     expect(find.text('[QA] ลูกค้าแจ้งแอร์ไม่เย็น'), findsOneWidget);
@@ -160,7 +161,7 @@ void main() {
     await settle(tester, 4);
     expect(find.byKey(const ValueKey('case-work-row-subtask-2')), findsOneWidget);
     expect(find.byKey(const ValueKey('case-work-progress')), findsOneWidget);
-    expect(find.text('เสร็จ 1/3 · 33%'), findsOneWidget);
+    expect(find.text('เสร็จ 1/2 · 50%'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('case-work-fold-epic-1')));
     await settle(tester, 6);
     expect(find.byKey(const ValueKey('case-work-row-task-1')), findsNothing);
@@ -350,11 +351,14 @@ void main() {
       ],
     };
     final a = await pumpApp(tester, workPanel(), extra: {'GET /api/entity/case/7/work-tree': withChecklist, 'PUT /api/boards/3/tasks/3': {'id': 3}});
+    // Checklist lines are not counted in the progress.
+    expect(find.text('เสร็จ 1/2 · 50%'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('case-work-sub-task-1')));
     await settle(tester, 4);
     await tester.tap(find.byKey(const ValueKey('case-work-row-checklist-3')));
     await settle(tester, 8);
     expect(body(a, 'PUT', '/api/boards/3/tasks/3'), {'is_completed': 1});
+    expect(find.text('เสร็จ 1/2 · 50%'), findsOneWidget);
   });
 
   testWidgets('+ เพิ่มงาน in the epic card → POST with epic_id and case_id', (tester) async {
