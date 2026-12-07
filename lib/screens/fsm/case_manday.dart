@@ -28,8 +28,12 @@ num _num(Object? v) => v is num ? v : num.tryParse('${v ?? ''}') ?? 0;
 /// what is left, request hours (contract + hours + how to get the customer's
 /// sign-off), and approve / reject (with reason) / cancel / copy sign link.
 class CaseMandayPanel extends StatefulWidget {
-  const CaseMandayPanel({super.key, required this.id, this.row = const {}, this.canEdit = true});
+  const CaseMandayPanel({super.key, required this.id, this.row = const {}, this.canEdit = true, this.hideWhenEmpty = false, this.margin = EdgeInsets.zero});
   final String id;
+
+  /// Overview: nothing at all for a case with no contract and no request.
+  final bool hideWhenEmpty;
+  final EdgeInsets margin;
   final Map<String, dynamic> row;
   final bool canEdit;
 
@@ -191,8 +195,10 @@ class _CaseMandayPanelState extends State<CaseMandayPanel> {
     final cs = theme.colorScheme;
     final contracts = _contracts;
     final account = _summary['account'] is Map ? Map<String, dynamic>.from(_summary['account'] as Map) : null;
+    if (widget.hideWhenEmpty && (_loading || (contracts.isEmpty && _requests.isEmpty))) return const SizedBox.shrink(key: ValueKey('case-manday-hidden'));
     return Container(
       key: const ValueKey('case-manday'),
+      margin: widget.margin,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: theme.cardColor, borderRadius: BorderRadius.circular(20), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.55))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

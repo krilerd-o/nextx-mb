@@ -212,6 +212,9 @@ void main() {
         {'action': 'create', 'from_status': null, 'to_status': 'เปิดเคส', 'details': {}, 'at': '2026-11-10T03:00:00Z', 'user_name': '[QA] Second'},
       ]},
     });
+    // In the ⋮ menu (keeps the head short).
+    await tester.tap(find.byKey(const ValueKey('nx-header-menu')));
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('case-history-btn')));
     await settle(tester);
     expect(find.byKey(const ValueKey('case-history')), findsOneWidget);
@@ -229,7 +232,8 @@ void main() {
     final right = find.byKey(const ValueKey('detail-pane-right'));
     expect(find.descendant(of: left, matching: find.byKey(const ValueKey('case-btn-accept'))), findsOneWidget);
     expect(find.descendant(of: left, matching: find.byKey(const ValueKey('case-kpi-actions'))), findsOneWidget);
-    expect(find.descendant(of: right, matching: find.text('[QA] เคส R51')), findsWidgets);
+    // The right pane opens on งาน (the work of the case beside its overview).
+    expect(find.descendant(of: right, matching: find.byKey(const ValueKey('case-work'))), findsOneWidget);
     // ภาพรวม sits on the left; the other web tabs on the right.
     expect(find.descendant(of: right, matching: find.text('ความคิดเห็น')), findsOneWidget);
     expect(find.descendant(of: right, matching: find.text('รายละเอียด')), findsOneWidget);

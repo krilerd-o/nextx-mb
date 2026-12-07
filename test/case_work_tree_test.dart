@@ -64,4 +64,67 @@ void main() {
     expect(caseRelatedCreatePreset('activity', row, '7')['related_module'], 'case');
     expect(caseRelatedCreatePreset('contract', row, '7')['related_case_id'], '7');
   });
+
+  group('mobile cards (round 2)', () {
+    final now = DateTime.utc(2026, 12, 7, 18); // 01:00 on 8 Dec in Bangkok
+    final e = [
+      {'id': 1, 'title': 'Epic A'},
+      {'id': 2, 'title': 'Epic B'},
+    ];
+    final t = [
+      {'id': 10, 'type': 'task', 'epic_id': 1, 'title': 'Late', 'due_date': '2026-12-07', 'assignee_id': 2, 'priority': 'low'},
+      {'id': 11, 'type': 'task', 'epic_id': 1, 'title': 'Soon high', 'due_date': '2026-12-09', 'assignee_id': 5, 'priority': 'high'},
+      {'id': 12, 'type': 'task', 'epic_id': 1, 'title': 'Soon low', 'due_date': '2026-12-09', 'assignee_id': 5, 'priority': 'low'},
+      {'id': 13, 'type': 'task', 'epic_id': 2, 'title': 'No date', 'assignee_id': 5},
+      {'id': 14, 'type': 'subtask', 'parent_id': 13, 'title': 'Mine under 13', 'assignee_id': 2, 'status_is_done': 1},
+      {'id': 15, 'type': 'subtask', 'parent_id': 13, 'title': 'Open under 13', 'assignee_id': 5},
+      {'id': 16, 'type': 'checklist', 'parent_id': 15, 'title': 'Check', 'is_completed': 0},
+      {'id': 17, 'type': 'bug', 'title': 'Loose bug', 'status_is_done': 1},
+    ];
+    final rows = buildCaseWorkRows(e, t);
+
+    test('Thai today and due chip states (late / today / tomorrow / none / done)', () {
+      expect(caseWorkToday(now), DateTime.utc(2026, 12, 8));
+      expect(caseWorkDue({'due_date': '2026-12-07'}, now: now).kind, 'overdue');
+      expect(caseWorkDue({'due_date': '2026-12-07'}, now: now).days, 1);
+      expect(caseWorkDue({'due_date': '2026-12-08 00:00:00'}, now: now).kind, 'today');
+      expect(caseWorkDue({'end_date': '2026-12-09'}, now: now).kind, 'tomorrow', reason: 'end date when there is no due date');
+      expect(caseWorkDue({}, now: now).kind, 'none');
+      expect(caseWorkDue({'due_date': '2026-12-01', 'status_is_done': 1}, now: now).kind, 'done');
+    });
+
+    test('next tasks: open only, nearest due first, then priority, no date last; no epics / checklists', () {
+      expect([for (final r in caseWorkNext(rows, count: 5)) r.id], ['10', '11', '12', '13', '15']);
+      expect(caseWorkNext(rows).length, 3);
+    });
+
+    test('filters: mine / open / overdue', () {
+      bool m(Map<String, dynamic> it, String f) => caseWorkMatches(it, f, me: '2', now: now);
+      expect([for (final x in t) if (m(x, 'mine')) x['id']], [10, 14]);
+      expect([for (final x in t) if (m(x, 'overdue')) x['id']], [10]);
+      expect([for (final x in t) if (m(x, 'open')) x['id']], [10, 11, 12, 13, 15, 16]);
+      expect(caseWorkMatches(t[0], 'mine', me: null), isFalse);
+    });
+
+    test('groups by epic, then งานอื่น; a filter keeps parents of matching children', () {
+      final all = caseWorkGroups(rows);
+      expect([for (final g in all) g.key], ['epic-1', 'epic-2', 'other']);
+      expect([for (final r in all[0].tasks) r.id], ['10', '11', '12']);
+      expect([for (final r in all.last.tasks) r.id], ['17']);
+      final mine = caseWorkGroups(rows, filter: 'mine', me: '2', now: now);
+      expect([for (final g in mine) g.key], ['epic-1', 'epic-2'], reason: 'task 13 stays for its subtask 14');
+      expect([for (final r in mine[1].tasks) r.id], ['13']);
+      expect(caseWorkGroups(rows, filter: 'overdue', now: now).single.tasks.single.id, '10');
+      expect([for (final g in caseWorkGroups(rows, q: 'epic b')) g.key], ['epic-2'], reason: 'search finds the epic title');
+    });
+
+    test('child counts, card progress and open count', () {
+      expect(caseWorkChildCount(rows, 'task-13'), (done: 1, total: 2));
+      final g = caseWorkGroups(rows)[1];
+      expect(caseWorkGroupProgress(rows, g), (done: 1, total: 3), reason: '13 + its 2 subtasks, checklists not counted');
+      expect(caseWorkOpenCount(rows), 5);
+      expect(caseWorkUrgent({'priority': 'highest'}), isTrue);
+      expect(caseWorkUrgent({'priority': 'medium'}), isFalse);
+    });
+  });
 }

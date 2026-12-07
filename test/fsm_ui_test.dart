@@ -174,8 +174,8 @@ void main() {
     expect(find.text('สร้างนัดหมายจากเคส'), findsNothing);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('case-kpi-actions')), 200, scrollable: find.byType(Scrollable).first);
     expect(find.byKey(const ValueKey('case-kpi-actions')), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('สัญญาและ Manday'), 300, scrollable: find.byType(Scrollable).first);
-    expect(find.text('สัญญาและ Manday'), findsOneWidget);
+    // No contract on this case: the overview has no empty manday card.
+    expect(find.text('สัญญาและ Manday'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   });

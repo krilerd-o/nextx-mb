@@ -3,105 +3,89 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
-import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/workspace_models.dart';
 import '../../services/api_client.dart';
-import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../workspace/task_detail_screen.dart';
 import '../workspace/workspace_item_form.dart';
+import 'case_work_cards.dart';
 import 'case_work_generate_screen.dart';
+import 'case_work_store.dart';
 import 'case_work_tree.dart';
 import 'service_more.dart' show pickWorkspaceBoard;
 
-/// The case's Workspace work, like the web's work box (`CaseWorkRelationBox`):
-/// progress, every level of the tree, สร้าง ▾ (Epic / Task / from template),
-/// ผูกข้อมูล, and per row: open / edit, + child, duplicate, unlink.
+/// The case's Workspace work on a phone: a progress header, filter chips
+/// (ทั้งหมด / ของฉัน / ยังไม่เสร็จ / เลยกำหนด), then one card per Epic with
+/// its tasks (status circle, due chip, assignee; subtasks folded into a chip)
+/// and "+ เพิ่มงาน" typed in place. Tap opens a task, swipe right marks it
+/// done, long-press opens its actions. Same data and actions as the web's
+/// work box (`CaseWorkRelationBox`): create / template / link / duplicate / unlink.
 class CaseWorkPanel extends StatefulWidget {
   const CaseWorkPanel({
     super.key,
     required this.caseId,
     required this.row,
     required this.canEdit,
-    this.limit,
-    this.onSeeAll,
-    this.onChanged,
+    this.store,
+    this.initialFilter = 'all',
+    this.now,
   });
 
   final String caseId;
   final Map<String, dynamic> row;
   final bool canEdit;
 
-  /// Overview: only the first rows, with "ดูทั้งหมด".
-  final int? limit;
-  final VoidCallback? onSeeAll;
+  /// The case page's copy of the work (shared with the overview / badge);
+  /// without it the panel loads its own.
+  final CaseWorkStore? store;
 
-  /// After a change (count / progress in the overview KPI).
-  final void Function(Map<String, dynamic> progress)? onChanged;
+  /// all / mine / open / overdue (the KPI card opens "ยังไม่เสร็จ").
+  final String initialFilter;
+
+  /// Clock for the due chips (tests).
+  final DateTime? now;
 
   @override
   State<CaseWorkPanel> createState() => CaseWorkPanelState();
 }
 
 class CaseWorkPanelState extends State<CaseWorkPanel> {
-  List<Map<String, dynamic>> _epics = const [];
-  List<Map<String, dynamic>> _tasks = const [];
-  Map<String, dynamic> _progress = const {};
-  List<CaseWorkRow> _rows = const [];
-  Set<String>? _expanded;
-  Map<String, String> _users = const {};
-  bool _loading = true;
-  Object? _error;
+  CaseWorkStore? _own;
+  late String _filter = widget.initialFilter;
+  final _q = TextEditingController();
   bool _busy = false;
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
+  CaseWorkStore get _store => widget.store ?? (_own ??= CaseWorkStore(api: _api, caseId: widget.caseId));
+  List<CaseWorkRow> get _rows => _store.rows;
+  List<Map<String, dynamic>> get _epics => _store.epics;
+  List<Map<String, dynamic>> get _tasks => _store.tasks;
+  Map<String, String> get _users => _store.users;
+  String? get _me => context.read<AppConfig>().session.userId;
 
   @override
   void initState() {
     super.initState();
-    reload();
+    _store.ensure();
   }
 
-  Future<void> reload() async {
-    try {
-      final r = await Future.wait([
-        _api.getCaseWorkTree(widget.caseId),
-        _api.getUsersCached().catchError((_) => <Map<String, dynamic>>[]),
-      ]);
-      if (!mounted) return;
-      final tree = r[0] as Map<String, dynamic>;
-      final users = r[1] as List<Map<String, dynamic>>;
-      final epics = extractMapList(tree['epics']);
-      final tasks = extractMapList(tree['tasks']);
-      final rows = buildCaseWorkRows(epics, tasks);
-      setState(() {
-        _epics = epics;
-        _tasks = tasks;
-        _rows = rows;
-        _progress = tree['progress'] is Map ? Map<String, dynamic>.from(tree['progress'] as Map) : const {};
-        // Keep what the user opened / folded across reloads; new parents follow the default.
-        final def = caseWorkDefaultExpanded(rows);
-        _expanded = _expanded == null ? def : {..._expanded!.where((k) => rows.any((r) => r.key == k)), ...def.where((k) => !_seen.contains(k))};
-        _seen.addAll(rows.map((r) => r.key));
-        _users = {for (final u in users) '${u['id'] ?? u['user_id']}': userDisplayName(u)};
-        _loading = false;
-        _error = null;
-      });
-      widget.onChanged?.call(_progress);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _error = e;
-        });
-      }
-    }
+  @override
+  void didUpdateWidget(CaseWorkPanel old) {
+    super.didUpdateWidget(old);
+    if (old.initialFilter != widget.initialFilter) _filter = widget.initialFilter;
   }
 
-  final Set<String> _seen = {};
+  @override
+  void dispose() {
+    _own?.dispose();
+    _q.dispose();
+    super.dispose();
+  }
+
+  Future<void> reload() => _store.reload();
 
   void _snack(String m, {SnackBarAction? action}) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m), action: action));
 
@@ -158,7 +142,7 @@ class CaseWorkPanelState extends State<CaseWorkPanel> {
 
   Future<void> _openForm({required Map<String, dynamic> board, required String kind, Map<String, dynamic>? parent, Map<String, dynamic> initial = const {}}) async {
     try {
-      final statuses = WsStatus.list(await _api.getBoardStatuses('${board['id']}'));
+      final statuses = await _store.statusesFor('${board['id']}');
       if (!mounted) return;
       setState(() => _busy = false);
       bool on(Map<String, dynamic> m) => '${m['board_id']}' == '${board['id']}';
@@ -327,220 +311,333 @@ class CaseWorkPanelState extends State<CaseWorkPanel> {
     }
   }
 
-  // ── UI
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final total = int.tryParse('${_progress['total'] ?? 0}') ?? 0;
-    final done = int.tryParse('${_progress['done'] ?? 0}') ?? 0;
-    final pct = int.tryParse('${_progress['percent'] ?? 0}') ?? 0;
-    final visible = visibleCaseWorkRows(_rows, _expanded ?? const {});
-    final shown = widget.limit == null ? visible : visible.take(widget.limit!).toList();
-    return Container(
-      key: const ValueKey('case-work'),
-      decoration: BoxDecoration(color: theme.cardColor, borderRadius: BorderRadius.circular(20), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.55))),
-      clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-          child: Row(children: [
-            Text(tr('งาน'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(width: 8),
-            Container(
-              key: const ValueKey('case-work-count'),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(99)),
-              child: Text(_loading ? '…' : '${_rows.length}', style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
-            ),
-            const Spacer(),
-            if (_busy) const Padding(padding: EdgeInsets.only(right: 8), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
-            if (widget.canEdit) ...[
-              PopupMenuButton<String>(
-                key: const ValueKey('case-work-create'),
-                enabled: !_busy,
-                tooltip: tr('สร้าง'),
-                onSelected: (v) => v == 'template' ? _fromTemplate() : _create(v),
-                itemBuilder: (_) => [
-                  PopupMenuItem(key: const ValueKey('case-work-create-epic'), value: 'epic', child: _menuRow(NxI.lightning, tr('สร้าง Epic'))),
-                  PopupMenuItem(key: const ValueKey('case-work-create-task'), value: 'task', child: _menuRow(NxI.checkSquare, tr('สร้าง Task'))),
-                  PopupMenuItem(key: const ValueKey('case-work-template'), value: 'template', child: _menuRow(NxI.listChecks, tr('สร้างจากเทมเพลท'))),
-                ],
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(NxI.plus, size: 16, color: cs.primary),
-                    const SizedBox(width: 4),
-                    Text(tr('สร้าง'), style: theme.textTheme.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
-                    Icon(NxI.caretDown, size: 14, color: cs.primary),
-                  ]),
-                ),
-              ),
-              TextButton(key: const ValueKey('case-work-link'), onPressed: _busy ? null : _link, child: Text(tr('ผูกข้อมูล'))),
-            ],
-          ]),
-        ),
-        if (!_loading && _error == null && total > 0)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                Text(tr('ความคืบหน้า'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-                const Spacer(),
-                Text('${tr('เสร็จ')} $done/$total · $pct%', key: const ValueKey('case-work-progress'), style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
-              ]),
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 6, backgroundColor: cs.surfaceContainerHighest, color: const Color(0xFF10B981)),
-              ),
-            ]),
-          ),
-        Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
-        if (_loading)
-          const Padding(padding: EdgeInsets.all(16), child: NxSkeletonRows(count: 3))
-        else if (_error != null)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(children: [
-              Text(tr(formatApiError(_error!)), style: TextStyle(color: cs.error)),
-              TextButton(onPressed: reload, child: Text(tr('ลองใหม่'))),
-            ]),
-          )
-        else if (_rows.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
-            child: Column(children: [
-              Icon(NxI.kanban, size: 28, color: cs.onSurfaceVariant),
-              const SizedBox(height: 6),
-              Text(tr('ยังไม่มีงานที่ผูกกับเคสนี้'), style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-            ]),
-          )
-        else ...[
-          for (final r in shown) _row(context, r),
-          if (widget.limit != null && visible.length > shown.length)
-            TextButton(
-              key: const ValueKey('case-work-see-all'),
-              onPressed: widget.onSeeAll,
-              child: Text('${tr('ดูทั้งหมด')} (${_rows.length})'),
-            ),
-        ],
-        const SizedBox(height: 4),
-      ]),
-    );
+  // ── quick add in an epic card
+  Future<bool> _quickAdd(CaseWorkRow epic, String title) async {
+    final board = '${epic.item['board_id'] ?? ''}';
+    try {
+      final statuses = await _store.statusesFor(board);
+      final start = statuses.where((s) => s.isInitial).firstOrNull ?? statuses.where((s) => !s.isTerminal).firstOrNull ?? statuses.firstOrNull;
+      if (start == null) throw StateError(tr('บอร์ดนี้ยังไม่มีสถานะ'));
+      await _api.createWorkspaceItem(board, 'task', {
+        ...wsQuickAddBody(title: title, statusId: start.id, me: _me),
+        'epic_id': int.tryParse(epic.id) ?? epic.id,
+        'case_id': int.tryParse(widget.caseId) ?? widget.caseId,
+      });
+      HapticFeedback.mediumImpact();
+      await reload();
+      return true;
+    } catch (e) {
+      _snack('${tr('เพิ่มงานไม่สำเร็จ')} · ${tr(formatApiError(e))}');
+      return false;
+    }
   }
 
-  Widget _menuRow(IconData i, String label, {Color? color}) => Row(children: [
-        Icon(i, size: 18, color: color),
-        const SizedBox(width: 10),
-        Expanded(child: Text(label, style: color == null ? null : TextStyle(color: color))),
-      ]);
+  Future<void> _quickMore(CaseWorkRow epic, String title) async {
+    setState(() => _busy = true);
+    await _openForm(
+      board: {'id': '${epic.item['board_id']}', 'name': epic.item['board_name'], 'code': epic.item['board_code']},
+      kind: 'task',
+      initial: {'epic_id': epic.id, if (title.isNotEmpty) 'title': title},
+    );
+    if (mounted && _busy) setState(() => _busy = false);
+  }
 
-  Widget _row(BuildContext context, CaseWorkRow r) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final it = r.item;
-    final style = wsTypeStyle(r.type);
-    final open = _expanded?.contains(r.key) ?? false;
-    final done = caseWorkDone(it);
-    final assignee = '${it['assignee_id'] ?? ''}';
-    final assigneeName = [it['assignee_first_name'], it['assignee_last_name']].where((v) => v != null && '$v'.isNotEmpty).join(' ');
-    final name = assigneeName.isNotEmpty ? assigneeName : (_users[assignee] ?? '');
+  // ── long-press actions
+  Future<void> _menu(CaseWorkRow r) async {
+    final cs = Theme.of(context).colorScheme;
     final childType = caseWorkChildType(r.type);
-    final descendants = r.hasChildren;
-    return InkWell(
-      key: ValueKey('case-work-row-${r.key}'),
-      onTap: () => _open(r),
-      child: Opacity(
-        opacity: done ? 0.6 : 1,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(8 + 16.0 * r.depth, 4, 4, 4),
-          child: Row(children: [
-            SizedBox(
-              width: 28,
-              child: r.hasChildren
-                  ? IconButton(
-                      key: ValueKey('case-work-fold-${r.key}'),
-                      tooltip: tr(open ? 'ย่อ' : 'ขยาย'),
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      iconSize: 18,
-                      icon: AnimatedRotation(turns: open ? 0.25 : 0, duration: const Duration(milliseconds: 160), child: const Icon(NxI.caretRight)),
-                      onPressed: () => setState(() {
-                        final e = {...?_expanded};
-                        open ? e.remove(r.key) : e.add(r.key);
-                        _expanded = e;
-                      }),
-                    )
-                  : null,
+    final it = r.item;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          key: const ValueKey('case-work-actions'),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('${it['title'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
             ),
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(color: style.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
-              child: Icon(style.icon, size: 15, color: style.color),
+            ListTile(key: const ValueKey('case-work-act-open'), leading: const Icon(NxI.pencilSimple), title: Text(tr('เปิดรายละเอียด / แก้ไข')), onTap: () => Navigator.pop(ctx, 'open')),
+            if (childType != null)
+              ListTile(key: const ValueKey('case-work-act-child'), leading: const Icon(NxI.plus), title: Text('${tr('เพิ่ม')} ${tr(wsTypeStyle(childType).label)}'), onTap: () => Navigator.pop(ctx, 'child')),
+            if (!r.isEpic && '${it['board_id'] ?? ''}'.isNotEmpty)
+              ListTile(key: const ValueKey('case-work-act-dup'), leading: const Icon(NxI.copySimple), title: Text(tr('ทำซ้ำ')), onTap: () => Navigator.pop(ctx, 'dup')),
+            const Divider(height: 8),
+            ListTile(
+              key: const ValueKey('case-work-act-unlink'),
+              leading: Icon(NxI.unlink, color: cs.error),
+              title: Text(tr('ยกเลิกการผูกเฉพาะรายการนี้'), style: TextStyle(color: cs.error)),
+              onTap: () => Navigator.pop(ctx, 'unlink'),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if ('${it['item_no'] ?? ''}'.isNotEmpty)
-                  Text('${it['item_no']}', style: theme.textTheme.labelSmall?.copyWith(color: const Color(0xFF0284C7), fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
-                Text(
-                  '${it['title'] ?? ''}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: r.depth == 0 ? FontWeight.w700 : FontWeight.w500, decoration: done ? TextDecoration.lineThrough : null),
-                ),
-              ]),
-            ),
-            const SizedBox(width: 6),
-            if (name.isNotEmpty) ...[
-              Tooltip(message: name, child: NxAvatar(label: name, size: 24, imageUrl: nxUserPhotos[assignee])),
-              const SizedBox(width: 6),
-            ],
-            _statusPill(context, it),
-            if (widget.canEdit)
-              PopupMenuButton<String>(
-                key: ValueKey('case-work-menu-${r.key}'),
-                tooltip: tr('ตัวเลือกเพิ่มเติม'),
-                icon: Icon(NxI.dotsThree, size: 20, color: cs.onSurfaceVariant),
-                onSelected: (v) => switch (v) {
-                  'open' => _open(r),
-                  'child' => _addChild(r),
-                  'dup' => _duplicate(r),
-                  'unlink' => _unlink(r, 'item'),
-                  'unlink-set' => _unlink(r, 'set'),
-                  _ => null,
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(value: 'open', child: _menuRow(NxI.pencilSimple, tr('เปิดรายละเอียด / แก้ไข'))),
-                  if (childType != null) PopupMenuItem(key: const ValueKey('case-work-act-child'), value: 'child', child: _menuRow(NxI.plus, '${tr('เพิ่ม')} ${tr(wsTypeStyle(childType).label)}')),
-                  if (!r.isEpic && '${it['board_id'] ?? ''}'.isNotEmpty) PopupMenuItem(key: const ValueKey('case-work-act-dup'), value: 'dup', child: _menuRow(NxI.copySimple, tr('ทำซ้ำ'))),
-                  PopupMenuItem(key: const ValueKey('case-work-act-unlink'), value: 'unlink', child: _menuRow(NxI.unlink, tr('ยกเลิกการผูกเฉพาะรายการนี้'), color: cs.error)),
-                  if (descendants) PopupMenuItem(key: const ValueKey('case-work-act-unlink-set'), value: 'unlink-set', child: _menuRow(NxI.unlink, tr('ยกเลิกการผูกทั้งชุด'), color: cs.error)),
-                ],
-              )
-            else
-              const SizedBox(width: 8),
+            if (r.hasChildren)
+              ListTile(
+                key: const ValueKey('case-work-act-unlink-set'),
+                leading: Icon(NxI.unlink, color: cs.error),
+                title: Text(tr('ยกเลิกการผูกทั้งชุด'), style: TextStyle(color: cs.error)),
+                onTap: () => Navigator.pop(ctx, 'unlink-set'),
+              ),
           ]),
         ),
       ),
     );
+    if (!mounted) return;
+    switch (v) {
+      case 'open':
+        await _open(r);
+      case 'child':
+        await _addChild(r);
+      case 'dup':
+        await _duplicate(r);
+      case 'unlink':
+        await _unlink(r, 'item');
+      case 'unlink-set':
+        await _unlink(r, 'set');
+    }
   }
 
-  Widget _statusPill(BuildContext context, Map<String, dynamic> it) {
+  // ── + สร้าง: Epic / Task / template / link, as big choices
+  Future<void> _createSheet() async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final cs = theme.colorScheme;
+        Widget opt(String key, String value, IconData icon, Color color, String title, String sub) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  key: ValueKey(key),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => Navigator.pop(ctx, value),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
+                        child: Icon(icon, color: color, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(tr(title), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                          Text(tr(sub), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(padding: const EdgeInsets.only(bottom: 12, left: 4), child: Text(tr('เพิ่มงานให้เคสนี้'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
+              opt('case-work-create-task', 'task', NxI.checkSquare, const Color(0xFF3B82F6), 'สร้าง Task', 'งานหนึ่งชิ้น อยู่ใต้ Epic ของเคส'),
+              opt('case-work-create-epic', 'epic', NxI.lightning, const Color(0xFF8B5CF6), 'สร้าง Epic', 'กลุ่มงานใหญ่ ที่มีหลาย Task'),
+              opt('case-work-template', 'template', NxI.listChecks, const Color(0xFF14B8A6), 'สร้างจากเทมเพลท', 'สร้างชุดงานทั้งหมดในครั้งเดียว'),
+              opt('case-work-link', 'link', NxI.link, const Color(0xFFF59E0B), 'ผูกงานที่มีอยู่', 'เลือกงานจากบอร์ดมาผูกกับเคสนี้'),
+            ]),
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    switch (v) {
+      case 'task' || 'epic':
+        await _create(v!);
+      case 'template':
+        await _fromTemplate();
+      case 'link':
+        await _link();
+    }
+  }
+
+  // ── UI
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: _store, builder: (context, _) => _build(context));
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
-    final label = '${(L10n.isEn ? it['status_label_en'] : it['status_label_th']) ?? it['status_label_th'] ?? it['status_name'] ?? ''}';
-    if (label.isEmpty) return const SizedBox.shrink();
-    final hex = '${it['status_color'] ?? ''}'.replaceAll('#', '');
-    final v = int.tryParse(hex, radix: 16);
-    final c = hex.length == 6 && v != null ? Color(0xFF000000 | v) : (caseWorkDone(it) ? const Color(0xFF10B981) : theme.colorScheme.onSurfaceVariant);
+    final cs = theme.colorScheme;
+    final s = _store;
+    final total = int.tryParse('${s.progress['total'] ?? 0}') ?? 0;
+    final done = int.tryParse('${s.progress['done'] ?? 0}') ?? 0;
+    final pct = int.tryParse('${s.progress['percent'] ?? 0}') ?? 0;
+    final now = widget.now;
+    final me = _me;
+    final groups = caseWorkGroups(_rows, filter: _filter, q: _q.text, me: me, now: now);
+    final work = [for (final r in _rows) if (!r.isEpic && r.type != 'checklist') r];
+    int count(String f) => work.where((r) => caseWorkMatches(r.item, f, me: me, now: now)).length;
+    final filtering = _filter != 'all' || _q.text.trim().isNotEmpty;
+
+    final header = Container(
+      key: const ValueKey('case-work'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
+      decoration: BoxDecoration(color: theme.cardColor, borderRadius: BorderRadius.circular(20), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.55))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          // Progress ring: done / total of every task row (same count as the web).
+          SizedBox(
+            width: 46,
+            height: 46,
+            child: Stack(alignment: Alignment.center, children: [
+              CircularProgressIndicator(value: total == 0 ? 0 : done / total, strokeWidth: 5, backgroundColor: cs.surfaceContainerHighest, color: const Color(0xFF10B981), strokeCap: StrokeCap.round),
+              Text('$pct%', style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800)),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Text(tr('งาน'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                Container(
+                  key: const ValueKey('case-work-count'),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                  decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(99)),
+                  child: Text(s.loading && !s.loaded ? '…' : '${work.length}', style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
+                ),
+              ]),
+              Text(
+                total == 0 ? tr('ยังไม่มีงาน') : '${tr('เสร็จ')} $done/$total · $pct%',
+                key: const ValueKey('case-work-progress'),
+                style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600),
+              ),
+            ]),
+          ),
+          if (_busy) const Padding(padding: EdgeInsets.only(right: 8), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
+          if (widget.canEdit)
+            FilledButton.tonalIcon(
+              key: const ValueKey('case-work-create'),
+              onPressed: _busy ? null : _createSheet,
+              style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 12)),
+              icon: const Icon(NxI.plus, size: 18),
+              label: Text(tr('สร้าง')),
+            ),
+        ]),
+        if (s.loaded && work.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final f in const [('all', 'ทั้งหมด'), ('mine', 'ของฉัน'), ('open', 'ยังไม่เสร็จ'), ('overdue', 'เลยกำหนด')])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    key: ValueKey('case-work-filter-${f.$1}'),
+                    label: Text('${tr(f.$2)} ${count(f.$1)}'),
+                    selected: _filter == f.$1,
+                    visualDensity: VisualDensity.compact,
+                    selectedColor: f.$1 == 'overdue' ? const Color(0xFFE11D48).withValues(alpha: 0.16) : null,
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _filter = f.$1);
+                    },
+                  ),
+                ),
+            ]),
+          ),
+          if (work.length > 12) ...[
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('case-work-search'),
+              controller: _q,
+              onChanged: (_) => setState(() {}),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isDense: true,
+                prefixIcon: const Icon(NxI.magnifyingGlass, size: 18),
+                hintText: tr('ค้นหางานในเคสนี้…'),
+                suffixIcon: _q.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: tr('ล้าง'),
+                        icon: const Icon(NxI.x, size: 16),
+                        onPressed: () => setState(_q.clear),
+                      ),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ],
+        ],
+      ]),
+    );
+
+    Widget body;
+    if (s.loading && !s.loaded) {
+      body = const Padding(padding: EdgeInsets.all(16), child: NxSkeletonRows(count: 4));
+    } else if (s.error != null && !s.loaded) {
+      body = _note(context, NxI.warningCircle, tr(formatApiError(s.error!)), action: TextButton(key: const ValueKey('case-work-retry'), onPressed: reload, child: Text(tr('ลองใหม่'))), error: true);
+    } else if (_rows.isEmpty) {
+      body = _note(
+        context,
+        NxI.kanban,
+        tr('ยังไม่มีงานที่ผูกกับเคสนี้'),
+        sub: widget.canEdit ? tr('สร้างงาน สร้างจากเทมเพลท หรือผูกงานที่มีอยู่') : null,
+        action: widget.canEdit ? FilledButton.icon(key: const ValueKey('case-work-empty-create'), onPressed: _createSheet, icon: const Icon(NxI.plus, size: 18), label: Text(tr('เพิ่มงาน'))) : null,
+      );
+    } else if (groups.isEmpty) {
+      body = _note(
+        context,
+        NxI.funnel,
+        tr(_filter == 'overdue' ? 'ไม่มีงานที่เลยกำหนด' : (_filter == 'mine' ? 'ไม่มีงานของคุณในเคสนี้' : 'ไม่พบงานตามตัวกรอง')),
+        action: TextButton(
+          key: const ValueKey('case-work-filter-reset'),
+          onPressed: () => setState(() {
+            _filter = 'all';
+            _q.clear();
+          }),
+          child: Text(tr('ดูทั้งหมด')),
+        ),
+      );
+    } else {
+      body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final g in groups)
+          CaseWorkEpicCard(
+            key: ValueKey('case-work-card-${g.key}'),
+            store: s,
+            group: g,
+            canEdit: widget.canEdit,
+            onOpen: _open,
+            onMenu: _menu,
+            onQuickAdd: _quickAdd,
+            onMoreDetail: _quickMore,
+            filtering: filtering,
+            now: now,
+          ),
+        if (widget.canEdit)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 4),
+            child: Text(
+              tr('แตะเพื่อเปิด · ปัดขวาเพื่อทำเสร็จ · กดค้างเพื่อดูคำสั่ง'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, const SizedBox(height: 12), body]);
+  }
+
+  Widget _note(BuildContext context, IconData icon, String text, {String? sub, Widget? action, bool error = false}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     return Container(
-      constraints: const BoxConstraints(maxWidth: 96),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
-      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: c, fontWeight: FontWeight.w700)),
+      padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+      decoration: BoxDecoration(color: theme.cardColor, borderRadius: BorderRadius.circular(20), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.55))),
+      child: Column(children: [
+        Icon(icon, size: 28, color: error ? cs.error : cs.onSurfaceVariant),
+        const SizedBox(height: 6),
+        Text(text, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: error ? cs.error : cs.onSurfaceVariant)),
+        if (sub != null) Text(sub, textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        if (action != null) ...[const SizedBox(height: 8), action],
+      ]),
     );
   }
 }

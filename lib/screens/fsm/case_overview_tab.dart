@@ -11,13 +11,20 @@ import '../../core/workspace_models.dart';
 import '../../services/api_client.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
-import '../../widgets/review/review_summary_section.dart';
+import '../../core/nx_page_route.dart';
+import '../../widgets/nx_skeleton.dart';
+import '../../widgets/review/nx_star_rating.dart';
+import '../../widgets/review/review_common.dart' show reviewChanges;
+import '../doc_form/doc_pickers.dart' show showCustomerPicker;
+import '../workspace/task_detail_screen.dart';
 import '../journey/case_flows.dart';
 import '../workspace/ws_detail_parts.dart' show showWsLogTimeSheet;
 import 'case_manday.dart';
 import 'case_relations_tab.dart';
 import 'case_sla.dart';
-import 'case_work_tab.dart';
+import 'case_work_cards.dart';
+import 'case_work_store.dart';
+import 'case_work_tree.dart';
 
 /// Shared card shell of the case pages (rounded, hairline border).
 class CaseCard extends StatelessWidget {
@@ -47,8 +54,9 @@ class CaseCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
-            Expanded(child: Text(title!, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
-            ?trailing,
+            Expanded(child: Text(title!, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
+            // Large text on a small phone: the button gives way before the title does.
+            if (trailing != null) Flexible(child: Align(alignment: AlignmentDirectional.centerEnd, child: trailing!)),
           ]),
           if (child is! SizedBox || (child as SizedBox).height != 0) const SizedBox(height: 10),
         ],
@@ -99,6 +107,7 @@ class CaseKpiStrip extends StatefulWidget {
     required this.onGoWork,
     this.progress,
     this.loggedMinutes,
+    this.onLogTime,
   });
 
   final String caseId;
@@ -109,6 +118,9 @@ class CaseKpiStrip extends StatefulWidget {
   final VoidCallback onGoWork;
   final Map<String, dynamic>? progress;
   final int? loggedMinutes;
+
+  /// "ลงเวลา" on the owner card (editors).
+  final VoidCallback? onLogTime;
 
   @override
   State<CaseKpiStrip> createState() => _CaseKpiStripState();
@@ -260,6 +272,19 @@ class _CaseKpiStripState extends State<CaseKpiStrip> {
             const SizedBox(height: 6),
             Text('${tr('ประมาณการ')} ${est > 0 ? formatMinutes(est) : '—'}', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
             Text('${tr('ลงเวลาแล้ว')} ${formatMinutes(widget.loggedMinutes ?? 0).isEmpty ? '0m' : formatMinutes(widget.loggedMinutes ?? 0)}', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+            if (widget.onLogTime != null) ...[
+              const Spacer(),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('case-kpi-log-time'),
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                  onPressed: widget.onLogTime,
+                  icon: const Icon(NxI.timer, size: 16),
+                  label: Text(tr('ลงเวลา')),
+                ),
+              ),
+            ],
           ]),
           card('work', 'งานบนบอร์ด', NxI.kanban, const Color(0xFF10B981), [
             Text(tr(workState), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
@@ -284,8 +309,11 @@ class _CaseKpiStripState extends State<CaseKpiStrip> {
 /// The web's profile pane (`CrmMarketingDetailSidebar` for case): channel,
 /// type, priority, owner, customer account + contact, "ดูรายละเอียดทั้งหมด".
 class CaseProfileCard extends StatelessWidget {
-  const CaseProfileCard({super.key, required this.row, required this.users, required this.related, required this.onOpen, required this.onAllDetails});
+  const CaseProfileCard({super.key, required this.row, required this.users, required this.related, required this.onOpen, required this.onAllDetails, this.onChange});
   final Map<String, dynamic> row;
+
+  /// "เปลี่ยน" customer (editors).
+  final VoidCallback? onChange;
   final Map<String, String> users;
 
   /// `/related` groups (accounts / contacts).
@@ -300,13 +328,10 @@ class CaseProfileCard extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     String v(String k) => '${row[k] ?? ''}'.trim();
+    // Phone: the customer only; channel / type / topic live in รายละเอียด.
     final rows = <(String, String)>[
       if (v('case_received_on').isNotEmpty) ('ช่องทางรับเรื่อง', v('case_received_on')),
       if (v('case_type').isNotEmpty) ('ประเภทเคส', v('case_type')),
-      if (v('case_priority').isNotEmpty) ('ความสำคัญ', v('case_priority')),
-      if (users[_ownerId(row)] != null) ('ผู้รับผิดชอบ', users[_ownerId(row)]!),
-      if (v('case_topic').isNotEmpty) ('หัวข้อ', v('case_topic')),
-      if (v('open_datetime').isNotEmpty) ('วันเปิด', caseWallText(row['open_datetime'])),
     ];
     final accounts = _items('accounts');
     final contacts = _items('contacts');
@@ -339,15 +364,34 @@ class CaseProfileCard extends StatelessWidget {
             ]),
           ),
         );
+    final name = v('customer_name');
+    final contactLine = [v('customer_mobile'), v('customer_email')].where((e) => e.isNotEmpty && e != 'null').join(' · ');
     return CaseCard(
       key: const ValueKey('case-profile'),
-      title: tr('ข้อมูลโปรไฟล์'),
+      title: tr('ลูกค้า'),
       icon: NxI.idCard,
+      trailing: onChange == null
+          ? null
+          : TextButton.icon(
+              key: const ValueKey('case-customer-change'),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: onChange,
+              icon: const Icon(NxI.arrowsLeftRight, size: 16),
+              label: Text(tr('เปลี่ยน'), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final a in accounts) party('account', a, NxI.buildings, const Color(0xFF2563EB)),
         for (final c in contacts) party('contact', c, NxI.user, const Color(0xFF0891B2)),
         if (accounts.isEmpty && contacts.isEmpty)
-          Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(tr('ยังไม่ผูกลูกค้ากับเคสนี้'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: name.isEmpty
+                ? Text(tr('ยังไม่ผูกลูกค้ากับเคสนี้'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    if (contactLine.isNotEmpty) Text(contactLine, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                  ]),
+          ),
         if (rows.isNotEmpty) ...[
           Divider(height: 18, color: cs.outlineVariant.withValues(alpha: 0.5)),
           Wrap(runSpacing: 10, children: [
@@ -539,22 +583,10 @@ class CaseTimeLogCardState extends State<CaseTimeLogCard> {
   }
 
   Future<void> _logTime() async {
-    final r = await showWsLogTimeSheet(context, logged: loggedMinutes, estimate: int.tryParse('${widget.row['estimate_workday'] ?? ''}'));
-    if (r == null || !mounted) return;
-    try {
-      await _api.addCaseWorklog(widget.caseId, {
-        'time_spent_minutes': r.minutes,
-        if (r.remaining != null) 'time_remaining_minutes': r.remaining,
-        if ((r.description ?? '').trim().isNotEmpty) 'work_description': r.description!.trim(),
-        if (r.startedAt != null) 'started_at': r.startedAt,
-      });
-      HapticFeedback.mediumImpact();
-      setState(() => _logsOpen = true);
-      await _load();
-      widget.onChanged();
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-    }
+    if (!await caseLogTime(context, caseId: widget.caseId, row: widget.row, logged: loggedMinutes) || !mounted) return;
+    setState(() => _logsOpen = true);
+    await _load();
+    widget.onChanged();
   }
 
   Future<void> _recompute() async {
@@ -700,6 +732,255 @@ class CaseTimeLogCardState extends State<CaseTimeLogCard> {
   }
 }
 
+// ─────────────────────────────────────────────────────────── shared actions
+
+/// "ลงเวลา" on the case (`POST /cases/:id/worklogs`); true when saved.
+Future<bool> caseLogTime(BuildContext context, {required String caseId, required Map<String, dynamic> row, int? logged}) async {
+  final r = await showWsLogTimeSheet(context, logged: logged ?? 0, estimate: int.tryParse('${row['estimate_workday'] ?? ''}'));
+  if (r == null || !context.mounted) return false;
+  try {
+    await context.read<AppConfig>().apiClient.addCaseWorklog(caseId, {
+      'time_spent_minutes': r.minutes,
+      if (r.remaining != null) 'time_remaining_minutes': r.remaining,
+      if ((r.description ?? '').trim().isNotEmpty) 'work_description': r.description!.trim(),
+      if (r.startedAt != null) 'started_at': r.startedAt,
+    });
+    HapticFeedback.mediumImpact();
+    if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('${tr('ลงเวลาแล้ว')} ${formatMinutes(r.minutes)}')));
+    return true;
+  } catch (e) {
+    if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    return false;
+  }
+}
+
+/// เปลี่ยนลูกค้าของเคส, the web's `applyReporterPick`: lead / account /
+/// contact, the customer_* fields follow, accounts and contacts are linked too.
+Future<bool> changeCaseCustomer(BuildContext context, {required String caseId, required Map<String, dynamic> row}) async {
+  final config = context.read<AppConfig>();
+  final api = config.apiClient;
+  final picked = await showCustomerPicker(context, api: api, modules: const ['account', 'contact', 'lead'], userId: config.session.userId);
+  if (picked == null || picked.isNone || !context.mounted) return false;
+  final id = '${picked.row['id'] ?? ''}';
+  if (id.isEmpty) return false;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    Map<String, dynamic> r;
+    try {
+      r = {...picked.row, ...await api.getEntity(picked.module, id)};
+    } catch (_) {
+      r = picked.row;
+    }
+    String? s(List<String> keys) {
+      for (final k in keys) {
+        final v = '${r[k] ?? ''}'.trim();
+        if (v.isNotEmpty && v != 'null') return v;
+      }
+      return null;
+    }
+
+    final mobile = s(const ['mobile_1st', 'phone', 'mobile']) ?? row['customer_mobile'];
+    final email = s(const ['email_1st', 'email1', 'email']) ?? row['customer_email'];
+    final rid = int.tryParse(id) ?? id;
+    switch (picked.module) {
+      case 'lead':
+        await api.putEntity('case', caseId, {
+          'related_lead_id': rid,
+          'related_account_id': null,
+          'related_contact_id': null,
+          'customer_name': [r['lead_firstname'], r['lead_lastname']].where((v) => v != null && '$v'.trim().isNotEmpty).join(' ').trim().ifEmpty(s(const ['lead_name']) ?? row['customer_name']),
+          'customer_mobile': mobile,
+          'customer_email': email,
+          'account_name': s(const ['company_name']) ?? row['account_name'],
+        });
+      case 'account':
+        await api.putEntity('case', caseId, {
+          'related_account_id': rid,
+          'related_lead_id': null,
+          'account_name': s(const ['account_name', 'accountname']) ?? row['account_name'],
+          'customer_mobile': mobile,
+          'customer_email': email,
+        });
+        await api.addCaseRelation(caseId, 'account', {'id': rid});
+      default:
+        await api.putEntity('case', caseId, {
+          'related_contact_id': rid,
+          'related_lead_id': null,
+          'customer_name': [r['contact_firstname'], r['contact_lastname']].where((v) => v != null && '$v'.trim().isNotEmpty).join(' ').trim().ifEmpty(s(const ['contact_name']) ?? row['customer_name']),
+          'customer_mobile': mobile,
+          'customer_email': email,
+        });
+        await api.addCaseRelation(caseId, 'contact', {'id': rid});
+    }
+    HapticFeedback.mediumImpact();
+    messenger?.showSnackBar(SnackBar(content: Text('${tr('เปลี่ยนลูกค้าแล้ว')} · ${entityTitle(r, module: picked.module)}')));
+    return true;
+  } catch (e) {
+    messenger?.showSnackBar(SnackBar(content: Text('${tr('เปลี่ยนลูกค้าไม่สำเร็จ')} · ${tr(formatApiError(e))}')));
+    return false;
+  }
+}
+
+extension on String {
+  Object? ifEmpty(Object? other) => isEmpty ? other : this;
+}
+
+// ─────────────────────────────────────────────────────────── next tasks
+
+/// ภาพรวม → "งานถัดไป": the 3 open tasks due soonest, same rows as the work
+/// tab (status circle / tick / swipe), "ดูงานทั้งหมด" opens the tab.
+class CaseNextTasksCard extends StatelessWidget {
+  const CaseNextTasksCard({super.key, required this.store, required this.canEdit, required this.onOpen, required this.onSeeAll, this.now});
+  final CaseWorkStore store;
+  final bool canEdit;
+  final void Function(CaseWorkRow r) onOpen;
+  final VoidCallback onSeeAll;
+  final DateTime? now;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          final theme = Theme.of(context);
+          final cs = theme.colorScheme;
+          final next = caseWorkNext(store.rows);
+          final open = store.openCount;
+          Widget body;
+          if (store.loading && !store.loaded) {
+            body = const NxSkeletonRows(count: 2, padded: false, top: 0);
+          } else if (store.error != null && !store.loaded) {
+            body = Row(children: [
+              Expanded(child: Text(tr(formatApiError(store.error!)), style: theme.textTheme.bodySmall?.copyWith(color: cs.error))),
+              TextButton(key: const ValueKey('case-next-retry'), onPressed: store.reload, child: Text(tr('ลองใหม่'))),
+            ]);
+          } else if (next.isEmpty) {
+            body = Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(children: [
+                Icon(store.rows.isEmpty ? NxI.kanban : NxI.checkCircle, size: 20, color: store.rows.isEmpty ? cs.onSurfaceVariant : const Color(0xFF10B981)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(tr(store.rows.isEmpty ? 'ยังไม่มีงานที่ผูกกับเคสนี้' : 'งานเสร็จครบทุกรายการแล้ว'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+              ]),
+            );
+          } else {
+            body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var i = 0; i < next.length; i++) ...[
+                if (i > 0) Divider(height: 1, indent: 44, color: cs.outlineVariant.withValues(alpha: 0.35)),
+                CaseWorkTaskTile(key: ValueKey('case-next-${next[i].key}'), store: store, row: next[i], canEdit: canEdit, onOpen: onOpen, showChildren: false, now: now),
+              ],
+            ]);
+          }
+          return CaseCard(
+            key: const ValueKey('case-next-tasks'),
+            title: tr('งานถัดไป'),
+            icon: NxI.listChecks,
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
+            trailing: TextButton(
+              key: const ValueKey('case-next-see-all'),
+              onPressed: onSeeAll,
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              child: Text(open > 0 ? '${tr('ทั้งหมด')} ($open)' : tr('ดูงานทั้งหมด'), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            child: Padding(padding: const EdgeInsets.only(right: 8), child: body),
+          );
+        },
+      );
+}
+
+// ─────────────────────────────────────────────────────────── review line
+
+/// ภาพรวม → one line of the customer review; the full card is the รีวิว tab.
+class CaseReviewLine extends StatefulWidget {
+  const CaseReviewLine({super.key, required this.caseId, required this.onOpen, this.reloadToken});
+  final String caseId;
+  final VoidCallback onOpen;
+  final Object? reloadToken;
+
+  @override
+  State<CaseReviewLine> createState() => _CaseReviewLineState();
+}
+
+class _CaseReviewLineState extends State<CaseReviewLine> {
+  ReviewRecordData? _d;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    reviewChanges.addListener(_load);
+  }
+
+  @override
+  void didUpdateWidget(CaseReviewLine old) {
+    super.didUpdateWidget(old);
+    if (old.reloadToken != widget.reloadToken) _load();
+  }
+
+  @override
+  void dispose() {
+    reviewChanges.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final config = context.read<AppConfig>();
+      if (!config.isLoggedIn) return;
+      final d = await config.apiClient.getRecordReview('case', widget.caseId);
+      if (mounted) setState(() => _d = d);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    if (d == null || _failed && d.items.isEmpty) return const SizedBox.shrink();
+    if (!d.config.enabled && d.items.isEmpty && d.latestCustomer == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final cust = d.customerSubmitted ? d.latestCustomer : null;
+    final Widget lead;
+    final String text;
+    if (cust != null) {
+      final score = cust.overallScore ?? 0;
+      lead = NxStarRating(value: score, size: 16);
+      text = '$score/5${cust.reviewerName.isNotEmpty ? ' · ${cust.reviewerName}' : ''}';
+    } else if (d.pendingRequest != null) {
+      lead = Icon(NxI.clockCountdown, size: 18, color: const Color(0xFFD97706));
+      text = tr('ส่งลิงก์รีวิวแล้ว รอลูกค้าให้คะแนน');
+    } else {
+      lead = Icon(NxI.smiley, size: 18, color: cs.onSurfaceVariant);
+      text = tr('ยังไม่มีรีวิวจากลูกค้า');
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: theme.cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.55))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('case-review-line'),
+          onTap: widget.onOpen,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              Text(tr('รีวิว'), style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(width: 10),
+              lead,
+              const SizedBox(width: 8),
+              Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+              Icon(NxI.caretRight, size: 16, color: cs.onSurfaceVariant),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ─────────────────────────────────────────────────────────── overview tab
 
 /// Users of the business: id → display name.
@@ -712,9 +993,9 @@ Future<Map<String, String>> caseUserNames(ApiClient api) async {
   }
 }
 
-/// ภาพรวม (the web's `CaseOverviewDashboard`): KPI strip, profile, the open /
-/// close descriptions, work, activities, review, contract manday and the
-/// time log.
+/// ภาพรวม on a phone: actions + KPI, the customer, the open description,
+/// the next 3 tasks, activities, a review line and the contract manday.
+/// The full time log lives in รายละเอียด; work in งาน; the review in รีวิว.
 class CaseOverviewTab extends StatefulWidget {
   const CaseOverviewTab({
     super.key,
@@ -725,8 +1006,12 @@ class CaseOverviewTab extends StatefulWidget {
     required this.onGoTab,
     required this.onOpen,
     required this.onChanged,
+    this.store,
+    this.onOpenWork,
+    this.reloadToken = 0,
     this.reviewAnchor,
     this.mandayAnchor,
+    this.now,
   });
 
   final String caseId;
@@ -736,10 +1021,20 @@ class CaseOverviewTab extends StatefulWidget {
   final void Function(String tab) onGoTab;
   final void Function(String module, String id) onOpen;
 
-  /// The case record changed (description / worklog): reload it.
+  /// The case record changed (description / worklog / customer): reload it.
   final VoidCallback onChanged;
+
+  /// The case page's copy of the work (shared with the work tab).
+  final CaseWorkStore? store;
+
+  /// Open the work tab with a filter (the KPI card: "open").
+  final void Function(String filter)? onOpenWork;
+
+  /// Bumped by pull-to-refresh: activities / worklogs load again.
+  final int reloadToken;
   final GlobalKey? reviewAnchor;
   final GlobalKey? mandayAnchor;
+  final DateTime? now;
 
   @override
   State<CaseOverviewTab> createState() => _CaseOverviewTabState();
@@ -748,16 +1043,33 @@ class CaseOverviewTab extends StatefulWidget {
 class _CaseOverviewTabState extends State<CaseOverviewTab> {
   Map<String, String> _users = const {};
   List<Map<String, dynamic>> _related = const [];
-  Map<String, dynamic>? _progress;
   int? _logged;
   int _tick = 0;
+  CaseWorkStore? _own;
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
+  CaseWorkStore get _store => widget.store ?? (_own ??= CaseWorkStore(api: _api, caseId: widget.caseId));
 
   @override
   void initState() {
     super.initState();
+    _store.ensure();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(CaseOverviewTab old) {
+    super.didUpdateWidget(old);
+    if (old.reloadToken != widget.reloadToken) {
+      _tick++;
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _own?.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -774,62 +1086,93 @@ class _CaseOverviewTabState extends State<CaseOverviewTab> {
     } catch (_) {}
   }
 
-  void _changed() {
-    setState(() => _tick++);
-    _loadLogged();
-    widget.onChanged();
+  Future<void> _logTime() async {
+    if (await caseLogTime(context, caseId: widget.caseId, row: widget.row, logged: _logged) && mounted) {
+      await _loadLogged();
+      widget.onChanged();
+    }
   }
+
+  Future<void> _changeCustomer() async {
+    if (await changeCaseCustomer(context, caseId: widget.caseId, row: widget.row) && mounted) {
+      _load();
+      setState(() => _tick++);
+      widget.onChanged();
+    }
+  }
+
+  Future<void> _openTask(CaseWorkRow r) async {
+    await nxPush<void>(context, TaskDetailScreen(task: {...r.item, if (r.isEpic) '_kind': 'epic'}));
+    if (mounted) _store.reload();
+  }
+
+  void _openWork([String filter = 'all']) => widget.onOpenWork != null ? widget.onOpenWork!(filter) : widget.onGoTab('work');
 
   @override
   Widget build(BuildContext context) {
     final row = widget.row;
     final closed = classifyCaseStatus(row['case_status']) == 'closed';
+    final closedText = _plain(row['case_description_closed'] ?? row['case_solution_answer']).isNotEmpty;
     const gap = SizedBox(height: 12);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      CaseKpiStrip(
-        caseId: widget.caseId,
-        row: row,
-        canEdit: widget.canEdit,
-        users: _users,
-        onAction: widget.onAction,
-        onGoWork: () => widget.onGoTab('work'),
-        progress: _progress,
-        loggedMinutes: _logged,
+      ListenableBuilder(
+        listenable: _store,
+        builder: (context, _) => CaseKpiStrip(
+          caseId: widget.caseId,
+          row: row,
+          canEdit: widget.canEdit,
+          users: _users,
+          onAction: widget.onAction,
+          onGoWork: () => _openWork(_store.openCount > 0 ? 'open' : 'all'),
+          progress: _store.loaded ? _store.progress : null,
+          loggedMinutes: _logged,
+          onLogTime: widget.canEdit ? _logTime : null,
+        ),
       ),
       gap,
-      CaseProfileCard(row: row, users: _users, related: _related, onOpen: widget.onOpen, onAllDetails: () => widget.onGoTab('info')),
+      CaseProfileCard(
+        row: row,
+        users: _users,
+        related: _related,
+        onOpen: widget.onOpen,
+        onAllDetails: () => widget.onGoTab('info'),
+        onChange: widget.canEdit ? _changeCustomer : null,
+      ),
       gap,
       CaseDescriptionBox(caseId: widget.caseId, row: row, field: 'case_description_open', title: 'รายละเอียดเปิดเคส', canEdit: widget.canEdit, onSaved: widget.onChanged),
+      // Closing notes only once there is something to close (or written already).
+      if (closed || closedText) ...[
+        gap,
+        CaseDescriptionBox(
+          caseId: widget.caseId,
+          row: row,
+          field: 'case_description_closed',
+          fallbackField: 'case_solution_answer',
+          syncField: 'case_solution_answer',
+          title: 'รายละเอียดปิดเคส',
+          canEdit: widget.canEdit,
+          onSaved: widget.onChanged,
+        ),
+      ],
       gap,
-      CaseDescriptionBox(
+      CaseNextTasksCard(store: _store, canEdit: widget.canEdit, onOpen: _openTask, onSeeAll: () => _openWork(), now: widget.now),
+      gap,
+      CaseRelationsPanel(
         caseId: widget.caseId,
         row: row,
-        field: 'case_description_closed',
-        fallbackField: 'case_solution_answer',
-        syncField: 'case_solution_answer',
-        title: 'รายละเอียดปิดเคส',
         canEdit: widget.canEdit,
-        collapsed: !closed,
-        onSaved: widget.onChanged,
+        onOpen: widget.onOpen,
+        includeKeys: const ['activities'],
+        showChrome: false,
+        reloadToken: _tick,
+        itemLimit: 2,
+        onSeeAll: () => widget.onGoTab('related'),
       ),
-      gap,
-      CaseWorkPanel(
-        caseId: widget.caseId,
-        row: row,
-        canEdit: widget.canEdit,
-        limit: 6,
-        onSeeAll: () => widget.onGoTab('work'),
-        onChanged: (p) => setState(() => _progress = p),
-      ),
-      gap,
-      CaseRelationsPanel(caseId: widget.caseId, row: row, canEdit: widget.canEdit, onOpen: widget.onOpen, includeKeys: const ['activities'], showChrome: false, reloadToken: _tick),
+      KeyedSubtree(key: widget.reviewAnchor, child: CaseReviewLine(caseId: widget.caseId, reloadToken: row['modifiedtime'], onOpen: () => widget.onGoTab('review'))),
       KeyedSubtree(
-        key: widget.reviewAnchor,
-        child: ReviewSummarySection(module: 'case', id: widget.caseId, reloadToken: row['modifiedtime'], canEdit: widget.canEdit, margin: const EdgeInsets.only(bottom: 12)),
+        key: widget.mandayAnchor,
+        child: CaseMandayPanel(id: widget.caseId, row: row, canEdit: widget.canEdit, hideWhenEmpty: true, margin: const EdgeInsets.only(top: 12)),
       ),
-      KeyedSubtree(key: widget.mandayAnchor, child: CaseMandayPanel(id: widget.caseId, row: row, canEdit: widget.canEdit)),
-      gap,
-      CaseTimeLogCard(key: ValueKey('case-time-log-$_tick'), caseId: widget.caseId, row: row, canEdit: widget.canEdit, users: _users, onChanged: _changed),
     ]);
   }
 }

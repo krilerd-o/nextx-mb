@@ -6,11 +6,14 @@ import 'package:provider/provider.dart';
 import '../../core/app_config.dart';
 import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
-import '../../core/nx_launch.dart';
+import '../../core/nx_page_route.dart';
 import '../../services/api_client.dart';
+import '../../services/file_open.dart';
 import '../../widgets/fields/nx_entity_picker_sheet.dart';
 import '../../widgets/fields/nx_pick_option.dart';
+import '../../widgets/nx_attachments.dart' show openNxImageViewer;
 import '../../widgets/nx_icons.dart';
+import '../calendar/activity_form_screen.dart';
 import '../crm/entity_create_screen.dart';
 import '../crm/entity_detail_parts.dart' show pickAttachments;
 import 'case_overview_tab.dart' show CaseCard, caseWallText;
@@ -92,6 +95,9 @@ class CaseRelationsPanel extends StatefulWidget {
     this.showChrome = true,
     this.onChanged,
     this.reloadToken = 0,
+    this.itemLimit,
+    this.onSeeAll,
+    this.onCounts,
   });
 
   final String caseId;
@@ -104,6 +110,13 @@ class CaseRelationsPanel extends StatefulWidget {
   final bool showChrome;
   final VoidCallback? onChanged;
   final int reloadToken;
+
+  /// Overview: the first rows of each box, then "ดูทั้งหมด" ([onSeeAll]).
+  final int? itemLimit;
+  final VoidCallback? onSeeAll;
+
+  /// Every linked record across the boxes (the tab badge).
+  final void Function(int total)? onCounts;
 
   @override
   State<CaseRelationsPanel> createState() => _CaseRelationsPanelState();
@@ -149,7 +162,10 @@ class _CaseRelationsPanelState extends State<CaseRelationsPanel> {
         _mails = const [];
       }
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() => _loading = false);
+      widget.onCounts?.call(kCaseRelationBoxes.where((b) => _has(b.key)).fold<int>(0, (n, b) => n + _items(b).length));
+    }
   }
 
   List<Map<String, dynamic>> _items(CaseRelationBox b) => b.key == 'mails' ? _mails : extractMapList(_groups.where((g) => g['key'] == b.key).firstOrNull?['items']);
@@ -202,6 +218,32 @@ class _CaseRelationsPanelState extends State<CaseRelationsPanel> {
   }
 
   Future<void> _create(CaseRelationBox b) async {
+    if (b.kind == 'activity') {
+      // The app's own activity form (type, time, people, location), linked to this case.
+      final row = widget.row;
+      String v(String k) => '${row[k] ?? ''}'.trim();
+      final title = [v('case_no'), v('case_name')].where((e) => e.isNotEmpty).join(' ');
+      final saved = await nxPush<bool>(
+        context,
+        ActivityFormScreen(
+          title: 'สร้างกิจกรรม',
+          initial: {
+            'related_module': 'case',
+            'related_id': int.tryParse(widget.caseId) ?? widget.caseId,
+            'subject': title,
+            if (v('customer_name').isNotEmpty) 'customer_name': v('customer_name'),
+            if (v('customer_email').isNotEmpty) 'customer_email': v('customer_email'),
+            if (v('customer_mobile').isNotEmpty) 'customer_mobile': v('customer_mobile'),
+            if (v('account_name').isNotEmpty) 'account_name': v('account_name'),
+          },
+        ),
+        root: true,
+      );
+      if (!mounted) return;
+      await _load(quiet: true);
+      if (saved == true) widget.onChanged?.call();
+      return;
+    }
     String? newId;
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => EntityCreateScreen(
@@ -214,13 +256,7 @@ class _CaseRelationsPanelState extends State<CaseRelationsPanel> {
     ));
     if (!mounted) return;
     if (newId != null && newId!.isNotEmpty) {
-      // Activities carry related_module/related_id from the preset already.
-      if (b.kind == 'activity') {
-        await _load(quiet: true);
-        widget.onChanged?.call();
-      } else {
-        await _linkTo(b, newId!);
-      }
+      await _linkTo(b, newId!);
     } else if (saved == true) {
       await _load(quiet: true);
     }
@@ -270,10 +306,31 @@ class _CaseRelationsPanelState extends State<CaseRelationsPanel> {
       final path = '${it['storage_path'] ?? ''}'.trim();
       if (path.isEmpty) return;
       final url = RegExp(r'^https?://').hasMatch(path) ? path : _api.absoluteUrl('/uploads/${path.replaceFirst(RegExp(r'^/+'), '').replaceFirst(RegExp(r'^uploads/'), '')}');
-      nxLaunch(context, Uri.parse(url));
+      _openFile(it, url);
       return;
     }
     widget.onOpen('${it['module'] ?? b.module}', '${it['id']}');
+  }
+
+  /// Files open inside the app: pictures in the viewer, the rest downloaded
+  /// and handed to the phone's viewer (like a mail attachment).
+  Future<void> _openFile(Map<String, dynamic> it, String url) async {
+    final mime = '${it['subtitle'] ?? it['mime_type'] ?? ''}'.toLowerCase();
+    final name = '${it['title'] ?? it['original_name'] ?? 'file'}';
+    final image = mime.startsWith('image/') || RegExp(r'\.(png|jpe?g|gif|webp|heic)$', caseSensitive: false).hasMatch(url);
+    if (image) {
+      await openNxImageViewer(context, [url], 0, names: [name]);
+      return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(SnackBar(content: Text(tr('กำลังเปิดไฟล์…')), duration: const Duration(seconds: 2)));
+    try {
+      final bytes = await _api.downloadFileBytes(url);
+      await openFileBytes(bytes, name);
+      messenger?.hideCurrentSnackBar();
+    } catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text('${tr('เปิดไฟล์ไม่สำเร็จ')} · ${tr(formatApiError(e))}')));
+    }
   }
 
   @override
@@ -321,6 +378,8 @@ class _CaseRelationsPanelState extends State<CaseRelationsPanel> {
           _RelationBoxCard(
             box: b,
             items: _items(b),
+            limit: widget.itemLimit,
+            onSeeAll: widget.onSeeAll,
             canEdit: widget.canEdit && !_busy && b.kind != 'mail',
             onTap: (it) => _tapItem(b, it),
             onLink: b.kind == 'file' ? _upload : () => _link(b),
@@ -334,8 +393,10 @@ class _CaseRelationsPanelState extends State<CaseRelationsPanel> {
 }
 
 class _RelationBoxCard extends StatefulWidget {
-  const _RelationBoxCard({required this.box, required this.items, required this.canEdit, required this.onTap, required this.onLink, required this.onUnlink, this.onCreate});
+  const _RelationBoxCard({required this.box, required this.items, required this.canEdit, required this.onTap, required this.onLink, required this.onUnlink, this.onCreate, this.limit, this.onSeeAll});
   final CaseRelationBox box;
+  final int? limit;
+  final VoidCallback? onSeeAll;
   final List<Map<String, dynamic>> items;
   final bool canEdit;
   final void Function(Map<String, dynamic>) onTap;
@@ -428,8 +489,17 @@ class _RelationBoxCardState extends State<_RelationBoxCard> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
               child: Text(tr(b.kind == 'mail' ? 'ไม่มีอีเมลที่ผูกกับเคสนี้' : 'ว่าง'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
             )
-          else
-            for (final it in items) _row(context, it),
+          else ...[
+            for (final it in widget.limit == null ? items : items.take(widget.limit!)) _row(context, it),
+            if (widget.limit != null && items.length > widget.limit! && widget.onSeeAll != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: TextButton(key: ValueKey('case-rel-see-all-${b.key}'), onPressed: widget.onSeeAll, child: Text('${tr('ดูทั้งหมด')} (${items.length})')),
+                ),
+              ),
+          ],
           const SizedBox(height: 6),
         ],
       ]),
@@ -482,5 +552,25 @@ class _RelationBoxCardState extends State<_RelationBoxCard> {
         ]),
       ),
     );
+  }
+}
+
+/// Everything linked to a case across the boxes (the related tab's badge);
+/// null when it cannot be read.
+Future<int?> caseRelationsTotal(ApiClient api, String caseId) async {
+  try {
+    final d = await api.getEntityRelated('case', caseId);
+    final groups = extractMapList(d['groups']);
+    var n = 0;
+    for (final b in kCaseRelationBoxes) {
+      if (b.key == 'mails') continue;
+      n += extractMapList(groups.where((g) => g['key'] == b.key).firstOrNull?['items']).length;
+    }
+    try {
+      n += (await api.getCaseRelatedMails(caseId)).length;
+    } catch (_) {}
+    return n;
+  } catch (_) {
+    return null;
   }
 }

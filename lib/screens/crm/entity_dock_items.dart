@@ -80,6 +80,12 @@ extension _EntityDock on _EntityDetailScreenState {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = key?.currentContext;
       if (ctx == null || !mounted) return;
+      // Case overview hides an empty manday card: say why instead of scrolling to nothing.
+      final box = ctx.findRenderObject();
+      if (widget.module == 'case' && id == 'manday' && box is RenderBox && box.hasSize && box.size.height < 24) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('ยังไม่ผูกสัญญาบริการกับเคสนี้'))));
+        return;
+      }
       Scrollable.ensureVisible(ctx, alignment: 0.06, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
     });
   }
