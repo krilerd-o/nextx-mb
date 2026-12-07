@@ -6627,6 +6627,10 @@ const Map<String, String> enStrings = {
   'เมื่อเคสผูกกับสัญญาบริการของลูกค้า จะเห็นชั่วโมงคงเหลือ และขอใช้ Manday ได้ที่นี่': 'Once the case is linked to the customer\'s service contract, its remaining hours show here and you can request mandays',
   'แตะแท็กเพื่อติดกับรายการนี้': 'Tap a tag to add it to this record',
   'ไม่พบแท็ก': 'No tags found',
+  'ช่องทางอื่น': 'Other channel',
+  'ผู้แทน': 'Representative',
+  'ผู้แทน/เจ้าหน้าที่': 'Representative',
+  'อื่นๆ ระบุได้': 'Other',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

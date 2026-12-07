@@ -28,6 +28,7 @@ import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_hero_cta.dart';
 import '../../widgets/fields/nx_field_chrome.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/case_channel_avatar.dart';
 import '../../widgets/record_share_sheet.dart';
 import '../../widgets/record_tag_sheet.dart';
 import '../fsm/case_sheets.dart';
@@ -918,7 +919,13 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                   child: Transform.translate(offset: Offset(0, 18 * t), child: Transform.scale(scale: 1 - 0.45 * t, child: child)),
                 );
               },
-              child: Hero(tag: 'entity-${widget.module}-$_id', child: NxAvatar(label: title, size: 72, imageUrl: _photoUrl)),
+              child: Hero(
+                tag: 'entity-${widget.module}-$_id',
+                // Case: where it came in (like the web's channel icon), not initials.
+                child: widget.module == 'case' && _photoUrl == null
+                    ? CaseChannelAvatar(channel: _row['case_received_on'], sourceSystem: _row['source_system'])
+                    : NxAvatar(label: title, size: 72, imageUrl: _photoUrl),
+              ),
             ),
             about: _aboutKey == null ? null : '${_row[_aboutKey]}',
             // Phone: the record dock carries call / mail / map / share.
