@@ -28,12 +28,15 @@ num _num(Object? v) => v is num ? v : num.tryParse('${v ?? ''}') ?? 0;
 /// what is left, request hours (contract + hours + how to get the customer's
 /// sign-off), and approve / reject (with reason) / cancel / copy sign link.
 class CaseMandayPanel extends StatefulWidget {
-  const CaseMandayPanel({super.key, required this.id, this.row = const {}, this.canEdit = true, this.hideWhenEmpty = false, this.margin = EdgeInsets.zero});
+  const CaseMandayPanel({super.key, required this.id, this.row = const {}, this.canEdit = true, this.hideWhenEmpty = false, this.margin = EdgeInsets.zero, this.bare = false});
   final String id;
 
   /// Overview: nothing at all for a case with no contract and no request.
   final bool hideWhenEmpty;
   final EdgeInsets margin;
+
+  /// In a sheet: no card frame or title (the sheet has them), a fuller empty state.
+  final bool bare;
   final Map<String, dynamic> row;
   final bool canEdit;
 
@@ -196,16 +199,38 @@ class _CaseMandayPanelState extends State<CaseMandayPanel> {
     final contracts = _contracts;
     final account = _summary['account'] is Map ? Map<String, dynamic>.from(_summary['account'] as Map) : null;
     if (widget.hideWhenEmpty && (_loading || (contracts.isEmpty && _requests.isEmpty))) return const SizedBox.shrink(key: ValueKey('case-manday-hidden'));
+    final empty = !_loading && contracts.isEmpty && _requests.isEmpty;
     return Container(
       key: const ValueKey('case-manday'),
       margin: widget.margin,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: theme.cardColor, borderRadius: BorderRadius.circular(20), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.55))),
+      padding: widget.bare ? EdgeInsets.zero : const EdgeInsets.all(16),
+      decoration: widget.bare ? null : BoxDecoration(color: theme.cardColor, borderRadius: BorderRadius.circular(20), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.55))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
+        if (widget.bare && empty)
+          Padding(
+            key: const ValueKey('case-manday-empty'),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.1), shape: BoxShape.circle),
+                child: Icon(NxI.calendarClock, color: cs.primary, size: 26),
+              ),
+              const SizedBox(height: 12),
+              Text(tr('ยังไม่ผูกสัญญาบริการกับเคสนี้'), textAlign: TextAlign.center, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                tr('เมื่อเคสผูกกับสัญญาบริการของลูกค้า จะเห็นชั่วโมงคงเหลือ และขอใช้ Manday ได้ที่นี่'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ]),
+          )
+        else if (!widget.bare || account != null) Row(children: [
           Icon(NxI.calendarCheck, size: 18, color: cs.primary),
           const SizedBox(width: 8),
-          Expanded(child: Text(tr('สัญญาและ Manday'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
+          Expanded(child: widget.bare ? const SizedBox.shrink() : Text(tr('สัญญาและ Manday'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
           if (account != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -216,7 +241,9 @@ class _CaseMandayPanelState extends State<CaseMandayPanel> {
         const SizedBox(height: 10),
         if (_loading)
           const NxSkeletonRows(key: ValueKey('case-manday-skeleton'), count: 2, padded: false, top: 0, leading: NxSkelLeading.icon, leadingSize: 36, trailing: NxSkelTrailing.pill)
-        else if (contracts.isEmpty && _requests.isEmpty)
+        else if (empty && widget.bare)
+          const SizedBox.shrink()
+        else if (empty)
           Text(tr('ยังไม่ผูกสัญญาบริการกับเคสนี้'), style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
         else ...[
           for (final c in contracts) _contractTile(theme, c),

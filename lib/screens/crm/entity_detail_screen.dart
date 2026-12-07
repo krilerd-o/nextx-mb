@@ -28,6 +28,9 @@ import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_hero_cta.dart';
 import '../../widgets/fields/nx_field_chrome.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/record_share_sheet.dart';
+import '../../widgets/record_tag_sheet.dart';
+import '../fsm/case_sheets.dart';
 import '../../core/effects.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_skeleton.dart';
@@ -68,7 +71,6 @@ import '../../widgets/nx_scroll_tabs.dart';
 import '../journey/quotation_journey.dart';
 import '../calendar/activity_detail_screen.dart';
 import '../calendar/activity_form_screen.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../widgets/nx_refresh.dart';
 import '../../widgets/nx_refresh_bar.dart';
 import '../../core/nx_swr_cache.dart';
@@ -197,6 +199,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     // (Cases have their own รีวิว tab: initialTab opens it directly.)
     if (widget.initialTab == 'review' && widget.module != 'case') WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToReviewWhenReady());
     _probeJourney();
+    if ((widget.module == 'case' || widget.module == 'job') && context.read<AppConfig>().isLoggedIn && _id.isNotEmpty) _loadReviewGate();
     if (widget.module == 'case') {
       _loadFollow();
       if (context.read<AppConfig>().isLoggedIn && _id.isNotEmpty) {
@@ -422,26 +425,22 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   bool? _following;
   Future<Map<String, String>>? _caseUsers;
 
+  /// Review settings and my QA right for this record: "ขอรีวิว" / "รีวิวภายใน"
+  /// show only when the business has them on (and I may do internal QA).
+  ReviewRecordData? _reviewGate;
+
+  Future<void> _loadReviewGate() async {
+    try {
+      final d = await context.read<AppConfig>().apiClient.getRecordReview(widget.module, _id);
+      if (mounted) setState(() => _reviewGate = d);
+    } catch (_) {}
+  }
+
   Future<void> _loadFollow() async {
     try {
       final w = await context.read<AppConfig>().apiClient.getCaseWatchers(_id);
       if (mounted) setState(() => _following = w['following'] == true);
     } catch (_) {}
-  }
-
-  Future<void> _toggleFollow() async {
-    final next = !(_following ?? false);
-    setState(() => _following = next);
-    try {
-      await context.read<AppConfig>().apiClient.setCaseFollow(_id, next);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(next ? 'ติดตามเคสนี้แล้ว — จะได้รับแจ้งเตือนเมื่อมีความเคลื่อนไหว' : 'เลิกติดตามแล้ว'))));
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _following = !next);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-    }
   }
 
   /// Web link to this record (opens NEXTX on the web, or this app via deep link).
@@ -450,7 +449,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     if (base == null) return;
     final url = base.replace(path: '/modules/${widget.module}/view/$_id', query: null).toString();
     final title = entityTitle(_row, module: widget.module);
-    await Share.share('$title\n$url', subject: title);
+    await showRecordShareSheet(context, title: title, subtitle: '${_row['${widget.module}_no'] ?? ''}'.replaceAll('null', ''), url: url);
   }
 
   /// Opened records feed Home's "เปิดล่าสุด".
@@ -870,24 +869,6 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     }
   }
 
-  Future<void> _toggleTag(Map<String, dynamic> tag) async {
-    final tagId = int.tryParse(tag['id']?.toString() ?? '');
-    if (tagId == null) return;
-    final assigned = _tags.any((t) => t['id']?.toString() == tagId.toString());
-    try {
-      final api = context.read<AppConfig>().apiClient;
-      if (assigned) {
-        await api.removeEntityTag(widget.module, _id, tagId);
-      } else {
-        await api.assignEntityTag(widget.module, _id, tagId);
-      }
-      await _reload();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
-    }
-  }
-
   String _labelFor(String key) {
     for (final f in _fields) {
       if (f['name']?.toString() == key) {
@@ -1230,7 +1211,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                 ),
                 if (widget.module == 'case') NxHeaderMenuItem(id: 'case-history-btn', label: 'ประวัติสถานะ', icon: NxI.clockCounterClockwise, onTap: () => showCaseStatusHistory(context, _id)),
                 if (widget.module == 'case' && _following != null)
-                  NxHeaderMenuItem(label: _following! ? 'เลิกติดตามเคส' : 'ติดตามเคส', icon: _following! ? NxI.bellSlash : NxI.bellRinging, onTap: _toggleFollow),
+                  NxHeaderMenuItem(label: _following! ? 'กำลังติดตาม' : 'ติดตามเคส', icon: _following! ? NxI.bellRinging : NxI.bell, onTap: _openFollow),
                 if (canEdit) ...[
                   if (_catalog.isNotEmpty) NxHeaderMenuItem(label: 'แท็ก', icon: NxI.tag, onTap: _pickTags),
                   NxHeaderMenuItem(label: 'ถ่ายรูป / แนบไฟล์', icon: NxI.camera, onTap: _quickAttach),
@@ -1562,25 +1543,28 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   }
 
   Future<void> _pickTags() async {
-    await showNxLiftSheet<void>(
-      context: context,
-      builder: (ctx, scroll) {
-        return ListView(
-          controller: scroll,
-          children: [
-            for (final t in _catalog)
-              CheckboxListTile(
-                title: Text(tr(t['name']?.toString() ?? '')),
-                value: _tags.any((x) => x['id']?.toString() == t['id']?.toString()),
-                onChanged: (_) {
-                  Navigator.pop(ctx);
-                  _toggleTag(t);
-                },
-              ),
-          ],
-        );
+    final api = context.read<AppConfig>().apiClient;
+    final messenger = ScaffoldMessenger.of(context);
+    var changed = false;
+    await showRecordTagSheet(
+      context,
+      catalog: _catalog,
+      selected: {for (final t in _tags) '${t['id']}'},
+      onToggle: (tag, add) async {
+        final tagId = int.tryParse('${tag['id']}');
+        if (tagId == null) return false;
+        try {
+          add ? await api.assignEntityTag(widget.module, _id, tagId) : await api.removeEntityTag(widget.module, _id, tagId);
+          changed = true;
+          return true;
+        } catch (e) {
+          messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+          return false;
+        }
       },
     );
+    // Closed by back / swipe too: reload once for whatever changed.
+    if (changed && mounted) await _reload();
   }
 
   static const _skipKeys = {'id', 'business_id', '_shared_permission', '_dashboard_unowned'};

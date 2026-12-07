@@ -552,6 +552,120 @@ void main() {
       });
     }
   });
+
+  group('case commands (เพิ่มเติม)', () {
+    Map<String, dynamic> review({bool enabled = true, bool qa = true, bool canQa = true}) => {
+          'record': {'module': 'case', 'id': 7, 'no': 'CS-QA-7', 'name': '[QA] แอร์เสีย'},
+          'config': {'enabled': enabled, 'qa': {'enabled': qa, 'checklist': []}},
+          'can_qa': canQa,
+          'items': [],
+        };
+    final watchers = {
+      'list': [
+        {'id': 1, 'case_id': 7, 'user_id': 5, 'user_name': '[QA] ช่างบี'},
+      ],
+      'following': false,
+    };
+
+    Future<void> openMore(WidgetTester tester) async {
+      await tester.tap(find.text('เพิ่มเติม').last);
+      await settle(tester, 10);
+    }
+
+    testWidgets('review commands only when reviews are on (QA only for reviewers)', (tester) async {
+      await pumpApp(tester, const EntityDetailScreen(module: 'case', row: {'id': 7}), extra: {
+        'GET /api/service-review/record/case/7': review(enabled: false, qa: true, canQa: false),
+        'GET /api/entity/case/7/watchers': watchers,
+      });
+      await openMore(tester);
+      expect(find.byKey(const ValueKey('dock-more-review-request')), findsNothing);
+      expect(find.byKey(const ValueKey('dock-more-review-internal')), findsNothing);
+      expect(find.byKey(const ValueKey('dock-more-follow')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock-more-manday')), findsOneWidget);
+    });
+
+    testWidgets('reviews on and I am a reviewer: both review commands', (tester) async {
+      await pumpApp(tester, const EntityDetailScreen(module: 'case', row: {'id': 7}), extra: {
+        'GET /api/service-review/record/case/7': review(),
+      });
+      await openMore(tester);
+      expect(find.byKey(const ValueKey('dock-more-review-request')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock-more-review-internal')), findsOneWidget);
+    });
+
+    testWidgets('ติดตามเคส opens a sheet with the followers; follow posts and refreshes', (tester) async {
+      final a = await pumpApp(tester, const EntityDetailScreen(module: 'case', row: {'id': 7}), extra: {
+        'GET /api/entity/case/7/watchers': watchers,
+        'POST /api/entity/case/7/follow': {'ok': true},
+      });
+      await openMore(tester);
+      await tester.tap(find.byKey(const ValueKey('dock-more-follow')));
+      await settle(tester, 10);
+      expect(find.byKey(const ValueKey('case-follow-sheet')), findsOneWidget);
+      expect(find.byKey(const ValueKey('case-follow-user-5')), findsOneWidget);
+      expect(find.text('ติดตามเคสนี้'), findsOneWidget);
+      a.replies['GET /api/entity/case/7/watchers'] = {
+        'list': [
+          ...(watchers['list'] as List),
+          {'id': 2, 'case_id': 7, 'user_id': 2, 'user_name': '[QA] ช่างเอ'},
+        ],
+        'following': true,
+      };
+      await tester.tap(find.byKey(const ValueKey('case-follow-toggle')));
+      await settle(tester, 10);
+      expect(a.calls.where((c) => c.method == 'POST' && c.path == '/api/entity/case/7/follow'), hasLength(1));
+      expect(find.byKey(const ValueKey('case-follow-user-2')), findsOneWidget);
+      expect(find.text('คุณ'), findsOneWidget);
+      expect(find.text('เลิกติดตาม'), findsOneWidget);
+    });
+
+    testWidgets('แมนเดย์ opens the contract sheet, with its empty state', (tester) async {
+      await pumpApp(tester, const EntityDetailScreen(module: 'case', row: {'id': 7}), extra: {
+        'GET /api/entity/case/7/manday-summary': {'case_contracts': []},
+        'GET /api/entity/case/7/manday-requests': {'list': []},
+      });
+      await openMore(tester);
+      await tester.tap(find.byKey(const ValueKey('dock-more-manday')));
+      await settle(tester, 10);
+      expect(find.byKey(const ValueKey('case-manday-sheet')), findsOneWidget);
+      expect(find.text('ยังไม่ผูกสัญญาบริการกับเคสนี้'), findsOneWidget);
+    });
+
+    testWidgets('แท็ก: chips toggle at once and the sheet stays open', (tester) async {
+      final a = await pumpApp(tester, const EntityDetailScreen(module: 'case', row: {'id': 7}), extra: {
+        'GET /api/tags': {'list': [
+          {'id': 1, 'name': '[QA] ด่วน', 'color': '#E11D48'},
+          {'id': 2, 'name': '[QA] VIP'},
+        ]},
+        'POST /api/entity/case/7/tags': {'ok': true},
+      });
+      await openMore(tester);
+      await tester.tap(find.byKey(const ValueKey('dock-more-tags')));
+      await settle(tester, 10);
+      expect(find.byKey(const ValueKey('tag-sheet')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tag-chip-1')));
+      await settle(tester, 8);
+      expect(a.calls.where((c) => c.method == 'POST' && c.path == '/api/entity/case/7/tags'), hasLength(1));
+      expect(find.byKey(const ValueKey('tag-sheet')), findsOneWidget);
+      expect(tester.widget<FilterChip>(find.byKey(const ValueKey('tag-chip-1'))).selected, isTrue);
+      await tester.tap(find.byKey(const ValueKey('tag-done')));
+      await settle(tester, 8);
+      expect(find.byKey(const ValueKey('tag-sheet')), findsNothing);
+    });
+
+    testWidgets('แชร์ลิงก์: a sheet with the link, copy and send', (tester) async {
+      await pumpApp(tester, const EntityDetailScreen(module: 'case', row: {'id': 7}));
+      await openMore(tester);
+      await tester.tap(find.byKey(const ValueKey('dock-more-share')));
+      await settle(tester, 8);
+      expect(find.byKey(const ValueKey('share-sheet')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('share-url'))).data, endsWith('/modules/case/view/7'));
+      await tester.tap(find.byKey(const ValueKey('share-copy')));
+      await settle(tester, 4);
+      expect(find.text('คัดลอกแล้ว'), findsOneWidget);
+    });
+  });
+
 }
 
 Future<void> settle(WidgetTester tester, [int frames = 12]) async {

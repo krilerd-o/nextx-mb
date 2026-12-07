@@ -6617,6 +6617,16 @@ const Map<String, String> enStrings = {
   'เลย': 'Overdue',
   'เปลี่ยนลูกค้าแล้ว': 'Customer changed',
   'เปลี่ยนลูกค้าไม่สำเร็จ': 'Could not change the customer',
+  'คนที่เปิดได้ต้องมีสิทธิ์ดูรายการนี้ใน NEXTX': 'Only people who can see this record in NEXTX can open it',
+  'คุณติดตามเคสนี้อยู่ จะได้รับแจ้งเตือนเมื่อสถานะ ความคิดเห็น หรืองานเปลี่ยน': 'You follow this case: you are notified when its status, comments or work change',
+  'ค้นหาแท็ก': 'Search tags',
+  'ติดตามเคสนี้': 'Follow this case',
+  'ติดตามเพื่อรับแจ้งเตือนเมื่อสถานะ ความคิดเห็น หรืองานของเคสนี้เปลี่ยน': 'Follow to be notified when this case\'s status, comments or work change',
+  'ยังไม่มีใครติดตามเคสนี้': 'No one follows this case yet',
+  'สัญญาและแมนเดย์': 'Contract & manday',
+  'เมื่อเคสผูกกับสัญญาบริการของลูกค้า จะเห็นชั่วโมงคงเหลือ และขอใช้ Manday ได้ที่นี่': 'Once the case is linked to the customer\'s service contract, its remaining hours show here and you can request mandays',
+  'แตะแท็กเพื่อติดกับรายการนี้': 'Tap a tag to add it to this record',
+  'ไม่พบแท็ก': 'No tags found',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

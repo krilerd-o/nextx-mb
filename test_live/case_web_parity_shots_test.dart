@@ -74,7 +74,27 @@ Map<String, Object?> _replies() => {
       'GET /api/entity/case/7': _case,
       'GET /api/entity/case/7/comments': {'list': []},
       'GET /api/entity/case/7/tags': {'list': []},
-      'GET /api/tags': {'list': []},
+      'GET /api/tags': {'list': [
+        {'id': 1, 'name': 'ด่วน', 'color': '#E11D48'},
+        {'id': 2, 'name': 'ลูกค้า VIP', 'color': '#7C3AED'},
+        {'id': 3, 'name': 'ในประกัน', 'color': '#059669'},
+        {'id': 4, 'name': 'รออะไหล่', 'color': '#D97706'},
+        {'id': 5, 'name': 'ออนไซต์', 'color': '#0891B2'},
+      ]},
+      'POST /api/entity/case/7/tags': {'ok': true},
+      'GET /api/entity/case/7/watchers': {'list': [
+        {'id': 1, 'case_id': 7, 'user_id': 2, 'user_name': 'สมชาย ช่างใหญ่'},
+        {'id': 2, 'case_id': 7, 'user_id': 3, 'user_name': 'กมล ใจดี'},
+        {'id': 3, 'case_id': 7, 'user_id': 4, 'user_name': 'วิภา ศรีสุข'},
+      ], 'following': true},
+      'GET /api/service-review/record/case/7': {
+        'record': {'module': 'case', 'id': 7},
+        'config': {'enabled': true, 'qa': {'enabled': true, 'checklist': []}},
+        'can_qa': true,
+        'items': [],
+      },
+      'GET /api/entity/case/7/manday-summary': {'case_contracts': []},
+      'GET /api/entity/case/7/manday-requests': {'list': []},
       'GET /api/fields/case': {'list': [], 'picklists': {}},
       'GET /api/entity/case/7/work-tree': _tree,
       'GET /api/entity/case/7/worklogs': {'list': [
@@ -252,6 +272,24 @@ void main() {
         await toTab(tester, '3');
         await scrollBy(tester, 330);
       });
+      Future<void> more(String id) async {
+        await tester.tap(find.text('เพิ่มเติม').last);
+        await frames(tester, 10);
+        if (id.isEmpty) return;
+        await tester.tap(find.byKey(ValueKey('dock-more-$id')));
+        await frames(tester, 12);
+      }
+
+      await run(tester, detail(), 'case_12_more$s', dark: dark, then: () => more(''));
+      await run(tester, detail(), 'case_13_follow$s', dark: dark, then: () => more('follow'));
+      await run(tester, detail(), 'case_14_tags$s', dark: dark, then: () async {
+        await more('tags');
+        await tester.tap(find.byKey(const ValueKey('tag-chip-1')));
+        await tester.tap(find.byKey(const ValueKey('tag-chip-3')));
+        await frames(tester, 8);
+      });
+      await run(tester, detail(), 'case_15_share$s', dark: dark, then: () => more('share'));
+      await run(tester, detail(), 'case_16_manday$s', dark: dark, then: () => more('manday'));
       await run(tester, detail(), 'case_11_detail_timelog$s', dark: dark, size: const Size(400, 1100), then: () async {
         await toTab(tester, '1');
         await tester.ensureVisible(find.byKey(const ValueKey('case-worklogs-fold')));

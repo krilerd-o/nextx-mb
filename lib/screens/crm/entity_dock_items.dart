@@ -154,6 +154,11 @@ extension _EntityDock on _EntityDetailScreenState {
     if (ok && mounted) await _reload();
   }
 
+  Future<void> _openFollow() async {
+    await showCaseFollowSheet(context, caseId: _id, following: _following);
+    if (mounted) await _loadFollow();
+  }
+
   Future<void> _openFiles() {
     return nxPush<void>(
       context,
@@ -206,11 +211,19 @@ extension _EntityDock on _EntityDetailScreenState {
       if (perms.canDelete) NxDockItem('delete', NxI.trash, 'ลบ', _confirmDelete, danger: true),
     ];
 
-    // Customer review (link / on-site score) + internal QA. The QA sheet shows
-    // the server's 403 message when I am not a reviewer.
+    // Customer review (link / on-site score) + internal QA: only when the
+    // business has them on, and QA only for reviewers (the server refuses otherwise).
     final reviewItems = [
-      if (canEdit) NxDockItem('review-request', NxI.star, 'ขอรีวิว', () => showRequestReviewSheet(context, module: m, id: _id), moreOnly: true),
-      NxDockItem('review-internal', NxI.shieldCheck, 'รีวิวภายใน', () => showInternalReviewSheet(context, module: m, id: _id), moreOnly: true),
+      if (canEdit && _reviewGate?.config.enabled == true)
+        NxDockItem('review-request', NxI.star, 'ขอรีวิว', () async {
+          await showRequestReviewSheet(context, module: m, id: _id, data: _reviewGate);
+          if (mounted) _loadReviewGate();
+        }, moreOnly: true),
+      if (_reviewGate?.config.qaEnabled == true && _reviewGate?.canQa == true)
+        NxDockItem('review-internal', NxI.shieldCheck, 'รีวิวภายใน', () async {
+          await showInternalReviewSheet(context, module: m, id: _id, data: _reviewGate);
+          if (mounted) _loadReviewGate();
+        }, moreOnly: true),
     ];
 
     switch (m) {
@@ -372,8 +385,8 @@ extension _EntityDock on _EntityDetailScreenState {
             for (final a in acts.where((a) => a != first && a != 'cancel'))
               NxDockItem('case-$a', switch (a) { 'wait' => NxI.pause, 'resume' => NxI.play, 'close' => NxI.flag, _ => NxI.arrowRight }, caseActionLabel(a), () => _caseAction(a), moreOnly: true),
           if (_following != null)
-            NxDockItem('follow', _following! ? NxI.bellSlash : NxI.bellRinging, _following! ? 'เลิกติดตามเคส' : 'ติดตามเคส', _toggleFollow, moreOnly: true),
-          NxDockItem('manday', NxI.calendarClock, 'แมนเดย์', () => _dockScroll('manday'), moreOnly: true),
+            NxDockItem('follow', _following! ? NxI.bellRinging : NxI.bell, _following! ? 'กำลังติดตาม' : 'ติดตามเคส', _openFollow, moreOnly: true),
+          NxDockItem('manday', NxI.calendarClock, 'แมนเดย์', () => showCaseMandaySheet(context, caseId: _id, row: _row, canEdit: canEdit), moreOnly: true),
           ...reviewItems,
           ...tail(withFiles: true),
           if (canEdit && acts.contains('cancel')) NxDockItem('case-cancel', NxI.x, caseActionLabel('cancel'), () => _caseAction('cancel'), danger: true),
