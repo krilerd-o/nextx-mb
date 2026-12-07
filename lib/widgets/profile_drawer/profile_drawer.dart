@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -19,8 +20,10 @@ import '../../screens/hub/package_picker_screen.dart' show kPackageHints;
 import '../../screens/profile/my_signatures_screen.dart';
 import '../../screens/profile/notification_prefs_screen.dart';
 import '../../screens/profile/theme_settings_screen.dart';
+import '../../screens/spaces/add_space_sheet.dart';
 import '../../screens/spaces/space_switcher.dart' show runColorHandOff;
 import '../../services/api_client.dart';
+import '../../services/api_exceptions.dart';
 import '../../services/unread_service.dart';
 import '../app_bottom_sheet.dart';
 import '../business_switch_guard.dart';
@@ -246,6 +249,9 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
   Map<String, dynamic>? _presence;
   int? _deviceCount;
   final Map<String, int> _unread = {};
+
+  /// Spaces whose sign-in ended (token gone or refused): tap signs in again.
+  final Set<String> _expired = {};
   double _drag = 0;
 
   @override
@@ -288,10 +294,21 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
           () async {
             try {
               final api = await config.spaceClient(sp);
-              if (api == null) return;
+              if (api == null) {
+                if (mounted) setState(() => _expired.add(sp.id));
+                return;
+              }
               final n = parseUnreadSummary(await api.getNotificationSummary());
               if (mounted) setState(() => _unread[sp.id] = n);
-            } catch (_) {}
+            } catch (e) {
+              final code = switch (e) {
+                ApiException(:final statusCode) => statusCode,
+                ApiEnvelopeException(:final statusCode) => statusCode,
+                DioException(:final response) => response?.statusCode,
+                _ => null,
+              };
+              if (code == 401 && mounted) setState(() => _expired.add(sp.id));
+            }
           }(),
     ]);
   }
@@ -314,6 +331,23 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
     }
     HapticFeedback.mediumImpact();
     final title = serverTitle(config, sp.baseUrl, spaceLabel: sp.label);
+    if (_expired.contains(sp.id)) {
+      // Sign in there again (same Space, new token), then open it.
+      _closeThen((h) async {
+        final ok = await showAddSpaceSheet(h, baseUrl: sp.baseUrl, email: sp.email, background: true);
+        if (!ok || !h.mounted) return;
+        final fresh = config.spaces.where((s) => normalizeServerUrl(s.baseUrl) == normalizeServerUrl(sp.baseUrl) && s.email == sp.email).firstOrNull ?? sp;
+        await drawerHandOff(
+          h,
+          color: serverColor(config, sp.baseUrl, spaceColor: sp.colorValue),
+          badge: serverInitials(title),
+          title: tr('กำลังสลับไป $title'),
+          subtitle: sp.email ?? sp.host,
+          action: () => config.switchSpace(fresh.id),
+        );
+      });
+      return;
+    }
     _closeThen((h) => drawerHandOff(
           h,
           color: serverColor(config, sp.baseUrl, spaceColor: sp.colorValue),
@@ -396,6 +430,7 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _Rail(
                   unread: _unread,
+                  expired: _expired,
                   onTap: _tapSpace,
                   onLongPress: _longSpace,
                   onAdd: () => _closeThen((h) => showAddServerSheet(h)),
@@ -489,8 +524,9 @@ const _kHere = '__here__';
 // ───────────────────────────── Rail: one tile per server ─────────────────────────────
 
 class _Rail extends StatelessWidget {
-  const _Rail({required this.unread, required this.onTap, required this.onLongPress, required this.onAdd, required this.onManage});
+  const _Rail({required this.unread, required this.expired, required this.onTap, required this.onLongPress, required this.onAdd, required this.onManage});
   final Map<String, int> unread;
+  final Set<String> expired;
   final ValueChanged<Space> onTap;
   final ValueChanged<Space> onLongPress;
   final VoidCallback onAdd;
@@ -525,6 +561,7 @@ class _Rail extends StatelessWidget {
                   space: sp,
                   active: sp.id == _kHere || sp.id == active?.id,
                   badge: sp.id == _kHere || sp.id == active?.id ? UnreadNotifications.instance.count : (unread[sp.id] ?? 0),
+                  expired: expired.contains(sp.id),
                   marker: (perUrl[normalizeServerUrl(sp.baseUrl)] ?? 0) > 1 ? (sp.email ?? '?').characters.first.toUpperCase() : null,
                   onTap: () => onTap(sp),
                   onLongPress: () => onLongPress(sp),
@@ -541,9 +578,12 @@ class _Rail extends StatelessWidget {
 }
 
 class _RailTile extends StatelessWidget {
-  const _RailTile({required this.space, required this.active, required this.badge, required this.onTap, required this.onLongPress, this.marker});
+  const _RailTile({required this.space, required this.active, required this.badge, required this.onTap, required this.onLongPress, this.marker, this.expired = false});
   final Space space;
   final bool active;
+
+  /// Its sign-in ended: dimmed, with a lock, and "sign in" under it.
+  final bool expired;
   final int badge;
   final String? marker;
   final VoidCallback onTap;
@@ -557,7 +597,7 @@ class _RailTile extends StatelessWidget {
     final title = serverTitle(config, space.baseUrl, spaceLabel: space.label);
     final color = serverColor(config, space.baseUrl, spaceColor: space.colorValue);
     return Tooltip(
-      message: '$title\n${space.email ?? space.host}',
+      message: expired ? '$title\n${tr('ต้องเข้าสู่ระบบใหม่')}' : '$title\n${space.email ?? space.host}',
       child: InkWell(
         key: ValueKey('drawer-space-${space.id == _kHere ? 'main' : space.id}'),
         onTap: onTap,
@@ -573,18 +613,36 @@ class _RailTile extends StatelessWidget {
             ),
             Expanded(
               child: Column(children: [
-                ServerTile(title: title, color: color, size: 46, active: active, badge: badge, marker: marker),
+                Stack(clipBehavior: Clip.none, children: [
+                  Opacity(
+                    opacity: expired ? 0.45 : 1,
+                    child: ServerTile(title: title, color: color, size: 46, active: active, badge: expired ? 0 : badge, marker: marker),
+                  ),
+                  if (expired)
+                    Positioned(
+                      bottom: -3,
+                      right: -3,
+                      child: Container(
+                        key: ValueKey('drawer-space-expired-${space.id}'),
+                        width: 20,
+                        height: 20,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: cs.errorContainer, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 2)),
+                        child: Icon(NxI.lockKeyhole, size: 11, color: cs.onErrorContainer),
+                      ),
+                    ),
+                ]),
                 const SizedBox(height: 5),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: Text(
-                    title,
+                    expired ? tr('เข้าสู่ระบบ') : title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.labelSmall?.copyWith(
                       fontSize: 10.5,
-                      color: active ? cs.onSurface : cs.onSurfaceVariant,
+                      color: expired ? cs.error : (active ? cs.onSurface : cs.onSurfaceVariant),
                       fontWeight: active ? FontWeight.w800 : FontWeight.w500,
                     ),
                   ),

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nextx_mobile/core/account_servers.dart';
 import 'package:nextx_mobile/core/app_config.dart';
+import 'package:nextx_mobile/core/server_profile.dart';
 import 'package:nextx_mobile/services/realtime_service.dart';
 import 'package:nextx_mobile/widgets/nx_app_header.dart' show NxHubAvatar;
 import 'package:nextx_mobile/widgets/profile_drawer/server_sheets.dart';
@@ -41,6 +42,15 @@ HttpClientAdapter _otherServers(Set<String> ok) => FakeNextxAdapter({
         },
       'POST /api/me/servers/sync': _servers(_all),
     });
+
+/// Another server where this account's sign-in ended (401 everywhere but login).
+HttpClientAdapter _expiredServer() => FakeNextxAdapter({
+      'POST /api/auth/login': {
+        'token': 'tok',
+        'user': {'id': 70, 'email1': 'qa@example.com', 'first_name': 'QA'},
+        'business': {'id': 5, 'business_name': 'Biz'},
+      },
+    }, statusFor: {'GET /api/notifications/summary': 401, 'POST /api/me/servers/sync': 401});
 
 /// Runs [f] while pumping the test clock (network calls use timers).
 Future<T> _run<T>(WidgetTester tester, Future<T> f) async {
@@ -247,5 +257,63 @@ void main() {
     expect(find.byKey(const ValueKey('login-server-bafc.moai-crm.com')), findsOneWidget);
     expect(find.byKey(const ValueKey('login-server-moainext.moai-crm.com')), findsOneWidget);
     expect(find.byKey(const ValueKey('login-server-other')), findsOneWidget);
+  });
+
+  testWidgets('reorder on this phone becomes the account order (synced)', (tester) async {
+    final (config, api) = await pumpProfilePage(tester, const Scaffold(), _replies(_all));
+    AppConfig.debugSpaceAdapter = (sp) => _otherServers({'bafc'});
+    await _run(tester, config.syncAccountServers());
+    final data = await _run(tester, config.loginOnServer(_bafc, email: 'qa@example.com', password: 'x'));
+    await _run(tester, config.addSpaceInBackground(baseUrl: _bafc, data: data));
+    final from = config.spaces.indexWhere((s) => s.baseUrl == _bafc);
+    expect(from, greaterThan(0));
+    api.calls.clear();
+    await _run(tester, config.reorderSpaces(from, 0));
+    await _run(tester, Future<void>.delayed(const Duration(milliseconds: 300)));
+    expect(config.accountServers.firstWhere((s) => s.url == _bafc).sortOrder, 0);
+    final sent = (bodyOf(api, 'POST', '/api/me/servers/sync')['items'] as List).cast<Map>();
+    expect(sent.firstWhere((e) => e['url'] == _bafc)['sort_order'], 0);
+    expect(sent.firstWhere((e) => e['url'] == _here)['sort_order'], greaterThan(0));
+  });
+
+  testWidgets('server without account_servers (feature list / 404) is not asked', (tester) async {
+    final (config, api) = await pumpProfilePage(tester, const Scaffold(), _replies(_all), status: {'POST /api/me/servers/sync': 404});
+    await _run(tester, config.syncAccountServers());
+    expect(callCount(api, 'POST /api/me/servers/sync'), 1);
+    await _run(tester, config.syncAccountServers());
+    expect(callCount(api, 'POST /api/me/servers/sync'), 1, reason: '404 remembered');
+
+    final (config2, api2) = await pumpProfilePage(tester, const Scaffold(), _replies(_all));
+    config2.debugSetServerInfo(const MobileServerInfo(features: {'chat_v2'}));
+    await _run(tester, config2.syncAccountServers());
+    expect(callCount(api2, 'POST /api/me/servers/sync'), 0);
+    config2.debugSetServerInfo(const MobileServerInfo(features: {'account_servers'}));
+    await _run(tester, config2.syncAccountServers());
+    expect(callCount(api2, 'POST /api/me/servers/sync'), 1);
+  });
+
+  testWidgets('drawer rail: a server whose sign-in ended shows a lock and "sign in"', (tester) async {
+    final (config, _) = await pumpProfilePage(
+      tester,
+      const Scaffold(body: Center(child: NxHubAvatar(key: ValueKey('avatar')))),
+      _replies(_all),
+      size: const Size(430, 1000),
+    );
+    AppConfig.debugSpaceAdapter = (sp) => _expiredServer();
+    final data = await _run(tester, config.loginOnServer(_bafc, email: 'qa@example.com', password: 'x'));
+    final bafc = await _run(tester, config.addSpaceInBackground(baseUrl: _bafc, data: data));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('avatar')));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(ValueKey('drawer-space-expired-${bafc.id}')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(ValueKey('drawer-space-${bafc.id}')), matching: find.text('เข้าสู่ระบบ')), findsOneWidget);
+    // Tap → sign in there again (server and email filled in), not a switch.
+    await tester.tap(find.byKey(ValueKey('drawer-space-${bafc.id}')));
+    await tester.pumpAndSettle();
+    expect(config.activeSpace?.baseUrl, isNot(_bafc));
+    expect(find.text('qa@example.com'), findsWidgets);
+    RealtimeService.instance.disconnect();
   });
 }

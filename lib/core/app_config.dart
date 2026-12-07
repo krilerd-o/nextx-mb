@@ -2063,6 +2063,36 @@ class AppConfig extends ChangeNotifier {
     _spaces = list;
     await _saveSpaces(await SharedPreferences.getInstance());
     notifyListeners();
+    await _accountOrderFromSpaces();
+  }
+
+  /// The rail order is the account's order too (web, other phones): servers
+  /// of this account on this phone first, in rail order, then the rest.
+  Future<void> _accountOrderFromSpaces() async {
+    final email = (_session.email ?? '').trim().toLowerCase();
+    if (email.isEmpty || _accountServers.isEmpty) return;
+    final order = <String>[];
+    for (final sp in _spaces) {
+      if ((sp.email ?? '').trim().toLowerCase() != email) continue;
+      final u = _spaceUrl(sp);
+      if (u.isNotEmpty && !order.contains(u)) order.add(u);
+    }
+    final here = normalizeServerUrl(_apiBaseUrl);
+    if (!order.contains(here)) order.insert(0, here);
+    for (final s in _accountServers) {
+      if (!order.contains(s.url)) order.add(s.url);
+    }
+    final now = DateTime.now().toUtc();
+    final changed = [
+      for (final s in _accountServers)
+        if (!s.removed && order.indexOf(s.url) != s.sortOrder) s.copyWith(sortOrder: order.indexOf(s.url), updatedAt: now),
+    ];
+    if (changed.isEmpty) return;
+    _accountServers = mergeAccountServers(_accountServers, changed);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(accountServersCacheKey(email), encodeAccountServers(_accountServers));
+    notifyListeners();
+    unawaited(syncAccountServers());
   }
 
   /// A client signed in as [sp] (for its unread count / sign-out) without
@@ -2133,6 +2163,9 @@ class AppConfig extends ChangeNotifier {
   List<AccountServer> _accountServers = const [];
   List<AccountServer> _knownServers = const [];
   bool _syncingServers = false;
+  bool _syncServersAgain = false;
+  bool _syncServersAgainOffer = false;
+  DateTime? _lastServersSync;
   List<AccountServer>? _serverOffer;
 
   /// Email + password of the last password sign-in, in memory only, to try
@@ -2217,7 +2250,13 @@ class AppConfig extends ChangeNotifier {
   /// effort). With [offer], servers of the account that are not on this
   /// phone (and were not skipped before) are offered after the sign-in.
   Future<void> syncAccountServers({bool offer = false}) async {
-    if (!_session.isLoggedIn || _syncingServers) return;
+    if (!_session.isLoggedIn) return;
+    if (_syncingServers) {
+      // An edit made while a sync runs: sync once more when it is done.
+      _syncServersAgain = true;
+      _syncServersAgainOffer = _syncServersAgainOffer || offer;
+      return;
+    }
     final email = (_session.email ?? '').trim().toLowerCase();
     if (email.isEmpty) return;
     _syncingServers = true;
@@ -2228,20 +2267,33 @@ class AppConfig extends ChangeNotifier {
         accountServersFromSpaces([..._spaces, Space(id: '', baseUrl: here, email: email)], email: email),
         decodeAccountServers(prefs.getString(accountServersCacheKey(email))),
       );
-      final res = await _api.syncAccountServers([for (final s in list) s.toSync()]);
-      list = mergeAccountServers(list, [for (final r in res.list) ?AccountServer.fromJson({...r, 'self': '${r['url']}' == res.self})]);
+      if (_serverHasAccountServers(prefs, here)) {
+        try {
+          final res = await _api.syncAccountServers([for (final s in list) s.toSync()]);
+          list = mergeAccountServers(list, [for (final r in res.list) ?AccountServer.fromJson({...r, 'self': '${r['url']}' == res.self})]);
+        } catch (e) {
+          _noteNoServersApi(here, e);
+          debugPrint('[servers] sync: $e');
+        }
+      }
       // The same account on other servers of this phone: carry the merged list there too.
       for (final sp in _spaces) {
-        if (sp.id == _activeSpaceId || _spaceUrl(sp) == here || (sp.email ?? '').trim().toLowerCase() != email) continue;
+        final u = _spaceUrl(sp);
+        if (sp.id == _activeSpaceId || u == here || (sp.email ?? '').trim().toLowerCase() != email) continue;
+        if (!_serverHasAccountServers(prefs, u)) continue;
         try {
           final api = await spaceClient(sp);
           if (api == null) continue;
           final other = await api.syncAccountServers([for (final s in list) s.toSync()]).timeout(const Duration(seconds: 12));
           list = mergeAccountServers(list, [for (final r in other.list) ?AccountServer.fromJson({...r, 'self': false})]);
         } catch (e) {
+          _noteNoServersApi(u, e);
           debugPrint('[servers] sync ${sp.host}: $e');
         }
       }
+      // Edits made on this phone while the calls ran win (newer updatedAt).
+      list = mergeAccountServers(list, [for (final s in _accountServers) if (s.updatedAt != null && s.updatedAt!.millisecondsSinceEpoch > 0) s]);
+      _lastServersSync = DateTime.now();
       // Only this server is "self" here.
       list = [for (final s in list) s.self == (s.url == here) ? s : AccountServer.fromJson({...s.toJson(), 'self': s.url == here})!];
       _accountServers = list;
@@ -2259,6 +2311,50 @@ class AppConfig extends ChangeNotifier {
     } finally {
       _syncingServers = false;
     }
+    if (_syncServersAgain) {
+      final again = _syncServersAgainOffer;
+      _syncServersAgain = false;
+      _syncServersAgainOffer = false;
+      await syncAccountServers(offer: again);
+    }
+  }
+
+  /// On resume: sync again when the last one is a few minutes old, so a
+  /// server added on the web or another phone shows up without a restart.
+  Future<void> syncAccountServersIfStale() async {
+    final last = _lastServersSync;
+    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 3)) return;
+    await syncAccountServers();
+  }
+
+  /// Servers that answered 404 for `/api/me/servers` (older backend): not
+  /// asked again until the app restarts.
+  final Set<String> _noServersApi = {};
+
+  void _noteNoServersApi(String url, Object e) {
+    final code = switch (e) {
+      ApiException(:final statusCode) => statusCode,
+      ApiEnvelopeException(:final statusCode) => statusCode,
+      DioException(:final response) => response?.statusCode,
+      _ => null,
+    };
+    if (code == 404) _noServersApi.add(url);
+  }
+
+  /// Whether [url] keeps the account's server list: its `/api/health` says
+  /// `account_servers`, or it is not known yet (then try once).
+  bool _serverHasAccountServers(SharedPreferences prefs, String url) {
+    if (_noServersApi.contains(url)) return false;
+    MobileServerInfo? info;
+    if (url == normalizeServerUrl(_apiBaseUrl)) {
+      info = _serverInfo;
+    } else {
+      try {
+        final raw = prefs.getString('${_keyServerInfo}_${serverLabel(url)}');
+        info = raw == null ? null : MobileServerInfo.fromJson(jsonDecode(raw));
+      } catch (_) {}
+    }
+    return info == null || info.has('account_servers');
   }
 
   /// "ข้ามไปก่อน": don't offer these servers again after the next sign-in.

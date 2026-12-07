@@ -38,7 +38,7 @@ Map<String, Object?> _replies() => {
       ],
     };
 
-HttpClientAdapter _other(Set<String> ok) => FakeNextxAdapter({
+HttpClientAdapter _other(Set<String> ok, {bool expired = false}) => FakeNextxAdapter(statusFor: expired ? {'GET /api/notifications/summary': 401} : const {}, {
       if (ok.isNotEmpty)
         'POST /api/auth/login': {
           'token': 'tok',
@@ -95,10 +95,12 @@ void main() {
     testWidgets('drawer + workspace $s', (tester) async {
       final (config, _) = await pumpProfilePage(tester, const Scaffold(body: Center(child: NxHubAvatar(key: ValueKey('avatar')))), _replies(),
           size: const Size(400, 860), brightness: b);
-      AppConfig.debugSpaceAdapter = (sp) => _other({'bafc'});
+      AppConfig.debugSpaceAdapter = (sp) => _other({'bafc'}, expired: sp.baseUrl == _babc);
       await _run(tester, config.syncAccountServers());
       final d = await _run(tester, config.loginOnServer(_bafc, email: 'qa@example.com', password: 'x'));
       await _run(tester, config.addSpaceInBackground(baseUrl: _bafc, data: d));
+      final d2 = await _run(tester, config.loginOnServer(_babc, email: 'qa@example.com', password: 'x'));
+      await _run(tester, config.addSpaceInBackground(baseUrl: _babc, data: d2));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('avatar')));
       await _snap(tester, 'app_1_drawer$s');
