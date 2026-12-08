@@ -12,6 +12,7 @@ import java.util.concurrent.Executors
  * Dart ↔ widgets ("nx/device_widgets"):
  *   configure {token, baseUrl, lang} · clear · placed → [section ids] · hasToken · setLang {lang} · saveData {list: json}
  *   saveRecent {rows: json} · canPin · pin {id | "chart_x:period"} · refresh · setCharts {allowed: [chart ids]}
+ *   status → {signedIn, fetchedAt, errorCode?, errorMessage?, errorAt?}
  */
 class NxWidgetChannel(private val context: Context, messenger: BinaryMessenger) {
     private val io = Executors.newSingleThreadExecutor()
@@ -39,6 +40,19 @@ class NxWidgetChannel(private val context: Context, messenger: BinaryMessenger) 
                     }
                     "placed" -> result.success(NxWidgets.placedSections(context))
                     "hasToken" -> result.success(store.signedIn)
+                    // for the app's "วิดเจ็ตบนหน้าจอโทรศัพท์" screen: connected? last update, last failure
+                    "status" -> {
+                        val err = store.lastError
+                        result.success(
+                            mapOf(
+                                "signedIn" to store.signedIn,
+                                "fetchedAt" to store.fetchedAt,
+                                "errorCode" to err?.code,
+                                "errorMessage" to err?.message,
+                                "errorAt" to err?.at,
+                            )
+                        )
+                    }
                     "setLang" -> {
                         store.setLang(call.argument<String>("lang") ?: "th")
                         result.success(true)

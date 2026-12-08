@@ -89,7 +89,26 @@ class NxWidgetStore(context: Context) {
             val id = w.optString("id")
             if (id.isNotEmpty()) all.put(id, w)
         }
-        p.edit().putString(K_DATA, all.toString()).putLong(K_FETCHED, System.currentTimeMillis()).apply()
+        p.edit().putString(K_DATA, all.toString()).putLong(K_FETCHED, System.currentTimeMillis())
+            .remove(K_ERR_CODE).remove(K_ERR_MSG).remove(K_ERR_AT).apply()
+    }
+
+    /**
+     * Why the last refresh failed (HTTP code, 0 = no connection / exception), or null after a
+     * successful one. Shown on a widget that has no data yet instead of an endless "loading",
+     * and to the app (Settings → วิดเจ็ตบนหน้าจอโทรศัพท์).
+     */
+    class Failure(val code: Int, val message: String?, val at: Long)
+
+    val lastError: Failure?
+        get() = if (!p.contains(K_ERR_AT)) null else Failure(p.getInt(K_ERR_CODE, 0), p.getString(K_ERR_MSG, null), p.getLong(K_ERR_AT, 0L))
+
+    fun recordError(code: Int, message: String?) {
+        p.edit().putInt(K_ERR_CODE, code).putString(K_ERR_MSG, message?.take(200)).putLong(K_ERR_AT, System.currentTimeMillis()).apply()
+    }
+
+    fun clearError() {
+        p.edit().remove(K_ERR_CODE).remove(K_ERR_MSG).remove(K_ERR_AT).apply()
     }
 
     val fetchedAt: Long get() = p.getLong(K_FETCHED, 0L)
@@ -126,5 +145,8 @@ class NxWidgetStore(context: Context) {
         private const val K_CHART = "chart_w_"
         private const val K_RANGE = "range_w_"
         private const val K_ALLOWED = "allowed_charts"
+        private const val K_ERR_CODE = "err_code"
+        private const val K_ERR_MSG = "err_msg"
+        private const val K_ERR_AT = "err_at"
     }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +9,7 @@ import '../../core/device_widgets/device_widget_sync.dart';
 import '../../core/home_layout.dart';
 import '../../core/i18n.dart';
 import '../../widgets/app_bottom_sheet.dart';
+import '../../widgets/nx_icons.dart';
 import 'home_widgets.dart';
 
 /// Home sections offered as widgets on the phone's home screen (+ every Home chart through "กราฟ NEXTX").
@@ -55,6 +58,8 @@ class _DeviceWidgetHelp extends StatelessWidget {
       children: [
         Text(tr('เพิ่มวิดเจ็ต NEXTX บนหน้าจอโฮมของโทรศัพท์ ดูงาน นัดหมาย และลงเวลาได้โดยไม่ต้องเปิดแอป'),
             style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+        const SizedBox(height: 12),
+        DeviceWidgetStatusBar(sync: sync),
         const SizedBox(height: 14),
         for (final (i, step) in steps.indexed)
           Padding(
@@ -103,13 +108,111 @@ class _DeviceWidgetHelp extends StatelessWidget {
             ? FilledButton.tonal(
                 key: ValueKey('device-widget-pin-$id'),
                 onPressed: () async {
+                  final config = context.read<AppConfig>();
                   final ok = await sync.pin(pinId);
                   if (!ok && context.mounted) {
                     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('กดค้างที่หน้าจอโฮม › วิดเจ็ต › MOAI NEXT'))));
                   }
+                  // the launcher adds it after its own dialog: then it gets data at once
+                  if (ok) unawaited(sync.afterPin(config, pinId));
                 },
                 child: Text(tr('เพิ่มลงหน้าจอ')),
               )
             : null,
       );
+}
+
+/// Connected? last update, or why the widgets could not load — plus "ซิงก์ตอนนี้".
+/// (A widget stuck on "loading" told nobody why; this shows the phone's own last failure too.)
+class DeviceWidgetStatusBar extends StatefulWidget {
+  const DeviceWidgetStatusBar({super.key, required this.sync});
+  final DeviceWidgetSync sync;
+
+  @override
+  State<DeviceWidgetStatusBar> createState() => _DeviceWidgetStatusBarState();
+}
+
+class _DeviceWidgetStatusBarState extends State<DeviceWidgetStatusBar> {
+  List<String>? _placed;
+  DeviceWidgetStatus? _status;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sync.lastResult.addListener(_reload);
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    widget.sync.lastResult.removeListener(_reload);
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    final placed = await widget.sync.placed();
+    final status = await widget.sync.status();
+    if (!mounted) return;
+    setState(() {
+      _placed = placed;
+      _status = status;
+    });
+  }
+
+  Future<void> _syncNow() async {
+    setState(() => _busy = true);
+    await widget.sync.kick(context.read<AppConfig>());
+    // the phone's own refresh runs right after the app's: give it a moment, then read its state
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await _reload();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  static String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final placed = _placed;
+    if (placed == null) return const SizedBox.shrink();
+    final r = widget.sync.lastResult.value;
+    final st = _status;
+    // newest news first: the app's own sync, else what the phone saw
+    final (bool ok, String text) = switch ((r, st)) {
+      _ when placed.isEmpty => (true, tr('ยังไม่มีวิดเจ็ตบนหน้าจอโทรศัพท์')),
+      (DeviceWidgetSyncResult r, _) when !r.ok =>
+        (false, '${tr('ซิงก์ไม่สำเร็จ')}: ${r.message ?? ''}${r.code > 0 ? ' (${tr('รหัส')} ${r.code})' : ''}'),
+      (_, DeviceWidgetStatus s) when s.errorCode != null && (s.fetchedAt == null || (s.errorAt?.isAfter(s.fetchedAt!) ?? false)) =>
+        (false, '${tr('วิดเจ็ตโหลดข้อมูลไม่สำเร็จ')}${s.errorCode! > 0 ? ' (${tr('รหัส')} ${s.errorCode})' : ' (${tr('ไม่มีการเชื่อมต่อ')})'}${(s.errorMessage ?? '').trim().isEmpty ? '' : ': ${s.errorMessage!.trim()}'}'),
+      (_, DeviceWidgetStatus s) when !s.signedIn => (false, tr('ยังไม่ได้เชื่อมต่อ — แตะ "ซิงก์ตอนนี้"')),
+      (_, DeviceWidgetStatus s) when s.fetchedAt != null => (true, '${tr('เชื่อมต่อแล้ว')} · ${tr('อัปเดตล่าสุด')} ${_hm(s.fetchedAt!)}'),
+      (DeviceWidgetSyncResult r, _) => (true, '${tr('เชื่อมต่อแล้ว')} · ${tr('อัปเดตล่าสุด')} ${_hm(r.at)}'),
+      _ => (false, tr('ยังไม่มีข้อมูล — แตะ "ซิงก์ตอนนี้"')),
+    };
+    final color = ok ? cs.primary : cs.error;
+    return Container(
+      key: const ValueKey('device-widget-status'),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: .25)),
+      ),
+      child: Row(children: [
+        Icon(ok ? NxI.checkCircle : NxI.warningCircle, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, key: const ValueKey('device-widget-status-text'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurface))),
+        if (placed.isNotEmpty)
+          TextButton(
+            key: const ValueKey('device-widget-sync-now'),
+            onPressed: _busy ? null : _syncNow,
+            child: _busy
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text(tr('ซิงก์ตอนนี้')),
+          ),
+      ]),
+    );
+  }
 }

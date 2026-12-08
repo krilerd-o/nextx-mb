@@ -6729,6 +6729,17 @@ const Map<String, String> enStrings = {
   'มาก→น้อย · ใหม่→เก่า': 'High→low · new→old',
   'น้อย→มาก · เก่า→ใหม่': 'Low→high · old→new',
   'บันทึกเป็นมุมมอง': 'Save as view',
+  'เซิร์ฟเวอร์ไม่ได้ส่งรหัสวิดเจ็ตกลับมา': 'The server did not return a widget key',
+  'บางวิดเจ็ตโหลดข้อมูลไม่ได้': 'Some widgets could not load',
+  'ยังไม่มีวิดเจ็ตบนหน้าจอโทรศัพท์': 'No widgets on the phone home screen yet',
+  'ซิงก์ไม่สำเร็จ': 'Sync failed',
+  'รหัส': 'code',
+  'วิดเจ็ตโหลดข้อมูลไม่สำเร็จ': 'Widgets could not load',
+  'ไม่มีการเชื่อมต่อ': 'no connection',
+  'ยังไม่ได้เชื่อมต่อ — แตะ "ซิงก์ตอนนี้"': 'Not connected yet — tap "Sync now"',
+  'เชื่อมต่อแล้ว': 'Connected',
+  'ยังไม่มีข้อมูล — แตะ "ซิงก์ตอนนี้"': 'No data yet — tap "Sync now"',
+  'ซิงก์ตอนนี้': 'Sync now',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

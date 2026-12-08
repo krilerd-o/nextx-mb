@@ -82,6 +82,23 @@ class NxWidgetStoreTest {
         assertEquals("done", store.payload("today")!!.getJSONObject("punch").getString("state"))
     }
 
+    @Test fun aFailedRefreshIsKeptUntilDataArrives() {
+        assertNull(store.lastError)
+        store.recordError(503, "ระบบไม่ว่าง")
+        assertEquals(503, store.lastError?.code)
+        assertEquals("ระบบไม่ว่าง", store.lastError?.message)
+        store.recordError(0, "UnknownHostException")
+        assertEquals("no connection = code 0", 0, store.lastError?.code)
+        store.savePayloads(JSONArray().put(JSONObject().put("id", "today")))
+        assertNull("data arrived (app or job)", store.lastError)
+        store.recordError(429, null)
+        store.clearError()
+        assertNull(store.lastError)
+        store.recordError(500, null)
+        store.clear()
+        assertNull("sign-out forgets it", store.lastError)
+    }
+
     @Test fun offlinePunchesQueue() {
         store.pendingPunches = JSONArray().put(JSONObject().put("action", "in").put("request_id", "r1"))
         assertEquals("r1", store.pendingPunches.getJSONObject(0).getString("request_id"))

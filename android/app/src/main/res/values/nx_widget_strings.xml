@@ -24,6 +24,9 @@
     <string name="nx_widget_upcoming_desc">นัดหมายที่กำลังจะถึง</string>
     <string name="nx_widget_sign_in">เปิดแอป NEXTX เพื่อเข้าสู่ระบบ</string>
     <string name="nx_widget_loading">กำลังโหลด…</string>
+    <string name="nx_widget_failed">โหลดข้อมูลไม่สำเร็จ (%1$s) · แตะเพื่อลองใหม่</string>
+    <string name="nx_widget_failed_code">รหัส %1$d</string>
+    <string name="nx_widget_offline">ไม่มีการเชื่อมต่อ</string>
     <string name="nx_widget_recent_empty">รายการที่เปิดล่าสุดในแอปจะแสดงที่นี่</string>
     <string name="nx_widget_refresh">รีเฟรช</string>
     <string name="nx_qp_title_in">ลงเวลาเข้างาน</string>
