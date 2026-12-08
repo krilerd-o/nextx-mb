@@ -1617,6 +1617,59 @@ class ApiClient {
     return (list: countOnly ? const <Map<String, dynamic>>[] : extractMapList(d), total: total);
   }
 
+  // ── Weekly Follow extras (web "รายสัปดาห์"): settings, labels, notes, day marks, card order, time logs.
+
+  /// `GET /api/workspace/weekly`: settings, labels, notes, item labels, day types, day marks, item ranks.
+  Future<Map<String, dynamic>> getWeeklyBundle({required String from, required String to, String? boardId}) async =>
+      _dataMap(await _send('GET', '/api/workspace/weekly', query: {'from': from, 'to': to, if (boardId != null) 'board_id': boardId}));
+
+  /// Time logs of the week (`{logs, day_totals, user_day_totals}`); [boardIds] empty = every board.
+  Future<Map<String, dynamic>> getWeeklyWorklogs({required String from, required String to, List<String> boardIds = const []}) async =>
+      _dataMap(await _send('GET', '/api/workspace/weekly/worklogs', query: {'from': from, 'to': to, if (boardIds.isNotEmpty) 'board_ids': boardIds.join(',')}));
+
+  /// The user's own weekly settings (`show_weekend`, `day_colors`, `member_order`, `hidden_members`).
+  Future<void> saveWeeklySettings(Map<String, dynamic> settings) async =>
+      _send('PUT', '/api/workspace/weekly/settings', data: {...settings, 'scope': 'user'});
+
+  /// A person's note for a day (empty = delete).
+  Future<void> saveWeeklyNote({required String userId, required String day, required String note}) async =>
+      _send('PUT', '/api/workspace/weekly/notes', data: {'user_id': int.tryParse(userId) ?? 0, 'plan_date': day, 'note': note});
+
+  /// [kind] `labels` (ป้ายงาน) or `day-types` (ประกาศวัน).
+  Future<Map<String, dynamic>> createWeeklyTag(String kind, {required String name, required String color}) async =>
+      _dataMap(await _send('POST', '/api/workspace/weekly/$kind', data: {'name': name, 'color': color}));
+
+  Future<Map<String, dynamic>> updateWeeklyTag(String kind, String id, {required String name, required String color}) async =>
+      _dataMap(await _send('PUT', '/api/workspace/weekly/$kind/$id', data: {'name': name, 'color': color}));
+
+  Future<void> deleteWeeklyTag(String kind, String id) async => _send('DELETE', '/api/workspace/weekly/$kind/$id');
+
+  /// Marks a person's day (ลาป่วย…); [dayTypeId] null = clear the mark.
+  Future<void> saveWeeklyDayMark({required String userId, required String day, String? dayTypeId}) async {
+    if (dayTypeId == null) {
+      await _send('DELETE', '/api/workspace/weekly/day-marks', query: {'user_id': userId, 'plan_date': day});
+    } else {
+      await _send('PUT', '/api/workspace/weekly/day-marks', data: {'user_id': int.tryParse(userId) ?? 0, 'plan_date': day, 'day_type_id': int.tryParse(dayTypeId) ?? 0});
+    }
+  }
+
+  /// Order of a person's cards in one day (or `remain`): `[(boardId, kind, id)]`.
+  Future<void> saveWeeklyItemRank({required String userId, required String bucket, required List<(String, String, String)> items}) async =>
+      _send('PUT', '/api/workspace/weekly/item-rank', data: {
+        'user_id': int.tryParse(userId) ?? 0,
+        'bucket': bucket,
+        'items': [for (final (b, k, id) in items) {'board_id': int.tryParse(b) ?? 0, 'item_kind': k, 'item_id': int.tryParse(id) ?? 0}],
+      });
+
+  /// Weekly labels on one card.
+  Future<void> saveWeeklyItemLabels({required String boardId, required String kind, required String id, required List<String> labelIds}) async =>
+      _send('PUT', '/api/workspace/weekly/item-labels', data: {
+        'board_id': int.tryParse(boardId) ?? 0,
+        'item_kind': kind,
+        'item_id': int.tryParse(id) ?? 0,
+        'label_ids': [for (final l in labelIds) int.tryParse(l) ?? 0],
+      });
+
   /// Statuses of every board in the business (`GET /api/workspace/board-meta`):
   /// board id → its status rows.
   /// Activity labels this user can see (`/api/activity-labels` → `{list}`).

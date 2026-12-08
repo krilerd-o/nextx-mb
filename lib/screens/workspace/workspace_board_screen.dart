@@ -25,6 +25,7 @@ import 'ws_board_look_sheet.dart';
 import 'ws_bulk_dock.dart';
 import 'ws_kanban.dart';
 import 'ws_views.dart';
+import 'ws_week_board.dart';
 import '../../widgets/nx_refresh.dart';
 
 /// One board with the web's views — summary, list, tree, Kanban (drag & drop with edge
@@ -247,7 +248,8 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
   List<Map<String, dynamic>> get _visibleTasks => _filtered();
 
   /// [children]: keep sub-tasks / checklist items (the Tree view nests them under their parent).
-  List<Map<String, dynamic>> _filtered({bool children = false}) {
+  /// [anyone]: ignore "ของฉัน" (the weekly board picks the person itself).
+  List<Map<String, dynamic>> _filtered({bool children = false, bool anyone = false}) {
     final me = context.read<AppConfig>().session.userId ?? '';
     final showChildren = children || _q.has('show', 'children') || _q.values('type').any((t) => t == 'subtask' || t == 'checklist');
     return nxApplyLocalQuery<Map<String, dynamic>>(
@@ -258,7 +260,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
       _q,
       text: (t) => '${wsKey(t)} ${t['title'] ?? ''} ${t['description_preview'] ?? ''}',
       filters: {
-        'scope': (t, v) => !v.contains('mine') || '${t['assignee_id']}' == me,
+        'scope': (t, v) => anyone || !v.contains('mine') || '${t['assignee_id']}' == me,
         'type': (t, v) => v.contains('${t['type'] ?? 'task'}'),
         'priority': (t, v) => v.contains('${t['priority'] ?? 'medium'}'),
         'epic': (t, v) => v.contains('${t['epic_id']}'),
@@ -313,6 +315,37 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
     final config = context.read<AppConfig>();
     try {
       await config.apiClient.createWorkspaceItem(_boardId, 'task', wsQuickAddBody(title: title, statusId: statusId, me: config.session.userId));
+      HapticFeedback.lightImpact();
+      await _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    }
+  }
+
+  /// Weekly board: a card dropped on another day (Start Date, maybe End Date).
+  Future<bool> _reschedule(Map<String, dynamic> item, Map<String, dynamic> patch) async {
+    final epic = item['_kind'] == 'epic';
+    try {
+      await context.read<AppConfig>().apiClient.updateWorkspaceItem(_boardId, epic ? 'epic' : 'task', '${item['id']}', patch);
+      if (!mounted) return true;
+      setState(() {
+        final list = epic ? _epics : _tasks;
+        final i = list.indexWhere((t) => '${t['id']}' == '${item['id']}');
+        if (i >= 0) list[i] = {...list[i], ...patch};
+      });
+      return true;
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('ย้ายไม่สำเร็จ: ${formatApiError(e)}'))));
+      return false;
+    }
+  }
+
+  /// Weekly board: "+ เพิ่มงาน" under a day → a task starting (and due) that day.
+  Future<void> _quickAddOn(DateTime day, String title) async {
+    final config = context.read<AppConfig>();
+    final status = _statuses.isEmpty ? '' : _statuses.first.id;
+    try {
+      await config.apiClient.createWorkspaceItem(_boardId, 'task', wsQuickAddBody(title: title, statusId: status, me: config.session.userId, now: day));
       HapticFeedback.lightImpact();
       await _load();
     } catch (e) {
@@ -498,7 +531,19 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
     } else if (_view == 'timeline') {
       body = WsTimelineView(items: [...epicsShown, ...tasks], statuses: smap, onOpen: _open, boardCode: _code, onRefresh: _load);
     } else if (_view == 'weekly') {
-      body = WsWeeklyView(items: tasks, statuses: smap, users: _users, onOpen: _open, boardCode: _code, onRefresh: _load);
+      body = WsWeekBoard(
+        items: [...epicsShown, ..._filtered(children: true, anyone: true)],
+        onReschedule: _reschedule,
+        onOpen: _open,
+        me: context.read<AppConfig>().session.userId ?? '',
+        prefsKey: '${_viewScope}_board_$_boardId',
+        statuses: smap,
+        users: _users,
+        boardCode: _code,
+        onQuickAdd: _quickAddOn,
+        onRefresh: _load,
+        boardId: _boardId,
+      );
     } else {
       body = WsKanban(
         statuses: _statuses,
@@ -526,6 +571,8 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
             onChanged: _setView,
             onManage: _manageViews,
             leading: [
+              // The weekly board has its own person picker.
+              if (_view != 'weekly')
               WsToggleChip(
                 key: const ValueKey('ws-mine-toggle'),
                 label: 'ของฉัน',
