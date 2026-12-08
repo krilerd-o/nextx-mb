@@ -32,6 +32,7 @@ Future<void> _font(String family, List<String> files) async {
 Future<void> loadShotFonts() async {
   final pc = '${Platform.environment['HOME']}/.pub-cache/hosted/pub.dev/lucide_icons_flutter-4.0.1/assets/build_font';
   await _font('GoogleSans', ['assets/fonts/GoogleSans-Regular.ttf', 'assets/fonts/GoogleSans-Medium.ttf', 'assets/fonts/GoogleSans-SemiBold.ttf', 'assets/fonts/GoogleSans-Bold.ttf']);
+  await _font('BaiJamjuree', ['assets/fonts/BaiJamjuree-Regular.ttf', 'assets/fonts/BaiJamjuree-Medium.ttf', 'assets/fonts/BaiJamjuree-SemiBold.ttf', 'assets/fonts/BaiJamjuree-Bold.ttf']);
   await _font('IBMPlexSansThai', ['assets/fonts/IBMPlexSansThai-Regular.ttf', 'assets/fonts/IBMPlexSansThai-Medium.ttf', 'assets/fonts/IBMPlexSansThai-SemiBold.ttf', 'assets/fonts/IBMPlexSansThai-Bold.ttf']);
   await _font('packages/lucide_icons_flutter/Lucide300', ['$pc/LucideVariable-w300.ttf']);
   await _font('packages/lucide_icons_flutter/Lucide500', ['$pc/LucideVariable-w500.ttf']);

@@ -313,6 +313,27 @@ void main() {
     }
   });
 
+  testWidgets('today card: next appointment shows the activity wall-clock time (no +7 shift)', (tester) async {
+    final at = thaiNow().add(const Duration(hours: 2));
+    String two(int n) => n.toString().padLeft(2, '0');
+    final day = '${at.year}-${two(at.month)}-${two(at.day)}';
+    final hm = '${two(at.hour)}:${two(at.minute)}';
+    // Stored as Bangkok wall clock; some routes add a fake `Z`.
+    for (final raw in ['$day $hm:00', '${day}T$hm:00.000Z']) {
+      await _pumpHome(tester, _s(['calendar', 'attendance']), replies: {
+        'GET /api/dashboard/home-summary': {
+          'stats': {},
+          'upcoming': [
+            {'id': 5, 'subject': 'Product Direction 2027', 'date_start': raw, 'date_end': raw},
+          ],
+        },
+      });
+      expect(find.text('นัดถัดไป · $hm'), findsOneWidget, reason: raw);
+      expect(find.text('Product Direction 2027'), findsWidgets);
+      await _dispose(tester);
+    }
+  });
+
   testWidgets('ISAAC card only with the AI menu; a Home widget below the hero, not on it', (tester) async {
     await _pumpHome(tester, _s(['attendance', 'ai-assistant']));
     expect(_key('home-isaac'), findsOneWidget);

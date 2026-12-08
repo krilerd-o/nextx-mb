@@ -974,30 +974,12 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
   final _scroll = ScrollController();
 
-  /// Scrolls a section into view. The list builds lazily, so a section far
-  /// below (checklist, comments) has no context yet: page down until it is
-  /// built, then settle it at the top. Before, the dock buttons did nothing then.
+  /// Scrolls a section into view (the whole page is built, so it has a context).
   Future<void> _scrollTo(GlobalKey key) async {
     await WidgetsBinding.instance.endOfFrame;
-    var fromTop = false;
-    for (var i = 0; i < 60 && mounted; i++) {
-      final ctx = key.currentContext;
-      if (ctx != null && ctx.mounted) {
-        await Scrollable.ensureVisible(ctx, alignment: 0.06, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
-        return;
-      }
-      if (!_scroll.hasClients) return;
-      final p = _scroll.position;
-      if (p.pixels >= p.maxScrollExtent - 1) {
-        // Already scrolled past it (built list items above were disposed): retry from the top once.
-        if (fromTop) return;
-        fromTop = true;
-        p.jumpTo(0);
-      } else {
-        p.jumpTo((p.pixels + p.viewportDimension * 0.9).clamp(0.0, p.maxScrollExtent));
-      }
-      await WidgetsBinding.instance.endOfFrame;
-    }
+    final ctx = key.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    await Scrollable.ensureVisible(ctx, alignment: 0.06, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
   }
 
   /// The floating command dock: files, sub-tasks, checklist, comments; the
@@ -1065,10 +1047,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           await _load(fresh: true);
           await _activity.currentState?.reload();
         },
-        child: ListView(
+        // Not a lazy ListView: its parts (read-more description, sub-tasks,
+        // comments) change height when rebuilt, so scrolling back up from the
+        // bottom jumped and snapped down again. Built once, it scrolls steadily.
+        child: SingleChildScrollView(
+          key: const ValueKey('ws-task-scroll'),
           controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(0, 12, 0, dock == null ? 40 : NxRecordDock.reserveOf(context)),
           // Everything gets the page gutter except the full-width status stepper.
+          child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final c in <Widget>[
               // Path: EPIC-1 › TASK-2 › SUB-5 (keys only, tap to open) · priority
@@ -1226,6 +1215,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               c.key == _bleed ? c : Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: c),
             if (_picked.isNotEmpty) const SizedBox(height: 90),
           ],
+          ),
         ),
       ),
       ),

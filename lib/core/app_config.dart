@@ -191,7 +191,7 @@ class AppConfig extends ChangeNotifier {
       accentOptions[_accentIndex.clamp(0, accentOptions.length - 1)];
   String get uiLocaleCode => _uiLocaleCode;
 
-  /// App font (this device only; same choices as the web). Default Google Sans.
+  /// App font (this device only; same choices as the web). Default Bai Jamjuree.
   String get uiFontId => _uiFontId;
   String get uiFontFamily => uiFontById(_uiFontId).family;
 

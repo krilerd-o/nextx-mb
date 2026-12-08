@@ -84,7 +84,7 @@ flutter:
     - assets/
     - assets/isaac/
     - assets/sounds/
-  # App fonts (OFL 1.1) — same choices as the web; default Google Sans.
+  # App fonts (OFL 1.1) — same choices as the web; default Bai Jamjuree.
   # Google Sans is subset to Latin + Thai to keep the app small.
   fonts:
     - family: GoogleSans
