@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../services/api_client.dart';
+import '../../services/api_exceptions.dart';
+import '../app_config.dart';
 import '../i18n.dart';
 import '../recent_records.dart';
 import '../entity_modules.dart';
@@ -20,6 +22,10 @@ import '../../screens/notifications/notification_center_screen.dart' show relati
 ///  - pushes fresh data after Home has loaded (at most once a minute, never awaited by the UI),
 ///  - hands over "ล่าสุด" rows (they live on the phone) and Isaac's summary,
 ///  - revokes the token at logout.
+///
+/// It also runs when the app comes back to the front and right after a widget is added from the
+/// app, so a widget just placed gets its data without waiting for the next Home load; the last
+/// result (and the phone side's own last failure, [status]) is kept for the help screen.
 class DeviceWidgetSync {
   DeviceWidgetSync._({MethodChannel? channel}) : _ch = channel ?? const MethodChannel('nx/device_widgets');
   static DeviceWidgetSync instance = DeviceWidgetSync._();
@@ -32,6 +38,10 @@ class DeviceWidgetSync {
   bool? _supportedOverride;
   DateTime? _lastPush;
   Future<void>? _running;
+
+  /// Outcome of the last sync from the app (null = none yet). Before, failures were only printed,
+  /// so a widget sat on "loading" with no way to tell why.
+  final ValueNotifier<DeviceWidgetSyncResult?> lastResult = ValueNotifier(null);
 
   static const _kDeviceId = 'nx_device_widget_device_id';
   static const _kTokenFor = 'nx_device_widget_token_for';
@@ -81,7 +91,11 @@ class DeviceWidgetSync {
   }) {
     if (!supported || userId == null || businessId == null) return Future.value();
     final now = DateTime.now();
-    if (!force && _lastPush != null && now.difference(_lastPush!) < minInterval) return Future.value();
+    if (!force && _lastPush != null && now.difference(_lastPush!) < minInterval) {
+      // the chart list still reaches the phone picker (an earlier sync — app start / resume — had none)
+      if (allowedCharts != null) return _call<bool>('setCharts', {'allowed': allowedCharts}).then((_) {});
+      return Future.value();
+    }
     if (_running != null) return _running!;
     _lastPush = now;
     final f = _sync(api: api, baseUrl: baseUrl, userId: userId, businessId: businessId, recentScope: recentScope, allowedCharts: allowedCharts);
@@ -108,7 +122,10 @@ class DeviceWidgetSync {
       final hasToken = await _call<bool>('hasToken') ?? false;
       if (prefs.getString(_kTokenFor) != key || !hasToken) {
         final token = await api.createWidgetToken(deviceId: await _deviceId(prefs), platform: _platform);
-        if (token == null) return;
+        if (token == null) {
+          lastResult.value = DeviceWidgetSyncResult.failed(0, tr('เซิร์ฟเวอร์ไม่ได้ส่งรหัสวิดเจ็ตกลับมา'), step: 'token');
+          return;
+        }
         await _call<bool>('configure', {'token': token, 'baseUrl': baseUrl, 'lang': lang});
         await prefs.setString(_kTokenFor, key);
       } else {
@@ -117,9 +134,64 @@ class DeviceWidgetSync {
       if (ids.contains('recent')) await pushRecent(recentScope);
       final list = await api.getWidgetData(ids, lang: lang);
       if (list.isNotEmpty) await _call<bool>('saveData', {'list': jsonEncode(list)});
+      final failed = list.where((w) => w['error'] == true).length;
+      lastResult.value = failed == 0
+          ? DeviceWidgetSyncResult.ok(list.length)
+          : DeviceWidgetSyncResult.failed(200, tr('บางวิดเจ็ตโหลดข้อมูลไม่ได้') + ' ($failed/${list.length})', step: 'data');
+    } on ApiEnvelopeException catch (e) {
+      debugPrint('[device-widgets] ${e.statusCode} ${e.errorCode} ${e.message}');
+      lastResult.value = DeviceWidgetSyncResult.failed(e.statusCode, e.message);
+    } on ApiException catch (e) {
+      debugPrint('[device-widgets] ${e.statusCode} ${e.userMessage}');
+      lastResult.value = DeviceWidgetSyncResult.failed(e.statusCode, e.userMessage);
     } catch (e) {
       debugPrint('[device-widgets] $e');
+      lastResult.value = DeviceWidgetSyncResult.failed(0, '$e');
     }
+  }
+
+  /// Sync now from anywhere (not only Home): `force` skips the once-a-minute limit.
+  Future<void> kick(AppConfig config, {bool force = true, List<String>? allowedCharts}) {
+    final s = config.session;
+    if (!supported || !config.isLoggedIn) return Future.value();
+    return afterHomeLoaded(
+      api: config.apiClient,
+      baseUrl: config.apiBaseUrl,
+      userId: s.userId,
+      businessId: s.businessId,
+      recentScope: config.businessScope,
+      allowedCharts: allowedCharts,
+      force: force,
+    );
+  }
+
+  /// The app came back to the front (e.g. after adding a widget on the home screen, or tapping
+  /// one): sync; right away when a placed widget has no data yet or its last refresh failed.
+  Future<void> onResume(AppConfig config) async {
+    if (!supported || !config.isLoggedIn) return;
+    final st = await status();
+    final stuck = st != null && (!st.signedIn || st.fetchedAt == null || st.errorCode != null);
+    await kick(config, force: stuck);
+  }
+
+  /// After "เพิ่มลงหน้าจอ": the launcher places the widget a moment later (after its own dialog),
+  /// so wait until it shows up, then sync — it gets its data at once instead of "loading".
+  Future<void> afterPin(AppConfig config, String id, {Duration every = const Duration(seconds: 1), int tries = 15}) async {
+    if (!supported) return;
+    for (var i = 0; i < tries; i++) {
+      if ((await placed()).contains(id)) {
+        await kick(config);
+        return;
+      }
+      await Future<void>.delayed(every);
+    }
+  }
+
+  /// The phone side's state (null = not on a phone / older app build).
+  Future<DeviceWidgetStatus?> status() async {
+    if (!supported) return null;
+    final m = await _call<Map<Object?, Object?>>('status');
+    return m == null ? null : DeviceWidgetStatus.fromMap(m);
   }
 
   static const _recentIcon = {'lead': 'users', 'deal': 'handshake', 'quotation': 'receipt', 'account': 'buildings', 'contact': 'address_book', 'case': 'headset', 'activity': 'calendar_blank', 'job': 'wrench'};
@@ -185,6 +257,7 @@ class DeviceWidgetSync {
   void resetForTest() {
     _lastPush = null;
     _running = null;
+    lastResult.value = null;
   }
 
   /// App route that opens a record from the widget.
@@ -213,4 +286,49 @@ class DeviceWidgetSync {
     };
     return (L10n.isEn ? en : th)[module] ?? module;
   }
+}
+
+/// One sync from the app: when, and whether it worked (HTTP code 0 = no connection / other error).
+class DeviceWidgetSyncResult {
+  DeviceWidgetSyncResult.ok(this.count)
+      : ok = true,
+        code = 200,
+        message = null,
+        step = 'data',
+        at = DateTime.now();
+  DeviceWidgetSyncResult.failed(this.code, this.message, {this.step = 'data'})
+      : ok = false,
+        count = 0,
+        at = DateTime.now();
+
+  final bool ok;
+  final int code;
+  final String? message;
+
+  /// 'token' (getting the widget key) or 'data'.
+  final String step;
+  final int count;
+  final DateTime at;
+}
+
+/// What the phone side reports (Android NxWidgetStore): signed in, last update, last failure.
+class DeviceWidgetStatus {
+  const DeviceWidgetStatus({required this.signedIn, this.fetchedAt, this.errorCode, this.errorMessage, this.errorAt});
+
+  factory DeviceWidgetStatus.fromMap(Map<Object?, Object?> m) {
+    DateTime? ms(Object? v) => v is int && v > 0 ? DateTime.fromMillisecondsSinceEpoch(v) : null;
+    return DeviceWidgetStatus(
+      signedIn: m['signedIn'] == true,
+      fetchedAt: ms(m['fetchedAt']),
+      errorCode: m['errorCode'] is int ? m['errorCode'] as int : null,
+      errorMessage: m['errorMessage'] as String?,
+      errorAt: ms(m['errorAt']),
+    );
+  }
+
+  final bool signedIn;
+  final DateTime? fetchedAt;
+  final int? errorCode;
+  final String? errorMessage;
+  final DateTime? errorAt;
 }

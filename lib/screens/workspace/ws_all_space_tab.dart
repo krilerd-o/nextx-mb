@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -19,12 +20,15 @@ import '../../widgets/nx_skeleton.dart';
 import 'task_detail_screen.dart';
 import 'ws_all_space_filter.dart';
 import 'ws_views.dart';
+import 'ws_week_board.dart';
+import '../../core/workspace_week.dart';
 
 /// Views of the All Space tab (web `/workspace/all-space`).
 const kWsAllSpaceViews = <WsViewDef>[
   WsViewDef('list', 'รายการ', NxI.listBullets),
   WsViewDef('kanban', 'ตามสถานะ', NxI.kanban),
   WsViewDef('calendar', 'ปฏิทิน', NxI.calendarBlank),
+  WsViewDef('weekly', 'รายสัปดาห์', NxI.calendarCheck),
   WsViewDef('timeline', 'Timeline', NxI.chartGantt),
 ];
 
@@ -148,6 +152,54 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
     _load();
   }
 
+  final _week = GlobalKey<WsWeekBoardState>();
+
+  /// The web's Weekly Follow query: cards starting this week (done ones too) and the "ค้าง" ones.
+  Map<String, String> get _weekBase {
+    final p = wsAllSpaceParams(_q, me: _me, statuses: _statuses)
+      ..remove('exclude_done')
+      ..remove('progress')
+      ..remove('limit')
+      ..remove('sort_column')
+      ..remove('sort_direction');
+    return p;
+  }
+
+  Future<WsWeekPage> _fetchWeek(DateTime monday, {String? assignee, int remainOffset = 0}) async {
+    final base = {
+      ..._weekBase,
+      'week_from': wsYmd(monday),
+      'week_to': wsYmd(DateTime(monday.year, monday.month, monday.day + 6)),
+      if (assignee != null) 'assignee_ids': assignee,
+    };
+    final remain = _api.queryWorkspaceItems({...base, 'weekly_part': 'remain', 'limit': '40', 'offset': '$remainOffset'});
+    if (remainOffset > 0) {
+      final r = await remain;
+      return WsWeekPage(remain: r.list, remainTotal: r.total ?? r.list.length);
+    }
+    final week = _api.queryWorkspaceItems({...base, 'weekly_part': 'week', 'limit': '500', 'offset': '0'});
+    final w = await week;
+    final r = await remain;
+    return WsWeekPage(week: w.list, remain: r.list, remainTotal: r.total ?? r.list.length);
+  }
+
+  /// A card dropped on another day: saved on its own board.
+  Future<bool> _reschedule(Map<String, dynamic> it, Map<String, dynamic> patch) async {
+    try {
+      await _api.updateWorkspaceItem('${it['board_id']}', it['item_type'] == 'epic' ? 'epic' : 'task', '${it['id']}', patch);
+      widget.onChanged?.call();
+      return true;
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('ย้ายไม่สำเร็จ: ${formatApiError(e)}'))));
+      return false;
+    }
+  }
+
+  Future<void> _openFromWeek(Map<String, dynamic> it) async {
+    await _open(it);
+    await _week.currentState?.refresh();
+  }
+
   Map<String, String> get _userNames => {for (final u in _users) '${u['id']}': wsUserName(u)};
 
   @override
@@ -171,7 +223,21 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
       onChanged: _setQuery,
     );
     Widget body;
-    if (items == null && _error == null) {
+    if (_view == 'weekly') {
+      // Asks the server for the week itself (the list above is capped and skips done work).
+      body = WsWeekBoard(
+        key: _week,
+        fetch: _fetchWeek,
+        fetchKey: jsonEncode(_weekBase),
+        onReschedule: _reschedule,
+        onOpen: _openFromWeek,
+        me: _me,
+        prefsKey: '${context.read<AppConfig>().prefsScope}_allspace',
+        users: _userNames,
+        showBoard: true,
+        boardIds: [for (final b in (_weekBase['board_ids'] ?? '').split(',')) if (b.isNotEmpty) b],
+      );
+    } else if (items == null && _error == null) {
       body = const NxSkeletonList();
     } else if (items == null) {
       body = NxRefresh(
@@ -194,6 +260,8 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
         value: _view,
         onChanged: _setView,
         leading: [
+          // The weekly board has its own person picker.
+          if (_view != 'weekly')
           WsToggleChip(
             key: const ValueKey('ws-allspace-mine'),
             label: 'ของฉัน',
@@ -204,7 +272,7 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
         ],
       ),
       NxRefreshBar(visible: _loading && items != null),
-      if (items != null && _total != null && _total! > shown.length)
+      if (_view != 'weekly' && items != null && _total != null && _total! > shown.length)
         Padding(
           key: const ValueKey('ws-allspace-more'),
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),

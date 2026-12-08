@@ -671,7 +671,7 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
                       ),
                     if (i < visible.length) _draggableCard(context, visible[i], s),
                   ],
-                  if (widget.onQuickAdd != null) _QuickAdd(onSubmit: (t) => widget.onQuickAdd!(s.id, t)),
+                  if (widget.onQuickAdd != null) WsQuickAdd(onSubmit: (t) => widget.onQuickAdd!(s.id, t)),
                 ],
               ),
             ),
@@ -708,7 +708,7 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
         onDragEnd: (d) {
           if (!d.wasAccepted && _dragging != null) _endDrag();
         },
-        feedback: _LiftedCard(width: WsKanban.columnWidth - 16, pointerDx: () => _pointer?.dx, child: card),
+        feedback: WsLiftedCard(width: WsKanban.columnWidth - 16, pointerDx: () => _pointer?.dx, child: card),
         childWhenDragging: const SizedBox.shrink(),
         child: Listener(
           onPointerDown: (e) => _pointer = e.position,
@@ -732,17 +732,17 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
 }
 
 /// Card under the finger: slightly bigger, shadowed and tilted by drag direction.
-class _LiftedCard extends StatefulWidget {
-  const _LiftedCard({required this.width, required this.child, required this.pointerDx});
+class WsLiftedCard extends StatefulWidget {
+  const WsLiftedCard({super.key, required this.width, required this.child, required this.pointerDx});
   final double width;
   final Widget child;
   final double? Function() pointerDx;
 
   @override
-  State<_LiftedCard> createState() => _LiftedCardState();
+  State<WsLiftedCard> createState() => WsLiftedCardState();
 }
 
-class _LiftedCardState extends State<_LiftedCard> with SingleTickerProviderStateMixin {
+class WsLiftedCardState extends State<WsLiftedCard> with SingleTickerProviderStateMixin {
   late final Ticker _t = createTicker((_) {
     final x = widget.pointerDx();
     if (x == null) return;
@@ -1003,15 +1003,16 @@ class _Meta extends StatelessWidget {
 }
 
 /// "+ เพิ่มงาน" at the bottom of a column: type a title, Enter to create.
-class _QuickAdd extends StatefulWidget {
-  const _QuickAdd({required this.onSubmit});
+class WsQuickAdd extends StatefulWidget {
+  const WsQuickAdd({super.key, required this.onSubmit, this.label = 'เพิ่มงาน'});
+  final String label;
   final Future<void> Function(String title) onSubmit;
 
   @override
-  State<_QuickAdd> createState() => _QuickAddState();
+  State<WsQuickAdd> createState() => WsQuickAddState();
 }
 
-class _QuickAddState extends State<_QuickAdd> {
+class WsQuickAddState extends State<WsQuickAdd> {
   bool _open = false;
   bool _busy = false;
   final _c = TextEditingController();
@@ -1042,7 +1043,7 @@ class _QuickAddState extends State<_QuickAdd> {
       return TextButton.icon(
         onPressed: () => setState(() => _open = true),
         icon: const Icon(NxI.plus, size: 18),
-        label: Text(tr('เพิ่มงาน')),
+        label: Text(tr(widget.label)),
         style: TextButton.styleFrom(alignment: Alignment.centerLeft, foregroundColor: cs.onSurfaceVariant),
       );
     }

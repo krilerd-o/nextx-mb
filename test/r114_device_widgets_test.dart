@@ -19,6 +19,7 @@ import 'support/fake_api.dart';
 class _FakeNative {
   List<String> placed = const ['today', 'recent'];
   String? token;
+  Map<String, Object?>? status;
   final calls = <MethodCall>[];
 
   Future<Object?> handle(MethodCall c) async {
@@ -39,6 +40,8 @@ class _FakeNative {
         return true;
       case 'pin':
         return a['id'] == 'today';
+      case 'status':
+        return status;
       default:
         return true;
     }
@@ -72,6 +75,17 @@ void main() {
 
   AppConfig config(FakeNextxAdapter adapter) {
     final c = AppConfig();
+    c.debugOverrideSession(_session);
+    c.apiClient.debugSetHttpAdapter(adapter);
+    return c;
+  }
+
+  /// A config whose own start-up load has finished (it would replace the session afterwards).
+  Future<AppConfig> readyConfig(FakeNextxAdapter adapter) async {
+    final c = AppConfig();
+    for (var i = 0; i < 100 && !c.isReady; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
     c.debugOverrideSession(_session);
     c.apiClient.debugSetHttpAdapter(adapter);
     return c;
@@ -205,5 +219,103 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('device-widget-pin-chart_activity')));
     await tester.pumpAndSettle();
     expect((native.last('pin')!.arguments as Map)['id'], 'chart_activity:week');
+    await tester.pump(const Duration(seconds: 20)); // the after-pin wait for the chart (never placed here)
+  });
+
+  test('a failed data request is kept with its code and message (was only printed)', () async {
+    final adapter = FakeNextxAdapter(replies(), statusFor: {'GET /api/widgets/data': 503}, errorsFor: {
+      'GET /api/widgets/data': {'error_code': 'WIDGET_503_BUSY', 'message': 'ระบบไม่ว่าง'},
+    });
+    final c = config(adapter);
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's');
+    final r = sync.lastResult.value!;
+    expect(r.ok, isFalse);
+    expect(r.code, 503);
+    expect(r.message, contains('ระบบไม่ว่าง'));
+    expect(native.methods, isNot(contains('saveData')));
+
+    // the server answers; widgets that failed on its side are reported too
+    adapter.errorsFor.clear();
+    adapter.statusFor.remove('GET /api/widgets/data');
+    adapter.replies['GET /api/widgets/data'] = {
+      'list': [
+        {'id': 'today', 'view': {}},
+        {'id': 'recent', 'error': true, 'empty_text': 'x'},
+      ],
+    };
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's', force: true);
+    expect(sync.lastResult.value!.ok, isFalse);
+    expect(sync.lastResult.value!.message, contains('1/2'));
+    adapter.replies['GET /api/widgets/data'] = replies()['GET /api/widgets/data'];
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's', force: true);
+    expect(sync.lastResult.value!.ok, isTrue);
+  });
+
+  test('back in the app: syncs, skipping the one-minute wait when a widget is stuck; app start too', () async {
+    final adapter = FakeNextxAdapter(replies());
+    final c = await readyConfig(adapter);
+    native.status = {'signedIn': false, 'fetchedAt': 0};
+    await sync.onResume(c);
+    expect(keys(adapter), ['POST /api/me/widget-token', 'GET /api/widgets/data'], reason: 'placed but never loaded');
+
+    adapter.calls.clear();
+    native.status = {'signedIn': true, 'fetchedAt': DateTime.now().millisecondsSinceEpoch};
+    await sync.onResume(c);
+    expect(keys(adapter), isEmpty, reason: 'healthy and synced a moment ago');
+
+    native.status = {'signedIn': true, 'fetchedAt': DateTime.now().millisecondsSinceEpoch, 'errorCode': 500, 'errorAt': DateTime.now().millisecondsSinceEpoch};
+    await sync.onResume(c);
+    expect(keys(adapter), ['GET /api/widgets/data'], reason: 'the phone\'s last refresh failed');
+
+    // Home's own sync right after (throttled) still hands the chart list to the phone picker
+    native.calls.clear();
+    await sync.afterHomeLoaded(api: c.apiClient, baseUrl: 'https://x.test', userId: '1', businessId: '7', recentScope: 's', allowedCharts: const ['chart_activity']);
+    expect(native.methods, ['setCharts']);
+  });
+
+  test('after "add to home screen": waits until the launcher placed it, then syncs', () async {
+    final adapter = FakeNextxAdapter(replies());
+    final c = await readyConfig(adapter);
+    native.placed = const [];
+    final done = sync.afterPin(c, 'today', every: const Duration(milliseconds: 5), tries: 50);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(keys(adapter), isEmpty, reason: 'not on the home screen yet');
+    native.placed = const ['today'];
+    await done;
+    expect(keys(adapter), ['POST /api/me/widget-token', 'GET /api/widgets/data']);
+    expect(native.methods, contains('saveData'));
+  });
+
+  testWidgets('help sheet: status line (failure with its code, then connected) and "sync now"', (tester) async {
+    final adapter = FakeNextxAdapter(replies());
+    final c = config(adapter);
+    native.status = {'signedIn': true, 'fetchedAt': 0, 'errorCode': 403, 'errorAt': DateTime.now().millisecondsSinceEpoch};
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: c,
+      child: MaterialApp(home: Scaffold(body: DeviceWidgetStatusBar(sync: sync))),
+    ));
+    await tester.pump();
+    c.debugOverrideSession(_session);
+    await tester.pumpAndSettle();
+    final text = find.byKey(const ValueKey('device-widget-status-text'));
+    expect(tester.widget<Text>(text).data, contains('403'));
+
+    native.status = {'signedIn': true, 'fetchedAt': DateTime(2026, 12, 8, 10, 5).millisecondsSinceEpoch};
+    await tester.tap(find.byKey(const ValueKey('device-widget-sync-now')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(keys(adapter), contains('GET /api/widgets/data'));
+    expect(tester.widget<Text>(text).data, contains('เชื่อมต่อแล้ว'));
+    expect(tester.widget<Text>(text).data, contains('10:05'));
+
+    native.placed = const [];
+    sync.resetForTest();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(text).data, contains('ยังไม่มีวิดเจ็ต'));
+    expect(find.byKey(const ValueKey('device-widget-sync-now')), findsNothing);
   });
 }

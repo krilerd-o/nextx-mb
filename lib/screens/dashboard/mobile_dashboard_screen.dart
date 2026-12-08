@@ -90,8 +90,13 @@ String thaiLongDate(DateTime d) => L10n.isEn
     ? '${tr(_thaiDays[d.weekday - 1])}, ${d.day} ${tr(_thaiMonths[d.month - 1])} ${d.year}'
     : 'วัน${_thaiDays[d.weekday - 1]}ที่ ${d.day} ${_thaiMonths[d.month - 1]} ${uiYear(d.year)}';
 
-String _hhmm(dynamic raw) {
-  final d = parseThai(raw?.toString() ?? '');
+String _hhmm(dynamic raw) => _fmtHhmm(parseThai(raw?.toString() ?? ''));
+
+/// Activity `date_start` / `date_end`: Bangkok wall clock as stored (see
+/// [isWallClockField]) — no +7 shift, or 13:00 showed as 20:00.
+String _wallHhmm(dynamic raw) => _fmtHhmm(parseWall(raw));
+
+String _fmtHhmm(DateTime? d) {
   if (d == null) return '';
   return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 }
@@ -769,7 +774,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
     if (next.isNotEmpty) {
       final a = next.first;
       parts.add(
-        'นัดถัดไป "${a['subject'] ?? 'กิจกรรม'}" เวลา ${_hhmm(a['date_start'])}',
+        'นัดถัดไป "${a['subject'] ?? 'กิจกรรม'}" เวลา ${_wallHhmm(a['date_start'])}',
       );
     }
     if (parts.isEmpty)
@@ -810,7 +815,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
       final where = '${a['location'] ?? ''}';
       final who = '${a['account_name'] ?? ''}';
       out.add(IsaacFact(
-        'นัดหมาย ${_hhmm(a['date_start'])}: ${a['subject'] ?? entityTitle(a, module: 'activity')}'
+        'นัดหมาย ${_wallHhmm(a['date_start'])}: ${a['subject'] ?? entityTitle(a, module: 'activity')}'
         '${where.isEmpty ? '' : ' @ $where'}${who.isEmpty ? '' : ' · $who'}',
         route: a['id'] == null ? null : AppRoutes.activity('${a['id']}'),
       ));
@@ -994,7 +999,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
                         a['subject']?.toString() ??
                         entityTitle(a, module: 'activity'),
                     subtitle: [
-                      _hhmm(a['date_start']),
+                      _wallHhmm(a['date_start']),
                       a['location']?.toString() ?? '',
                     ].where((e) => e.isNotEmpty).join(' · '),
                     onTap: a['id'] == null
@@ -1429,7 +1434,7 @@ class _TodayCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      tr('นัดถัดไป · ${_hhmm(n['date_start'])}'),
+                      tr('นัดถัดไป · ${_wallHhmm(n['date_start'])}'),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),

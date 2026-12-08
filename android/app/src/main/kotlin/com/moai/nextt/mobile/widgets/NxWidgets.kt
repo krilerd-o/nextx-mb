@@ -249,8 +249,21 @@ object NxWidgetRenderer {
         return v
     }
 
-    /** "punch:in|out" → one-tap clock, "configure" → chart picker, anything else = an app route. */
+    /**
+     * No data yet: "loading" while the first refresh is on its way, or — after a failed one — why
+     * it failed, and a tap tries again (before, a failure left "loading" on the widget for good).
+     */
+    private fun noData(context: Context, store: NxWidgetStore, card: (String) -> JSONObject): Pair<JSONObject, String> {
+        val err = store.lastError ?: return card(context.getString(R.string.nx_widget_loading)) to "/main"
+        val why = if (err.code == 0) context.getString(R.string.nx_widget_offline) else context.getString(R.string.nx_widget_failed_code, err.code)
+        return card(context.getString(R.string.nx_widget_failed, why)) to LINK_REFRESH
+    }
+
+    private const val LINK_REFRESH = "refresh"
+
+    /** "punch:in|out" → one-tap clock, "configure" → chart picker, "refresh" → load again, anything else = an app route. */
     private fun linkIntent(context: Context, section: String, link: String, widgetId: Int, requestCode: Int): PendingIntent = when {
+        link == LINK_REFRESH -> NxWidgets.refreshIntent(context, NxWidgets.providerOf(section) ?: NxChartWidget::class.java, requestCode)
         link.startsWith("punch:") -> NxWidgets.punchIntent(context, link.removePrefix("punch:"), requestCode)
         link.startsWith("range:") -> NxWidgets.rangeIntent(context, section, widgetId, link.removePrefix("range:"), requestCode)
             ?: NxWidgets.openApp(context, "/main", requestCode)
@@ -261,7 +274,7 @@ object NxWidgetRenderer {
     private fun sectionView(context: Context, store: NxWidgetStore, section: String, widgetId: Int, th: Boolean): Pair<JSONObject, String> {
         val title = titleOf(context, section)
         if (!store.signedIn) return stateView(section, title, context.getString(R.string.nx_widget_sign_in)) to "/main"
-        val w = store.payload(section) ?: return stateView(section, title, context.getString(R.string.nx_widget_loading)) to "/main"
+        val w = store.payload(section) ?: return noData(context, store) { stateView(section, title, it) }
         if (w.optBoolean("locked") || w.optBoolean("error") || w.optJSONObject("view") == null) {
             return stateView(section, w.optString("title", title), w.optString("empty_text", context.getString(R.string.nx_widget_loading))) to w.optString("deeplink", "/main")
         }
@@ -296,7 +309,7 @@ object NxWidgetRenderer {
         if (key == null || meta == null) return state(context.getString(R.string.nx_chart_label), context.getString(R.string.nx_chart_tap_to_pick)) to "configure"
         val title = NxCharts.title(meta, th)
         if (!store.signedIn) return state(title, context.getString(R.string.nx_widget_sign_in)) to "/main"
-        val w = store.payload(key) ?: return state(title, context.getString(R.string.nx_widget_loading)) to "/main"
+        val w = store.payload(key) ?: return noData(context, store) { state(title, it) }
         val view = w.optJSONObject("view")
         if (w.optBoolean("locked") || w.optBoolean("error") || view == null) return state(w.optString("title", title), w.optString("empty_text")) to w.optString("deeplink", "/main")
         val out = JSONObject(view.toString())

@@ -38,13 +38,14 @@ void main() {
     'time_spent_minutes': 45,
   };
 
-  Future<FakeNextxAdapter> pump(WidgetTester tester, {Size size = const Size(430, 4000)}) async {
+  Future<FakeNextxAdapter> pump(WidgetTester tester, {Size size = const Size(430, 4000), Map<String, dynamic>? item, List<Map<String, dynamic>> moreSubs = const []}) async {
     SharedPreferences.setMockInitialValues({});
     final adapter = FakeNextxAdapter({
       'GET /api/boards/1/tasks': {
         'list': [
-          task,
+          item ?? task,
           {'id': 2, 'item_no': 2, 'title': '[QA] Sub 1', 'type': 'subtask', 'parent_id': 1, 'status_id': 3},
+          ...moreSubs,
         ],
       },
       'GET /api/boards/1/statuses': [
@@ -87,7 +88,7 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: TaskDetailScreen(task: task))));
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(home: TaskDetailScreen(task: item ?? task))));
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -104,14 +105,14 @@ void main() {
     expect(find.text('QA Tester'), findsWidgets, reason: 'assignee name from the users cache');
     expect(find.textContaining('[QA] Sub 1'), findsOneWidget);
     expect(find.text('[QA] เห็นด้วย'), findsOneWidget);
-    expect(find.descendant(of: find.byType(ListView).first, matching: find.text('เช็กลิสต์')), findsOneWidget, reason: 'checklist on NEXTX = Smart Checklist (Thai: เช็กลิสต์)');
+    expect(find.descendant(of: find.byKey(const ValueKey('ws-task-scroll')), matching: find.text('เช็กลิสต์')), findsOneWidget, reason: 'checklist on NEXTX = Smart Checklist (Thai: เช็กลิสต์)');
     expect(find.byKey(const ValueKey('dock-checklist')), findsOneWidget, reason: 'and on the floating dock');
   });
 
-  testWidgets('phone-size: dock checklist / comments scroll to sections the lazy list has not built yet', (tester) async {
+  testWidgets('phone-size: dock checklist / comments scroll to sections below the fold', (tester) async {
     await pump(tester, size: const Size(400, 760));
     final list = find.byType(Scrollable).first;
-    expect(find.text('[QA] เห็นด้วย'), findsNothing, reason: 'comments are far below, not built yet');
+    expect(find.text('[QA] เห็นด้วย').hitTestable(), findsNothing, reason: 'comments are far below, out of view');
     await tester.tap(find.byKey(const ValueKey('dock-comments')));
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
     expect(find.text('[QA] เห็นด้วย').hitTestable(), findsOneWidget, reason: 'comments scrolled into view');
@@ -120,6 +121,44 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('dock-checklist')));
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
     expect(find.byType(SmartChecklistSection).hitTestable(), findsOneWidget, reason: 'checklist revealed and in view, even after scrolling past it');
+  });
+
+  testWidgets('phone-size: from the bottom the page scrolls back up and stays there', (tester) async {
+    // Like the reported task: a long HTML description ("แสดงเพิ่มเติม"), dates, tags, sub-tasks.
+    final para = '<p>--- ข้อมูลรับเรื่อง / Case intake --- หมายเลข: CASE69-120013 หัวข้อ: UAT &gt; รบกวนปรับสอบถาม/ปรับแก้ไข Issue ทั้ง 14 ข้อดังนี้</p>';
+    await pump(
+      tester,
+      size: const Size(400, 760),
+      item: {...task, 'description': List.filled(12, para).join(), 'start_date': '2026-12-01', 'due_date': '2026-12-08', 'labels': ['Support_Bug'], 'reporter_id': 5},
+      moreSubs: [
+        for (var i = 3; i < 6; i++) {'id': i, 'item_no': i, 'title': '[QA] Sub $i UAT > รบกวนปรับสอบถาม/ปรับแก้ไข', 'type': 'subtask', 'parent_id': 1, 'status_id': 1, 'due_date': '2026-12-08'},
+      ],
+    );
+    final list = find.byKey(const ValueKey('ws-task-scroll'));
+    ScrollPosition pos() => tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)).first).position;
+    for (var i = 0; i < 12 && pos().pixels < pos().maxScrollExtent - 1; i++) {
+      await tester.drag(list, const Offset(0, -500));
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    }
+    final bottom = pos().pixels;
+    expect(bottom, greaterThan(300), reason: 'reached the end');
+    final max = pos().maxScrollExtent;
+    // Drag up in small steps (a finger), like on the phone.
+    for (var i = 0; i < 6; i++) {
+      await tester.drag(list, const Offset(0, 120));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(pos().maxScrollExtent, max, reason: 'the page height does not change while scrolling');
+    expect(pos().pixels, lessThan(bottom - 500), reason: 'moved up and did not snap back to the bottom');
+    expect(find.text('[QA] Task A').hitTestable(), findsNothing);
+    for (var i = 0; i < 12 && pos().pixels > 0; i++) {
+      await tester.drag(list, const Offset(0, 500));
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    }
+    expect(pos().pixels, 0, reason: 'all the way back to the top');
+    expect(find.text('[QA] Task A').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('tapping a status step updates status_id', (tester) async {

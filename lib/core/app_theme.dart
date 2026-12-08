@@ -27,7 +27,7 @@ class AppTheme {
 
   /// Default app font family (pubspec `fonts:`); the user can pick another
   /// one (see ui_font.dart) — read it from `Theme.of(context)`.
-  static const String fontFamily = 'GoogleSans';
+  static const String fontFamily = 'BaiJamjuree';
 
   static const double radius = 16;
   static const double cardRadius = 20;

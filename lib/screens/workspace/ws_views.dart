@@ -369,6 +369,11 @@ String _ymd(DateTime d) => '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day
 const _thMonths = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 const _thMonthsShort = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const _thDays = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
+/// Thai month / weekday names (the week board uses them too).
+const kWsThMonthsShort = _thMonthsShort;
+const kWsThDays = _thDays;
+const kWsThDaysLong = _thDaysLong;
+
 const _thDaysLong = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];
 
 /// One compact item row used by the new views: type, key + title, status pill,
@@ -1203,177 +1208,6 @@ class _WsTimelineViewState extends State<WsTimelineView> {
 }
 
 // ─────────────────────────────────────────────────────────────── Weekly
-
-/// Day colours of the Thai week, same as the web's weekly plan.
-const _weekColors = [Color(0xFFFEF3C7), Color(0xFFFCE7F3), Color(0xFFD1FAE5), Color(0xFFFFEDD5), Color(0xFFDBEAFE), Color(0xFFEDE9FE), Color(0xFFFEE2E2)];
-const _weekInk = [Color(0xFFB45309), Color(0xFFBE185D), Color(0xFF047857), Color(0xFFC2410C), Color(0xFF1D4ED8), Color(0xFF6D28D9), Color(0xFFB91C1C)];
-
-/// This week Monday–Sunday with each day's items (by due / end date) and the
-/// still-open work from before ("ค้าง") — web weekly plan, read on a phone.
-class WsWeeklyView extends StatefulWidget {
-  const WsWeeklyView({
-    super.key,
-    required this.items,
-    required this.onOpen,
-    this.statuses = const {},
-    this.users = const {},
-    this.boardCode,
-    this.onRefresh,
-  });
-
-  final List<Map<String, dynamic>> items;
-  final void Function(Map<String, dynamic>) onOpen;
-  final Map<String, WsStatus> statuses;
-  final Map<String, String> users;
-  final String? boardCode;
-  final Future<void> Function()? onRefresh;
-
-  @override
-  State<WsWeeklyView> createState() => _WsWeeklyViewState();
-}
-
-class _WsWeeklyViewState extends State<WsWeeklyView> {
-  late DateTime _monday = () {
-    final t = _today();
-    return DateTime(t.year, t.month, t.day - (t.weekday - 1));
-  }();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    final sunday = DateTime(_monday.year, _monday.month, _monday.day + 6);
-    final today = _today();
-    final byDay = List.generate(7, (_) => <Map<String, dynamic>>[]);
-    final remain = <Map<String, dynamic>>[];
-    for (final it in widget.items) {
-      final s = wsItemSpan(it);
-      if (s.end == null) continue;
-      final end = s.end!;
-      if (end.isBefore(_monday)) {
-        if (!wsIsDone(it, widget.statuses)) remain.add(it);
-      } else if (!end.isAfter(sunday)) {
-        byDay[end.difference(_monday).inDays].add(it);
-      }
-    }
-    final week = byDay.fold<int>(0, (a, l) => a + l.length);
-    final doneWeek = byDay.fold<int>(0, (a, l) => a + l.where((t) => wsIsDone(t, widget.statuses)).length);
-
-    Widget dayCard(int i) {
-      final d = DateTime(_monday.year, _monday.month, _monday.day + i);
-      final list = byDay[i];
-      final bg = dark ? _weekInk[i].withValues(alpha: 0.18) : _weekColors[i];
-      final ink = dark ? _weekColors[i] : _weekInk[i];
-      final est = list.fold<int>(0, (a, t) => a + (wsInt(t['original_estimate_minutes']) ?? 0));
-      final spent = list.fold<int>(0, (a, t) => a + (wsInt(t['time_spent_minutes']) ?? 0));
-      return Container(
-        key: ValueKey('ws-week-day-${_ymd(d)}'),
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: cs.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: d == today ? ink : cs.outlineVariant.withValues(alpha: 0.6), width: d == today ? 1.6 : 1),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            decoration: BoxDecoration(color: bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(17))),
-            child: Row(children: [
-              Text(tr(_thDaysLong[i]), style: theme.textTheme.titleSmall?.copyWith(color: ink, fontWeight: FontWeight.w800)),
-              const SizedBox(width: 6),
-              Text('${d.day} ${tr(_thMonthsShort[d.month - 1])}', style: theme.textTheme.labelMedium?.copyWith(color: ink)),
-              if (d == today) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(6)),
-                  child: Text(tr('วันนี้'), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: dark ? Colors.black87 : Colors.white)),
-                ),
-              ],
-              const SizedBox(width: 8),
-              // Long day names + "วันนี้" + totals must fit a narrow phone.
-              Expanded(
-                child: Text(
-                  [
-                    '${list.length} ${tr('งาน')}',
-                    if (spent > 0 || est > 0) est > 0 ? '${formatMinutes(spent)}/${formatMinutes(est)}' : formatMinutes(spent),
-                  ].join(' · '),
-                  textAlign: TextAlign.end,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(color: ink, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ]),
-          ),
-          if (list.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Center(child: Text('—', style: TextStyle(color: cs.onSurfaceVariant))),
-            ),
-          for (final t in list)
-            WsItemRow(item: t, statuses: widget.statuses, users: widget.users, boardCode: widget.boardCode, onTap: () => widget.onOpen(t)),
-        ]),
-      );
-    }
-
-    final listView = ListView(
-      key: const ValueKey('ws-weekly'),
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 96),
-      children: [
-        Row(children: [
-          IconButton(tooltip: tr('ก่อนหน้า'), 
-            key: const ValueKey('ws-week-prev'),
-            icon: const Icon(NxI.caretLeft),
-            onPressed: () => setState(() => _monday = DateTime(_monday.year, _monday.month, _monday.day - 7)),
-          ),
-          Expanded(
-            child: Column(children: [
-              Text(
-                '${_monday.day} ${tr(_thMonthsShort[_monday.month - 1])} – ${sunday.day} ${tr(_thMonthsShort[sunday.month - 1])} ${uiYear(sunday.year)}',
-                key: const ValueKey('ws-week-title'),
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              Text(tr('เสร็จ $doneWeek/$week งาน'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-            ]),
-          ),
-          IconButton(tooltip: tr('ถัดไป'), 
-            key: const ValueKey('ws-week-next'),
-            icon: const Icon(NxI.caretRight),
-            onPressed: () => setState(() => _monday = DateTime(_monday.year, _monday.month, _monday.day + 7)),
-          ),
-        ]),
-        if (remain.isNotEmpty)
-          Container(
-            key: const ValueKey('ws-week-remain'),
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(
-              color: cs.errorContainer.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                child: Row(children: [
-                  Icon(NxI.warningCircle, size: 16, color: cs.error),
-                  const SizedBox(width: 6),
-                  Text(tr('ค้างจากก่อนหน้า'), style: theme.textTheme.titleSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w800)),
-                  const Spacer(),
-                  Text('${remain.length}', style: theme.textTheme.labelMedium?.copyWith(color: cs.error, fontWeight: FontWeight.w800)),
-                ]),
-              ),
-              for (final t in remain.take(20))
-                WsItemRow(item: t, statuses: widget.statuses, users: widget.users, boardCode: widget.boardCode, onTap: () => widget.onOpen(t)),
-            ]),
-          ),
-        for (var i = 0; i < 7; i++) dayCard(i),
-      ],
-    );
-    return widget.onRefresh == null ? listView : NxRefresh(onRefresh: widget.onRefresh!, child: listView);
-  }
-}
 
 // ─────────────────────────────────────────────────────────────── Summary
 

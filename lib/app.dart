@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'widgets/nx_keyboard_follow.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'core/device_widgets/device_widget_sync.dart';
 import 'core/alice_debug_layer.dart';
 import 'core/app_config.dart';
 import 'screens/auth/app_lock_screen.dart';
@@ -48,6 +51,10 @@ class _NextXMobileAppState extends State<NextXMobileApp>
     // Back online → resend saved photos / punches.
     NxNetwork.instance.ensureStarted();
     NxNetwork.instance.online.addListener(_onNetwork);
+    // Widgets placed on the phone get data at app start, also for users whose first screen is not Home.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(DeviceWidgetSync.instance.onResume(context.read<AppConfig>()));
+    });
   }
 
   void _onNetwork() {
@@ -81,6 +88,8 @@ class _NextXMobileAppState extends State<NextXMobileApp>
       context.read<AppConfig>().refreshSessionIfStale();
       context.read<AppConfig>().ensureLive();
       context.read<AppConfig>().syncAccountServersIfStale();
+      // Home-screen widgets: one added (or tapped) while away gets its data now.
+      unawaited(DeviceWidgetSync.instance.onResume(context.read<AppConfig>()));
     }
   }
 

@@ -24,7 +24,10 @@ class NxWidgetRefreshJob : JobService() {
             try {
                 run(applicationContext, periodic = params.jobId == JOB_PERIODIC)
             } catch (e: Exception) {
-                android.util.Log.w(TAG, "refresh failed: ${e.message}")
+                // no connection, DNS, TLS, timeout …: the widget says so instead of "loading" forever
+                android.util.Log.w(TAG, "refresh failed: ${e.javaClass.simpleName} ${e.message}")
+                NxWidgetStore(applicationContext).recordError(0, e.javaClass.simpleName)
+                NxWidgets.redrawAll(applicationContext)
             } finally {
                 jobFinished(params, false)
             }
@@ -98,8 +101,13 @@ class NxWidgetRefreshJob : JobService() {
                     store.etag = r.etag
                     store.lastIds = key
                 }
+                r.code == 304 -> store.clearError()
                 r.code == 401 -> store.clear() // token revoked (logout elsewhere / account closed)
-                else -> {}
+                else -> {
+                    // 403 / 429 / 5xx: kept for the widget and the app to show (was silent → "loading" forever)
+                    android.util.Log.w(TAG, "refresh HTTP ${r.code}: ${NxWidgetApi.message(r)}")
+                    store.recordError(r.code, NxWidgetApi.message(r))
+                }
             }
             NxWidgets.redrawAll(context)
         }
