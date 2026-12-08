@@ -35,7 +35,42 @@ void main() {
     {'id': 7, 'item_no': 47, 'title': 'อัปเดตเอกสาร API สำหรับพาร์ทเนอร์', 'type': 'task', 'status_id': 2, 'assignee_id': 3, 'start_date': day(-6)},
   ];
 
+  // The web's extras: labels, notes, a day mark, time logs.
+  final extras = <String, Object?>{
+    'GET /api/workspace/weekly': {
+      'settings': {'show_weekend': false},
+      'labels': [
+        {'id': 1, 'name': 'OT', 'color': '#b45309'},
+        {'id': 2, 'name': 'งานแทรก', 'color': '#6d28d9'},
+      ],
+      'notes': [
+        {'user_id': 3, 'plan_date': day(1), 'note': 'ช่วงบ่ายประชุมลูกค้า ABC 14:00–15:30'},
+      ],
+      'item_labels': [
+        {'board_id': 1, 'item_kind': 'task', 'item_id': 2, 'label_id': 2},
+        {'board_id': 1, 'item_kind': 'task', 'item_id': 3, 'label_id': 1},
+        {'board_id': 1, 'item_kind': 'task', 'item_id': 51, 'label_id': 2},
+      ],
+      'day_types': [
+        {'id': 4, 'name': 'ลาป่วย', 'color': '#fdba74'},
+        {'id': 5, 'name': 'ลาพักร้อน', 'color': '#fed7aa'},
+      ],
+      'day_marks': [
+        {'user_id': 3, 'plan_date': day(4), 'day_type_id': 5},
+      ],
+      'item_ranks': [],
+    },
+    'GET /api/workspace/weekly/worklogs': {
+      'logs': [
+        {'id': 1, 'task_id': 2, 'board_id': 1, 'user_id': 3, 'time_spent_minutes': 90, 'work_date': day(1), 'item_no': 42, 'title': 'แก้รายงานยอดขายรายเดือนให้ตรงกับบัญชี', 'board_code': 'BABC'},
+        {'id': 2, 'task_id': 3, 'board_id': 1, 'user_id': 3, 'time_spent_minutes': 45, 'work_date': day(1), 'item_no': 43, 'title': 'เตรียมสไลด์ประชุม Product Direction 2027', 'board_code': 'BABC'},
+        {'id': 3, 'task_id': 1, 'board_id': 1, 'user_id': 3, 'time_spent_minutes': 120, 'work_date': day(0), 'item_no': 41, 'title': 'ตรวจรับงาน UAT รอบ 2 กับลูกค้า', 'board_code': 'BABC'},
+      ],
+    },
+  };
+
   Map<String, Object?> boardRoutes() => {
+        ...extras,
         'GET /api/boards/1/statuses': statuses,
         'GET /api/boards/1/tasks': {'list': tasks},
         'GET /api/boards/1/epics': {'list': []},
@@ -78,6 +113,23 @@ void main() {
       await g.up();
       await frames(tester, 6);
       await shot(tester, 'week_board_moved${dark ? '_dark' : ''}');
+
+      // A day's note and day mark.
+      await tester.tap(find.byKey(ValueKey('ws-week-day-${day(1)}')));
+      await frames(tester, 10);
+      await shot(tester, 'week_day_sheet${dark ? '_dark' : ''}');
+      await tester.tapAt(const Offset(200, 60));
+      await frames(tester, 10);
+
+      // Labels of a card (hold still → ป้าย).
+      final c = tester.getCenter(find.byKey(const ValueKey('ws-week-card-task-2')));
+      final g2 = await tester.startGesture(c);
+      await frames(tester, 6);
+      await g2.up();
+      await frames(tester, 8);
+      await tester.tap(find.byKey(const ValueKey('ws-week-labels')));
+      await frames(tester, 10);
+      await shot(tester, 'week_labels_sheet${dark ? '_dark' : ''}');
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 2));
     }
@@ -98,6 +150,7 @@ void main() {
         'GET /api/me/recent-boards': {'items': []},
         'GET /api/users': {'list': [{'id': 3, 'first_name': 'Krilerd', 'last_name': 'Oit'}]},
         'GET /api/workspace/board-meta': {'statuses': {}},
+        ...extras,
       }, size: const Size(400, 860), menuKeys: ['workspace']);
       SharedPreferences.setMockInitialValues({'ws_allspace_view': 'weekly'});
       shotAdapter.onRequest = (o) {

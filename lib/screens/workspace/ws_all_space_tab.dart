@@ -235,6 +235,7 @@ class _WsAllSpaceTabState extends State<WsAllSpaceTab> {
         prefsKey: '${context.read<AppConfig>().prefsScope}_allspace',
         users: _userNames,
         showBoard: true,
+        boardIds: [for (final b in (_weekBase['board_ids'] ?? '').split(',')) if (b.isNotEmpty) b],
       );
     } else if (items == null && _error == null) {
       body = const NxSkeletonList();

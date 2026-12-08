@@ -542,6 +542,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
         boardCode: _code,
         onQuickAdd: _quickAddOn,
         onRefresh: _load,
+        boardId: _boardId,
       );
     } else {
       body = WsKanban(

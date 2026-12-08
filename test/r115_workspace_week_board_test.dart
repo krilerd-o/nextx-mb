@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/core/thai_time.dart';
+import 'package:nextx_mobile/core/workspace_models.dart';
 import 'package:nextx_mobile/core/workspace_week.dart';
 import 'package:nextx_mobile/screens/workspace/workspace_board_screen.dart';
 import 'package:nextx_mobile/screens/workspace/workspace_home_screen.dart';
@@ -54,11 +55,17 @@ void main() {
     {'id': 7, 'item_no': 9, 'title': '[QA] Epic วันพุธ', 'status_id': 1, 'assignee_id': 5, 'start_date': wed, 'end_date': wsYmd(day(10))},
   ];
 
-  Future<FakeNextxAdapter> pumpBoard(WidgetTester tester, {bool resetPrefs = true, Map<String, Map<String, Object?>>? errorsFor}) async {
+  Future<FakeNextxAdapter> pumpBoard(
+    WidgetTester tester, {
+    bool resetPrefs = true,
+    Map<String, Map<String, Object?>>? errorsFor,
+    Map<String, Object?> more = const {},
+    List<Map<String, dynamic>> extraTasks = const [],
+  }) async {
     if (resetPrefs) SharedPreferences.setMockInitialValues({'ws_board_views__1': jsonEncode({'last': 'weekly'})});
     final adapter = FakeNextxAdapter({
       'GET /api/boards/1/statuses': statuses,
-      'GET /api/boards/1/tasks': {'list': tasks()},
+      'GET /api/boards/1/tasks': {'list': [...tasks(), ...extraTasks]},
       'GET /api/boards/1/epics': {'list': epics},
       'GET /api/boards/1': {'id': 1, 'code': 'QAM', 'name': '[QA] Mobile board'},
       'GET /api/users': {'list': [{'id': 5, 'first_name': 'QA', 'last_name': 'Tester'}, {'id': 6, 'first_name': 'Nok'}]},
@@ -69,6 +76,7 @@ void main() {
       'PUT /api/boards/1/tasks/12': {'id': 12},
       'PUT /api/boards/1/epics/7': {'id': 7},
       'POST /api/boards/1/tasks': {'id': 99},
+      ...more,
     }, statusFor: {if (errorsFor != null) for (final k in errorsFor.keys) k: 500}, errorsFor: errorsFor);
     final config = AppConfig()..debugOverrideSession(_session);
     config.apiClient.debugSetHttpAdapter(adapter);
@@ -221,6 +229,166 @@ void main() {
       expect(body['start_date'], thu);
       expect(body['title'], '[QA] งานใหม่');
       expect(body['assignee_id'], 5);
+    });
+  });
+
+  group('web extras (notes, labels, day marks, order, time logs)', () {
+    Map<String, Object?> bundle({List<Map<String, Object?>> ranks = const []}) => {
+          'GET /api/workspace/weekly': {
+            'settings': {'show_weekend': true, 'day_colors': {'tue': '#fde68a'}, 'member_order': [6, 5]},
+            'labels': [
+              {'id': 1, 'name': 'OT', 'color': '#b45309'},
+              {'id': 2, 'name': 'งานแทรก', 'color': '#6d28d9'},
+            ],
+            'notes': [
+              {'user_id': 5, 'plan_date': tue, 'note': '[QA] โน้ตวันอังคาร'},
+              {'user_id': 6, 'plan_date': tue, 'note': '[QA] โน้ตของนก'},
+            ],
+            'item_labels': [
+              {'board_id': 1, 'item_kind': 'task', 'item_id': 11, 'label_id': 1},
+            ],
+            'day_types': [
+              {'id': 4, 'name': 'ลาป่วย', 'color': '#fdba74'},
+              {'id': 5, 'name': 'ลาพักร้อน', 'color': '#fed7aa'},
+            ],
+            'day_marks': [
+              {'user_id': 5, 'plan_date': thu, 'day_type_id': 4},
+            ],
+            'item_ranks': ranks,
+          },
+          'GET /api/workspace/weekly/worklogs': {
+            'logs': [
+              for (var i = 0; i < 4; i++)
+                {'id': 100 + i, 'task_id': 11, 'board_id': 1, 'user_id': 5, 'time_spent_minutes': 30, 'work_date': tue, 'item_no': 1, 'title': '[QA] งานวันอังคาร', 'board_code': 'QAM'},
+              {'id': 110, 'task_id': 13, 'board_id': 1, 'user_id': 6, 'time_spent_minutes': 60, 'work_date': tue, 'item_no': 3, 'title': '[QA] งานของนก', 'board_code': 'QAM'},
+            ],
+          },
+          'PUT /api/workspace/weekly/notes': {'ok': true},
+          'PUT /api/workspace/weekly/day-marks': {'ok': true},
+          'DELETE /api/workspace/weekly/day-marks': {'ok': true},
+          'PUT /api/workspace/weekly/item-rank': {'ok': true},
+          'PUT /api/workspace/weekly/item-labels': {'ok': true},
+          'PUT /api/workspace/weekly/settings': {'ok': true},
+          'POST /api/workspace/weekly/labels': {'id': 3, 'name': '[QA] ด่วน', 'color': '#b91c1c'},
+        };
+    final second = {'id': 20, 'item_no': 20, 'title': '[QA] งานที่สองวันอังคาร', 'type': 'task', 'status_id': 1, 'assignee_id': 5, 'start_date': tue};
+
+    testWidgets('shows labels, notes, day marks, time logs, the web\'s weekend and order', (tester) async {
+      final a = await pumpBoard(tester, more: bundle(ranks: [
+        {'user_id': 5, 'bucket': tue, 'board_id': 1, 'item_kind': 'task', 'item_id': 11, 'sort_order': 0},
+      ]), extraTasks: [second]);
+      final q = a.calls.firstWhere((c) => c.path == '/api/workspace/weekly').queryParameters;
+      expect(q['board_id'], '1');
+      expect(q['from'], wsYmd(monday));
+      expect(a.calls.firstWhere((c) => c.path == '/api/workspace/weekly/worklogs').queryParameters['board_ids'], '1');
+
+      expect(find.descendant(of: find.byKey(const ValueKey('ws-week-labels-task-11')), matching: find.text('OT')), findsOneWidget);
+      expect(inCol(tue, '[QA] โน้ตวันอังคาร'), findsOneWidget);
+      expect(inCol(tue, '[QA] โน้ตของนก'), findsNothing, reason: 'only my notes in "ของฉัน"');
+      expect(inCol(thu, 'ลาป่วย'), findsOneWidget);
+      // Weekend from the web's setting (nothing set on this device).
+      expect(find.byKey(ValueKey('ws-week-col-${wsYmd(day(5))}')), findsOneWidget);
+      // Time logs: mine only, 3 shown, the rest on demand.
+      expect(find.byKey(ValueKey('ws-week-logs-$tue')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(ValueKey('ws-week-logs-total-$tue'))).data, formatMinutes(120));
+      expect(find.text('อีก 1 รายการ'), findsOneWidget);
+      // Placed by hand first: #1 above #20 (newest first otherwise).
+      expect(tester.getTopLeft(card('task-11')).dy, lessThan(tester.getTopLeft(card('task-20')).dy));
+
+      // Everyone: everyone's notes with names.
+      await tester.tap(find.byKey(const ValueKey('ws-week-who')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('ws-week-who-all')));
+      await _settle(tester);
+      expect(find.descendant(of: find.byKey(ValueKey('ws-week-col-$tue')), matching: find.textContaining('[QA] โน้ตของนก')), findsOneWidget);
+    });
+
+    testWidgets('a marked day takes no drops; note and day mark are saved', (tester) async {
+      final a = await pumpBoard(tester, more: bundle());
+      await drag(tester, card('task-11'), find.byKey(ValueKey('ws-week-col-$thu')));
+      expect(a.callKeys, isNot(contains('PUT /api/boards/1/tasks/11')));
+      expect(find.text('วันนี้มีประกาศแล้ว วางงานไม่ได้'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(ValueKey('ws-week-col-$tue')), matching: card('task-11')), findsOneWidget);
+
+      // Wednesday: mark it, then clear; write a note.
+      await tester.tap(find.byKey(ValueKey('ws-week-day-$wed')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('ws-week-mark-pick-5')));
+      await _settle(tester);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/workspace/weekly/day-marks')), {'user_id': 5, 'plan_date': wed, 'day_type_id': 5});
+      await tester.tap(find.byKey(const ValueKey('ws-week-mark-none')));
+      await _settle(tester);
+      final del = a.calls.lastWhere((c) => c.method == 'DELETE' && c.path == '/api/workspace/weekly/day-marks');
+      expect(del.queryParameters, {'user_id': '5', 'plan_date': wed});
+      await tester.enterText(find.byKey(const ValueKey('ws-week-note-field')), '[QA] ประชุมลูกค้า');
+      await tester.tap(find.byKey(const ValueKey('ws-week-note-save')));
+      await _settle(tester);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/workspace/weekly/notes')), {'user_id': 5, 'plan_date': wed, 'note': '[QA] ประชุมลูกค้า'});
+      expect(inCol(wed, '[QA] ประชุมลูกค้า'), findsOneWidget);
+    });
+
+    testWidgets('drag within a day: new order saved for the person', (tester) async {
+      final a = await pumpBoard(tester, more: bundle(), extraTasks: [second]);
+      // Newest first: #20 above #1; move #20 below #1.
+      expect(tester.getTopLeft(card('task-20')).dy, lessThan(tester.getTopLeft(card('task-11')).dy));
+      await drag(tester, card('task-20'), find.byKey(ValueKey('ws-week-logs-$tue')));
+      final body = _json(a.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/workspace/weekly/item-rank'));
+      expect(body['user_id'], 5);
+      expect(body['bucket'], tue);
+      expect(body['items'], [
+        {'board_id': 1, 'item_kind': 'task', 'item_id': 11},
+        {'board_id': 1, 'item_kind': 'task', 'item_id': 20},
+      ]);
+      expect(a.callKeys, isNot(contains('PUT /api/boards/1/tasks/20')), reason: 'same day: no date change');
+      expect(tester.getTopLeft(card('task-11')).dy, lessThan(tester.getTopLeft(card('task-20')).dy));
+    });
+
+    testWidgets('labels on a card: tick, save; add a label to the list', (tester) async {
+      final a = await pumpBoard(tester, more: bundle());
+      await tester.longPress(card('task-11'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('ws-week-labels')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('ws-week-label-2')));
+      await _settle(tester, 4);
+
+      // Add one to the list on the way.
+      await tester.tap(find.byKey(const ValueKey('ws-week-labels-manage')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('ws-week-tag-add')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const ValueKey('ws-week-tag-name')), '[QA] ด่วน');
+      await tester.tap(find.byKey(const ValueKey('ws-week-tag-color-2')));
+      await tester.tap(find.byKey(const ValueKey('ws-week-tag-save')));
+      await _settle(tester);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/workspace/weekly/labels')), {'name': '[QA] ด่วน', 'color': '#b91c1c'});
+      expect(find.byKey(const ValueKey('ws-week-tag-3')), findsOneWidget);
+      await tester.tapAt(const Offset(20, 20));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const ValueKey('ws-week-labels-save')));
+      await _settle(tester);
+      expect(_json(a.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/workspace/weekly/item-labels')),
+          {'board_id': 1, 'item_kind': 'task', 'item_id': 11, 'label_ids': [1, 2]});
+      expect(find.descendant(of: find.byKey(const ValueKey('ws-week-labels-task-11')), matching: find.text('งานแทรก')), findsOneWidget);
+    });
+
+    testWidgets('weekend switch is saved as the web setting too', (tester) async {
+      final a = await pumpBoard(tester, more: bundle());
+      await tester.tap(find.byKey(const ValueKey('ws-week-weekend')));
+      await _settle(tester);
+      final body = _json(a.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/workspace/weekly/settings'));
+      expect(body['show_weekend'], false);
+      expect(body['member_order'], [6, 5]);
+      expect(body['scope'], 'user');
+    });
+
+    testWidgets('no extras on the server: the board still works', (tester) async {
+      await pumpBoard(tester, errorsFor: {
+        'GET /api/workspace/weekly': {'error_code': 'WEEKLY_MIGRATION', 'message': 'ยังไม่ได้สร้างตาราง Weekly'},
+      });
+      expect(inCol(tue, '[QA] งานวันอังคาร'), findsOneWidget);
+      expect(find.textContaining('ตาราง Weekly'), findsNothing);
     });
   });
 
