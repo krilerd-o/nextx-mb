@@ -179,13 +179,12 @@ void main() {
       expect(find.descendant(of: find.byKey(const ValueKey('ws-backlog-s22')), matching: find.text('[QA] งานใน backlog')), findsOneWidget);
     });
 
-    testWidgets('calendar lists the picked day; weekly shows overdue work', (tester) async {
+    testWidgets('calendar lists the picked day; weekly is a board of days (r115 covers it)', (tester) async {
       await pumpBoard(tester);
       await tapView(tester, 'calendar');
       expect(find.text('[QA] งานวันนี้'), findsOneWidget, reason: 'today is selected');
       await tapView(tester, 'weekly');
-      expect(find.byKey(const ValueKey('ws-week-remain')), findsOneWidget);
-      expect(find.text('[QA] ค้างเก่า'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ws-week-columns')), findsOneWidget);
     });
 
     testWidgets('timeline draws a bar per dated item and the today line', (tester) async {

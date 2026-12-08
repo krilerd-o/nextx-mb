@@ -6740,6 +6740,14 @@ const Map<String, String> enStrings = {
   'เชื่อมต่อแล้ว': 'Connected',
   'ยังไม่มีข้อมูล — แตะ "ซิงก์ตอนนี้"': 'No data yet — tap "Sync now"',
   'ซิงก์ตอนนี้': 'Sync now',
+  'งานของใคร': 'Whose work',
+  'ย้ายไปวัน': 'Move to day',
+  'เลือกวันที่อื่น…': 'Pick another date…',
+  'สัปดาห์ก่อน': 'Previous week',
+  'สัปดาห์ถัดไป': 'Next week',
+  'เสาร์–อาทิตย์': 'Weekend',
+  'ไม่มีงานค้าง': 'Nothing carried over',
+  'ไม่มีวันเริ่ม': 'No start date',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7644,4 +7652,5 @@ const Map<String, String> enHistory = {
   'เพิ่มเติม ({})': 'More ({})',
   'อีก {} เงื่อนไข': '+{} more',
   'ตั้ง "{}" เป็นค่าเริ่มต้นแล้ว': '"{}" is now the default',
+  'โหลดเพิ่ม ({})': 'Load more ({})',
 };
