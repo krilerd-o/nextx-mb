@@ -238,9 +238,12 @@ class ChatMessageBubble extends StatelessWidget {
     final state = m['_state']?.toString();
     final origin = WebSessionScreen.webOrigin(context.read<AppConfig>().apiBaseUrl);
     final internal = deleted ? const <({String roomId, String? messageId, String? threadRootId})>[] : chatInternalLinks(body, origin);
-    final blocks = deleted ? const <Map<String, dynamic>>[] : chatParseBlocks(m['blocks'] ?? (m['metadata'] is Map ? (m['metadata'] as Map)['blocks'] : null), userNames: userNames);
+    final parsed = deleted ? const <Map<String, dynamic>>[] : chatParseBlocks(m['blocks'] ?? (m['metadata'] is Map ? (m['metadata'] as Map)['blocks'] : null), userNames: userNames);
     // Slack sends the same words as text and as rich_text blocks: show the blocks only.
-    final showBody = body.trim().isNotEmpty && !chatBodyDuplicatesRichText(body, blocks);
+    final dup = body.trim().isNotEmpty && chatBodyDuplicatesRichText(body, parsed);
+    final showBody = body.trim().isNotEmpty && !dup;
+    // Edited after the blocks were set: the body is the current text, the rich_text is stale.
+    final blocks = edited && !dup ? [for (final b in parsed) if (b['type'] != 'rich_text') b] : parsed;
 
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
@@ -571,24 +574,32 @@ class ChatRichTextView extends StatefulWidget {
 }
 
 class _ChatRichTextViewState extends State<ChatRichTextView> {
-  final List<TapGestureRecognizer> _taps = [];
+  // One recognizer per link URL, kept across rebuilds: a rebuild between pointer down and up
+  // (typing, scroll checks) must not dispose the recognizer that is tracking the tap.
+  final Map<String, TapGestureRecognizer> _taps = {};
 
-  void _clearTaps() {
-    for (final t in _taps) {
+  @override
+  void didUpdateWidget(covariant ChatRichTextView old) {
+    super.didUpdateWidget(old);
+    final urls = {for (final p in widget.paragraphs) for (final r in p.runs) if (r.url != null) r.url!};
+    _taps.removeWhere((url, t) {
+      if (urls.contains(url)) return false;
       t.dispose();
-    }
-    _taps.clear();
+      return true;
+    });
   }
 
   @override
   void dispose() {
-    _clearTaps();
+    for (final t in _taps.values) {
+      t.dispose();
+    }
+    _taps.clear();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    _clearTaps();
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final fg = widget.fg;
@@ -609,8 +620,8 @@ class _ChatRichTextViewState extends State<ChatRichTextView> {
       if (r.url != null) {
         st = st.copyWith(color: accent, decoration: TextDecoration.underline, decorationColor: accent.withValues(alpha: 0.6));
         if (widget.onOpenUrl != null) {
-          tap = TapGestureRecognizer()..onTap = () => widget.onOpenUrl!(r.url!);
-          _taps.add(tap);
+          final url = r.url!;
+          tap = _taps.putIfAbsent(url, TapGestureRecognizer.new)..onTap = () => widget.onOpenUrl!(url);
         }
       }
       return TextSpan(text: r.text, style: st, recognizer: tap);

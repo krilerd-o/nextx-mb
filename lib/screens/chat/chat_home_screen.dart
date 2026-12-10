@@ -59,6 +59,8 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   var _query = '';
   NxListQuery _lq = const NxListQuery();
   Map<String, dynamic>? _selected;
+  /// Bumped on every open: tapping the open room again reopens it (ends "mark unread", reloads).
+  int _openSeq = 0;
   List<Map<String, dynamic>> _rooms = const [];
   final Map<String, Map<String, dynamic>> _overrides = {}; // local changes until the next load
   Map<String, dynamic>? _sidebar;
@@ -238,7 +240,10 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
     final id = '${room['id']}';
     setState(() => _overrides[id] = {...?_overrides[id], 'unread_count': 0, 'mention_count': 0});
     if (NxBreakpoint.of(context).twoPane) {
-      setState(() => _selected = room);
+      setState(() {
+        _selected = room;
+        _openSeq++;
+      });
       return;
     }
     await nxPush<void>(context, ChatRoomScreen(room: room));
@@ -481,7 +486,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
         ],
       ),
       // Two panes: the button lives in the list pane (else it covers the open room's composer).
-      floatingActionButton: twoPane ? null : newButton,
+      floatingActionButton: twoPane && _selected != null ? null : newButton,
       body: NxCachedFuture<List<Map<String, dynamic>>>(
         revision: _revision,
         load: () => _api.getChatRooms(),
@@ -581,8 +586,8 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
           );
           return NxSplitView(
             onClose: () => setState(() => _selected = null),
-            list: twoPane ? Stack(children: [items, Positioned(right: 16, bottom: 16, child: SafeArea(child: newButton))]) : items,
-            detail: _selected == null ? null : ChatRoomScreen(key: ValueKey(_selected!['id']), room: _selected!, embedded: true),
+            list: twoPane && _selected != null ? Stack(children: [items, Positioned(right: 16, bottom: 16, child: SafeArea(child: newButton))]) : items,
+            detail: _selected == null ? null : ChatRoomScreen(key: ValueKey('${_selected!['id']}#$_openSeq'), room: _selected!, embedded: true),
           );
         },
       ),

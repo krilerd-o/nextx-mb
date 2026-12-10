@@ -294,6 +294,33 @@ void main() {
       expect(chatBodyDuplicatesRichText('Deploy done', const []), isFalse);
     });
 
+    test('body with bare links / labelled links / dates still counts as a duplicate', () {
+      List<Map<String, dynamic>> rt(List<Map<String, dynamic>> els) => chatParseBlocks([
+            {
+              'type': 'rich_text',
+              'elements': [
+                {'type': 'rich_text_section', 'elements': els},
+              ],
+            },
+          ]);
+      final bare = rt([
+        {'type': 'text', 'text': 'see '},
+        {'type': 'link', 'url': 'https://example.com'},
+      ]);
+      expect(chatBodyDuplicatesRichText('see <https://example.com>', bare), isTrue);
+      final labelled = rt([
+        {'type': 'text', 'text': 'open '},
+        {'type': 'link', 'url': 'https://example.com', 'text': 'the doc'},
+      ]);
+      expect(chatBodyDuplicatesRichText('open <https://example.com|the doc>', labelled), isTrue);
+      expect(chatBodyDuplicatesRichText('open [the doc](https://example.com)', labelled), isTrue);
+      final date = rt([
+        {'type': 'text', 'text': 'due '},
+        {'type': 'date', 'timestamp': 1700000000, 'format': '{date_short}', 'fallback': 'Feb 18'},
+      ]);
+      expect(chatBodyDuplicatesRichText('due <!date^1700000000^{date_short}|Feb 18>', date), isTrue);
+    });
+
     testWidgets('bubble draws the blocks once (no repeated body text) and links open', (tester) async {
       final opened = <String>[];
       SharedPreferences.setMockInitialValues({});

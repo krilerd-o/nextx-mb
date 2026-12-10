@@ -86,6 +86,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   /// The "New" divider is inside the visible part of the list (else the jump-to-unread pill shows).
   bool _dividerOnScreen = false;
+  /// The divider is above the visible part (older messages) → the up-arrow pill makes sense.
+  /// Last known value while the divider is not built; null until the first check (no flash on open).
+  bool? _dividerAbove;
   final _dividerKey = GlobalKey();
   final _listAreaKey = GlobalKey();
   List<String> _quickEmoji = chatQuickReactions;
@@ -287,13 +290,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _checkDivider() {
     if (!mounted) return;
     var on = false;
+    bool? above = _dividerAbove;
     final box = _dividerKey.currentContext?.findRenderObject();
     final area = _listAreaKey.currentContext?.findRenderObject();
     if (box is RenderBox && area is RenderBox && box.attached && box.hasSize && area.hasSize) {
       final top = box.localToGlobal(Offset.zero, ancestor: area).dy;
       on = top + box.size.height > 0 && top < area.size.height;
+      above = top + box.size.height <= 0;
+    } else if (area is RenderBox && area.hasSize) {
+      // not built: off screen; keep the last known side (first time: it is older than what we show)
+      above ??= true;
     }
-    if (on != _dividerOnScreen) setState(() => _dividerOnScreen = on);
+    if (on != _dividerOnScreen || above != _dividerAbove) {
+      setState(() {
+        _dividerOnScreen = on;
+        _dividerAbove = above;
+      });
+    }
   }
 
   void _onScroll() {
@@ -725,8 +738,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// room list so its badge shows the unread count at once.
   void _markedUnread(String messageId, Map<String, dynamic> st) {
     final lastRead = chatLastReadBefore(_messages, messageId, serverLastRead: st['last_read_message_id']?.toString());
-    final unread = int.tryParse('${st['unread_count'] ?? ''}') ??
-        _messages.where((m) => (int.tryParse('${m['id']}') ?? 0) >= (int.tryParse(messageId) ?? 0) && !isOwnChatMessage(m, _me) && !chatIsLocal(m)).length;
+    // server count first; else count like the divider does (numeric ids from this one on, not mine,
+    // not deleted). Newer pages not loaded yet → at least what we can see; never 0.
+    final from = int.tryParse(messageId);
+    final counted = from == null
+        ? 1
+        : _messages.where((m) {
+            final id = int.tryParse('${m['id']}');
+            return id != null && id >= from && !isOwnChatMessage(m, _me) && !chatIsLocal(m) && m['deleted_at'] == null && m['is_deleted'] != true;
+          }).length;
+    final unread = int.tryParse('${st['unread_count'] ?? ''}') ?? (counted < 1 ? 1 : counted);
     _noMarkRead = true;
     setState(() {
       _lastReadAtOpen = lastRead;
@@ -995,7 +1016,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       prevUser = uid;
       // Thread: a "N replies" line under the root message (Slack), so the root reads as the topic.
       if (_isThread && '${m['id']}' == _threadId) {
-        rows.add(_ChatRow.replies(shown.where((x) => '${x['id']}' != _threadId).length));
+        // the real total (window may hold only part of a long thread); loaded sent replies as a floor
+        final loaded = shown.where((x) => '${x['id']}' != _threadId && !chatIsLocal(x)).length;
+        final total = int.tryParse('${m['thread_reply_count'] ?? widget.threadRoot?['thread_reply_count'] ?? ''}') ?? 0;
+        rows.add(_ChatRow.replies(total > loaded ? total : loaded));
         prevUser = null;
       }
     }
@@ -1108,7 +1132,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final all = [if (_loadingOlder) const _ChatRow.loader(), ...rows, if (_loadingNewer) const _ChatRow.newerLoader()];
     final rowIndex = {for (var i = 0; i < all.length; i++) all[i].id: i};
     // Jump to the first unread: whenever its "New" divider is off screen (any count), until dismissed.
-    final showUnreadPill = firstUnread != null && !_unreadPillHidden && !_dividerOnScreen;
+    final showUnreadPill = firstUnread != null && !_unreadPillHidden && !_dividerOnScreen && _dividerAbove == true;
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkDivider());
     final showLatestPill = _newBelow > 0 || _hasNewer;
 

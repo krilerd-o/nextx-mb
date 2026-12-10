@@ -315,10 +315,13 @@ void main() {
         testWidgets(name, (tester) async {
           // Real soft shadows (tests draw them as hard black outlines by default).
           debugDisableShadows = false;
-          await _pumpApp(tester, scene.build(), size: size, brightness: brightness);
-          await scene.after?.call(tester, size);
-          await _golden(tester, name);
-          debugDisableShadows = true;
+          try {
+            await _pumpApp(tester, scene.build(), size: size, brightness: brightness);
+            await scene.after?.call(tester, size);
+            await _golden(tester, name);
+          } finally {
+            debugDisableShadows = true; // also when the golden fails, so later tests are not affected
+          }
           // Accessibility on the phone size, both themes.
           if (label == 'phone') await _a11y(tester, size);
           await tester.pumpWidget(const SizedBox.shrink());

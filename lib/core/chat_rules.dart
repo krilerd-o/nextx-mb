@@ -566,7 +566,12 @@ List<ChatRichParagraph> chatRichTextParagraphs(Map<dynamic, dynamic> block, {Map
 String chatRichTextPlain(List<ChatRichParagraph> paras) =>
     paras.map((p) => p.runs.where((r) => !r.mention).map((r) => r.text).join()).join('\n');
 
+// Both sides go through the same rules: a link keeps its label (or its URL when bare),
+// a Slack date keeps its fallback text, mentions/emoji/markup are dropped.
 String _dupKey(String s) => s
+    .replaceAllMapped(RegExp(r'<!date\^[^|>]*\|([^>]*)>'), (m) => m[1]!)
+    .replaceAllMapped(RegExp(r'\[([^\]]+)\]\((https?://[^)\s]+)\)'), (m) => m[1]!)
+    .replaceAllMapped(RegExp(r'<(https?://[^|>]+)>'), (m) => m[1]!)
     .replaceAll(RegExp(r'<[@#!][^>]*>'), ' ')
     .replaceAll(RegExp(r'@\[\d+:[^\]]*\]'), ' ')
     .replaceAll(RegExp(r':[a-z0-9_+-]{1,40}:'), ' ')
