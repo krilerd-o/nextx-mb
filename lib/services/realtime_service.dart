@@ -161,6 +161,10 @@ class RealtimeService extends ChangeNotifier {
   @visibleForTesting
   void dispatchForTest(String type, dynamic data) => _dispatch(type, data);
 
+  /// A change made on this device that other screens should see at once, as if the server had
+  /// sent it (e.g. "mark unread" in a room → the room list badge).
+  void emitLocal(String type, Map<String, dynamic> data) => _dispatch(type, data);
+
   void _dispatch(String type, dynamic data) {
     if (data is! Map) return;
     final map = Map<String, dynamic>.from(data);

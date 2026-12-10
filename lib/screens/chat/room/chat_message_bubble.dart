@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -29,6 +30,31 @@ String chatClock(dynamic raw) {
 
 List<Map<String, dynamic>> chatAttachmentsOf(Map<String, dynamic> m) =>
     (m['attachments'] is List ? m['attachments'] as List : const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+
+/// A room's picture: a person's initials for a DM, else the channel's emoji or # / lock on the
+/// accent tint — the same in the list, the room header and the room details.
+class ChatRoomAvatar extends StatelessWidget {
+  const ChatRoomAvatar({super.key, required this.room, this.size = 50});
+  final Map<String, dynamic> room;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final title = chatRoomTitle(room);
+    final emoji = room['icon_emoji']?.toString() ?? '';
+    if (chatRoomIsDm(room) || (emoji.isEmpty && chatRoomIsDirect(room))) {
+      return NxAvatar(label: title, size: size, imageUrl: (room['peer'] is Map) ? (room['peer'] as Map)['avatar']?.toString() : null);
+    }
+    return CircleAvatar(
+      radius: size / 2,
+      backgroundColor: cs.primaryContainer,
+      child: emoji.isNotEmpty
+          ? Text(emoji, style: TextStyle(fontSize: size * 0.44))
+          : Icon(room['visibility'] == 'private' ? NxI.lock : NxI.hash, size: size * 0.46, color: cs.onPrimaryContainer),
+    );
+  }
+}
 
 /// Call log message (kind = call) — centred pill with "โทรกลับ".
 class ChatCallLogPill extends StatelessWidget {
@@ -68,7 +94,7 @@ class ChatCallLogPill extends StatelessWidget {
             if (onCallBack != null) ...[
               const SizedBox(width: 10),
               TextButton(
-                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.standard, tapTargetSize: MaterialTapTargetSize.padded, padding: const EdgeInsets.symmetric(horizontal: 12)),
                 onPressed: () => onCallBack!(video),
                 child: Text(tr('โทรกลับ')),
               ),
@@ -152,6 +178,7 @@ class ChatMessageBubble extends StatelessWidget {
     this.onShowReactors,
     this.onRetry,
     this.onDiscard,
+    this.userNames = const {},
   });
 
   final Map<String, dynamic> message;
@@ -177,6 +204,9 @@ class ChatMessageBubble extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onDiscard;
 
+  /// User id → name, for `@mentions` inside Block Kit rich text.
+  final Map<String, String> userNames;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -192,24 +222,30 @@ class ChatMessageBubble extends StatelessWidget {
     final reply = m['reply_to'] is Map ? Map<String, dynamic>.from(m['reply_to'] as Map) : replyFallback;
     final link = body.isEmpty ? null : chatLinks(body).firstOrNull;
     final onlyMedia = body.trim().isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null;
-    final bg = onlyMedia ? Colors.transparent : (mine ? cs.primary : cs.surfaceContainerHighest);
+    // Others' messages: a card on the page (light: white on the warm-neutral page, dark: the raised
+    // variant) with a hairline border — the page and the bubble must never be the same colour.
+    final dark = theme.brightness == Brightness.dark;
+    final bg = onlyMedia ? Colors.transparent : (mine ? cs.primary : (dark ? cs.surfaceContainerHighest : cs.surface));
+    final border = onlyMedia || mine ? null : Border.all(color: cs.outlineVariant.withValues(alpha: dark ? 0.9 : 1));
     final fg = mine && !onlyMedia ? cs.onPrimary : cs.onSurface;
     final radius = BorderRadius.only(
-      topLeft: const Radius.circular(18),
-      topRight: const Radius.circular(18),
-      bottomLeft: Radius.circular(mine || !showAvatar ? 18 : 6),
-      bottomRight: Radius.circular(mine && showAvatar ? 6 : 18),
+      topLeft: const Radius.circular(12),
+      topRight: const Radius.circular(12),
+      bottomLeft: Radius.circular(mine || !showAvatar ? 12 : 4),
+      bottomRight: Radius.circular(mine && showAvatar ? 4 : 12),
     );
     final threadCount = int.tryParse('${m['thread_reply_count'] ?? ''}') ?? 0;
     final state = m['_state']?.toString();
     final origin = WebSessionScreen.webOrigin(context.read<AppConfig>().apiBaseUrl);
     final internal = deleted ? const <({String roomId, String? messageId, String? threadRootId})>[] : chatInternalLinks(body, origin);
-    final blocks = deleted ? const <Map<String, dynamic>>[] : chatParseBlocks(m['blocks'] ?? (m['metadata'] is Map ? (m['metadata'] as Map)['blocks'] : null));
+    final blocks = deleted ? const <Map<String, dynamic>>[] : chatParseBlocks(m['blocks'] ?? (m['metadata'] is Map ? (m['metadata'] as Map)['blocks'] : null), userNames: userNames);
+    // Slack sends the same words as text and as rich_text blocks: show the blocks only.
+    final showBody = body.trim().isNotEmpty && !chatBodyDuplicatesRichText(body, blocks);
 
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
       padding: onlyMedia ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      decoration: BoxDecoration(color: bg, borderRadius: radius),
+      decoration: BoxDecoration(color: bg, borderRadius: radius, border: border),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -229,7 +265,7 @@ class ChatMessageBubble extends StatelessWidget {
             ChatReplyQuote(reply: reply, onBubble: mine, onTap: onJumpTo == null ? null : () => onJumpTo!('${reply['id'] ?? m['reply_to_id']}')),
           if (deleted)
             Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.7), fontStyle: FontStyle.italic))
-          else if (body.trim().isNotEmpty)
+          else if (showBody)
             NxHtmlView(
               html: chatPrettyRoomLinks(_mentionsToHtml(chatMarkdownToHtml(body)), chatRoomNameCache),
               selectable: false,
@@ -297,7 +333,14 @@ class ChatMessageBubble extends StatelessWidget {
           ),
         if (threadCount > 0 && !inThread)
           TextButton.icon(
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+            key: ValueKey('chat-thread-open-${m['id']}'),
+            // Compact look, full 48 pt touch area.
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.standard,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(48, 36),
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
             onPressed: onOpenThread,
             icon: const Icon(NxI.thread, size: 15),
             label: Text(tr('$threadCount การตอบกลับ')),
@@ -339,13 +382,13 @@ class ChatMessageBubble extends StatelessWidget {
           Flexible(child: Text(tr('ส่งไม่สำเร็จ'), style: style?.copyWith(color: cs.error))),
           TextButton(
             key: ValueKey('chat-retry-${message['id']}'),
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(48, 36)),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.standard, minimumSize: const Size(48, 36), tapTargetSize: MaterialTapTargetSize.padded, textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 14)),
             onPressed: onRetry,
             child: Text(tr('ลองใหม่')),
           ),
           TextButton(
             key: ValueKey('chat-discard-${message['id']}'),
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(48, 36), foregroundColor: cs.error),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.standard, minimumSize: const Size(48, 36), tapTargetSize: MaterialTapTargetSize.padded, textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 14), foregroundColor: cs.error),
             onPressed: onDiscard,
             child: Text(tr('ลบ')),
           ),
@@ -503,6 +546,7 @@ class ChatBlocks extends StatelessWidget {
             'context' => md('${b['text']}', style: theme.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.75))),
             'image' => ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network('${b['url']}', fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
             'actions' => Wrap(children: [for (final x in (b['buttons'] as List).whereType<Map>()) button(x)]),
+            'rich_text' => ChatRichTextView(paragraphs: (b['paragraphs'] as List).cast<ChatRichParagraph>(), fg: fg, onOpenUrl: onOpenUrl),
             _ => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 if ('${b['text'] ?? ''}'.isNotEmpty) md('${b['text']}'),
                 if (b['fields'] is List)
@@ -511,6 +555,98 @@ class ChatBlocks extends StatelessWidget {
               ]),
           },
         ),
+    ]);
+  }
+}
+
+/// A Block Kit rich_text block: styled text, links, mention chips, lists, quotes and code.
+class ChatRichTextView extends StatefulWidget {
+  const ChatRichTextView({super.key, required this.paragraphs, required this.fg, this.onOpenUrl});
+  final List<ChatRichParagraph> paragraphs;
+  final Color fg;
+  final Future<void> Function(String url)? onOpenUrl;
+
+  @override
+  State<ChatRichTextView> createState() => _ChatRichTextViewState();
+}
+
+class _ChatRichTextViewState extends State<ChatRichTextView> {
+  final List<TapGestureRecognizer> _taps = [];
+
+  void _clearTaps() {
+    for (final t in _taps) {
+      t.dispose();
+    }
+    _taps.clear();
+  }
+
+  @override
+  void dispose() {
+    _clearTaps();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clearTaps();
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final fg = widget.fg;
+    // On my own (accent) bubble the text colour is onPrimary: links and chips follow it.
+    final onAccent = fg == cs.onPrimary;
+    final accent = onAccent ? fg : cs.primary;
+    final base = theme.textTheme.bodyMedium?.copyWith(color: fg) ?? TextStyle(color: fg);
+
+    InlineSpan span(ChatRichRun r) {
+      var st = base.copyWith(
+        fontWeight: r.bold ? FontWeight.w700 : null,
+        fontStyle: r.italic ? FontStyle.italic : null,
+        decoration: r.strike ? TextDecoration.lineThrough : null,
+      );
+      if (r.code) st = st.copyWith(fontFamily: 'monospace', fontSize: (base.fontSize ?? 15) - 1.5, backgroundColor: fg.withValues(alpha: 0.10));
+      if (r.mention) st = st.copyWith(color: accent, fontWeight: FontWeight.w600, backgroundColor: accent.withValues(alpha: onAccent ? 0.18 : 0.10));
+      TapGestureRecognizer? tap;
+      if (r.url != null) {
+        st = st.copyWith(color: accent, decoration: TextDecoration.underline, decorationColor: accent.withValues(alpha: 0.6));
+        if (widget.onOpenUrl != null) {
+          tap = TapGestureRecognizer()..onTap = () => widget.onOpenUrl!(r.url!);
+          _taps.add(tap);
+        }
+      }
+      return TextSpan(text: r.text, style: st, recognizer: tap);
+    }
+
+    Widget rich(List<ChatRichRun> runs) => Text.rich(TextSpan(children: [for (final r in runs) span(r)]));
+
+    return Column(key: const ValueKey('chat-rich-text'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      for (final p in widget.paragraphs)
+        switch (p.kind) {
+          'item' => Padding(
+              padding: EdgeInsets.only(left: 4.0 + p.indent * 16, bottom: 2),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: p.marker != null && p.marker!.length > 2 ? 28 : 20, child: Text(p.marker ?? '•', style: base)),
+                Flexible(child: rich(p.runs)),
+              ]),
+            ),
+          'quote' => Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.only(left: 10),
+              decoration: BoxDecoration(border: Border(left: BorderSide(color: fg.withValues(alpha: 0.35), width: 3))),
+              child: rich(p.runs),
+            ),
+          'pre' => Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.all(10),
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: fg.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: fg.withValues(alpha: 0.12)),
+              ),
+              child: Text(p.text, style: base.copyWith(fontFamily: 'monospace', fontSize: (base.fontSize ?? 15) - 1.5, height: 1.4)),
+            ),
+          _ => Padding(padding: const EdgeInsets.only(bottom: 2), child: rich(p.runs)),
+        },
     ]);
   }
 }

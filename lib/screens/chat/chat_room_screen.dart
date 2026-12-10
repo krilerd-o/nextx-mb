@@ -20,7 +20,6 @@ import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
 import '../../services/chat_outbox.dart';
 import '../../services/realtime_service.dart';
-import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../ai/web_session_screen.dart' show WebSessionScreen;
@@ -84,6 +83,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   int _newBelow = 0;
   String? _lastReadAtOpen;
   bool _unreadPillHidden = false;
+
+  /// The "New" divider is inside the visible part of the list (else the jump-to-unread pill shows).
+  bool _dividerOnScreen = false;
+  final _dividerKey = GlobalKey();
+  final _listAreaKey = GlobalKey();
   List<String> _quickEmoji = chatQuickReactions;
   Map<String, dynamic>? _editing;
   Map<String, dynamic>? _replyTo;
@@ -279,7 +283,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     });
   }
 
+  /// Is the "New" divider on screen right now? Updates [_dividerOnScreen] (pill visibility).
+  void _checkDivider() {
+    if (!mounted) return;
+    var on = false;
+    final box = _dividerKey.currentContext?.findRenderObject();
+    final area = _listAreaKey.currentContext?.findRenderObject();
+    if (box is RenderBox && area is RenderBox && box.attached && box.hasSize && area.hasSize) {
+      final top = box.localToGlobal(Offset.zero, ancestor: area).dy;
+      on = top + box.size.height > 0 && top < area.size.height;
+    }
+    if (on != _dividerOnScreen) setState(() => _dividerOnScreen = on);
+  }
+
   void _onScroll() {
+    _checkDivider();
     if (!_scroll.hasClients || _loading) return;
     final pos = _scroll.position;
     if (pos.maxScrollExtent - _scroll.offset < 80 && !_loadingOlder && _hasOlder) _loadOlder();
@@ -487,6 +505,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
       return;
     }
+    // Sending a message means I am reading here again (ends "mark unread").
+    _noMarkRead = false;
     // Optimistic: the bubble shows at once (sending → sent / waiting / not sent).
     final enc = chatEncodeMentions(text, mentions);
     final reply = _replyTo;
@@ -672,10 +692,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }
           case ChatActionKind.markUnread:
             try {
-              await _api.markChatUnread(_id, id);
-              _noMarkRead = true;
+              final st = await _api.markChatUnread(_id, id);
+              if (!mounted) return;
+              _markedUnread(id, st);
               _snack('ทำเครื่องหมายยังไม่อ่านแล้ว');
-              if (!widget.embedded && mounted) Navigator.of(context).maybePop();
             } catch (e) {
               _snack(formatApiError(e));
             }
@@ -698,6 +718,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }
         }
     }
+  }
+
+  /// "Mark unread" from [messageId] on: stay in the room, move the "New" divider to just before
+  /// it, stop marking read while reading on (until I send or open the room again), and tell the
+  /// room list so its badge shows the unread count at once.
+  void _markedUnread(String messageId, Map<String, dynamic> st) {
+    final lastRead = chatLastReadBefore(_messages, messageId, serverLastRead: st['last_read_message_id']?.toString());
+    final unread = int.tryParse('${st['unread_count'] ?? ''}') ??
+        _messages.where((m) => (int.tryParse('${m['id']}') ?? 0) >= (int.tryParse(messageId) ?? 0) && !isOwnChatMessage(m, _me) && !chatIsLocal(m)).length;
+    _noMarkRead = true;
+    setState(() {
+      _lastReadAtOpen = lastRead;
+      _unreadPillHidden = false;
+      _dividerOnScreen = true; // it is next to the message I just pressed
+    });
+    RealtimeService.instance.emitLocal('read_state', {
+      'room_id': _id,
+      'unread_count': unread,
+      'last_read_message_id': ?lastRead,
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkDivider());
   }
 
   Future<void> _react(Map<String, dynamic> m, String emoji) async {
@@ -809,12 +850,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         : tr('${_members.isNotEmpty ? _members.length : (_room['member_count'] ?? '')} สมาชิก');
     return AppBar(
       automaticallyImplyLeading: !widget.embedded,
-      titleSpacing: widget.embedded ? 16 : 0,
+      // No back button (embedded pane / opened as the first page): keep the title off the edge.
+      titleSpacing: widget.embedded || !(ModalRoute.of(context)?.canPop ?? false) ? 16 : 0,
       title: InkWell(
         key: const ValueKey('chat-room-title'),
         onTap: _isThread ? null : _openInfo,
-        child: Row(children: [
-          if (!_isThread) ...[NxAvatar(label: chatRoomTitle(_room), size: 36), const SizedBox(width: 10)],
+        borderRadius: BorderRadius.circular(10),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(children: [
+          if (!_isThread) ...[ChatRoomAvatar(room: _room, size: 36), const SizedBox(width: 10)],
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
@@ -827,6 +872,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ]),
           ),
         ]),
+        ),
       ),
       actions: [
         if (_isThread)
@@ -850,28 +896,41 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
-  Widget _pill({required Key key, required IconData icon, required String label, required VoidCallback onTap}) {
+  Widget _pill({required Key key, required IconData icon, required String label, required VoidCallback onTap, VoidCallback? onDismiss, Key? dismissKey}) {
     final cs = Theme.of(context).colorScheme;
     return Material(
       key: key,
       color: cs.primary,
-      elevation: 3,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 40),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 16, color: cs.onPrimary),
-              const SizedBox(width: 6),
-              Text(tr(label), style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600)),
-            ]),
+      elevation: 2,
+      shadowColor: Colors.black26,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, onDismiss == null ? 16 : 4, 8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 16, color: cs.onPrimary),
+                const SizedBox(width: 6),
+                Text(tr(label), style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600)),
+              ]),
+            ),
           ),
         ),
-      ),
+        if (onDismiss != null)
+          InkWell(
+            key: dismissKey,
+            onTap: onDismiss,
+            child: Semantics(
+              button: true,
+              label: tr('ปิด'),
+              child: SizedBox(width: 44, height: 48, child: Icon(NxI.x, size: 16, color: cs.onPrimary)),
+            ),
+          ),
+      ]),
     );
   }
 
@@ -906,6 +965,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     String? prevDay;
     String? prevUser;
     final byId = {for (final m in shown) '${m['id']}': m};
+    final userNames = {for (final u in _members) '${u['user_id']}': chatSenderName(u)};
     for (var i = 0; i < shown.length; i++) {
       final m = shown[i];
       final day = _day(m['created_at']);
@@ -933,6 +993,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final lastOfRun = next == null || next['user_id']?.toString() != uid || _day(next['created_at']) != day || next['kind'] == 'call';
       rows.add(_ChatRow.message(m, _ChatRowKind.bubble, showName: uid != prevUser, showAvatar: lastOfRun));
       prevUser = uid;
+      // Thread: a "N replies" line under the root message (Slack), so the root reads as the topic.
+      if (_isThread && '${m['id']}' == _threadId) {
+        rows.add(_ChatRow.replies(shown.where((x) => '${x['id']}' != _threadId).length));
+        prevUser = null;
+      }
     }
     if (!_isThread && !_hasNewer && shown.isNotEmpty && isOwnChatMessage(shown.last, _me) && !chatIsLocal(shown.last)) {
       rows.add(_ChatRow.receipt(readCountForLastOwn(_messages, _readers, _me)));
@@ -947,13 +1012,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
           );
         case _ChatRowKind.unread:
-          return Padding(
+          return KeyedSubtree(
+            key: _dividerKey,
+            child: Padding(
             key: const ValueKey('chat-new-divider'),
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(children: [
               Expanded(child: Divider(color: cs.error)),
               Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text(tr('ใหม่'), style: theme.textTheme.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700))),
               Expanded(child: Divider(color: cs.error)),
+            ]),
+          ),
+          );
+        case _ChatRowKind.replies:
+          return Padding(
+            key: const ValueKey('chat-thread-replies'),
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
+            child: Row(children: [
+              Text(tr(row.seen == 0 ? 'ยังไม่มีการตอบกลับ' : '${row.seen} การตอบกลับ'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 8),
+              Expanded(child: Divider(color: cs.outlineVariant)),
             ]),
           );
         case _ChatRowKind.day:
@@ -1021,6 +1099,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onOpenUrl: _openUrl,
               onRetry: () => _retry(m),
               onDiscard: () => ChatOutbox.instance.remove('${m['client_msg_id']}'),
+              userNames: userNames,
             ),
           );
       }
@@ -1028,7 +1107,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     final all = [if (_loadingOlder) const _ChatRow.loader(), ...rows, if (_loadingNewer) const _ChatRow.newerLoader()];
     final rowIndex = {for (var i = 0; i < all.length; i++) all[i].id: i};
-    final showUnreadPill = firstUnread != null && !_unreadPillHidden && unreadCount >= 6 && _keys[firstUnread]?.currentContext == null;
+    // Jump to the first unread: whenever its "New" divider is off screen (any count), until dismissed.
+    final showUnreadPill = firstUnread != null && !_unreadPillHidden && !_dividerOnScreen;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkDivider());
     final showLatestPill = _newBelow > 0 || _hasNewer;
 
     return Scaffold(
@@ -1081,7 +1162,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         Text(tr('เริ่มบทสนทนาได้เลย'), style: theme.textTheme.bodyLarge),
                       ]),
                     )
-                  : Stack(children: [
+                  : Stack(key: _listAreaKey, children: [
                       // Reversed + lazy: opens at the newest message without laying out the
                       // whole history, and only the rows near the screen are built.
                       ListView.builder(
@@ -1109,12 +1190,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           child: Center(
                             child: _pill(
                               key: const ValueKey('chat-jump-unread'),
-                              icon: NxI.arrowRight,
-                              label: '$unreadCount ข้อความใหม่ ↑',
+                              icon: NxI.arrowUp,
+                              label: '$unreadCount ข้อความใหม่',
                               onTap: () {
                                 setState(() => _unreadPillHidden = true);
                                 _jumpTo(firstUnread);
                               },
+                              dismissKey: const ValueKey('chat-jump-unread-dismiss'),
+                              onDismiss: () => setState(() => _unreadPillHidden = true),
                             ),
                           ),
                         ),
@@ -1190,7 +1273,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 }
 
-enum _ChatRowKind { loader, newerLoader, unread, day, bubble, callSummary, callLog, receipt }
+enum _ChatRowKind { loader, newerLoader, unread, day, bubble, callSummary, callLog, receipt, replies }
 
 /// One row of the message list (built lazily).
 class _ChatRow {
@@ -1221,6 +1304,12 @@ class _ChatRow {
         seen = 0,
         showName = false,
         showAvatar = false;
+  const _ChatRow.replies(this.seen)
+      : kind = _ChatRowKind.replies,
+        message = null,
+        day = null,
+        showName = false,
+        showAvatar = false;
   const _ChatRow.receipt(this.seen)
       : kind = _ChatRowKind.receipt,
         message = null,
@@ -1245,6 +1334,7 @@ class _ChatRow {
         _ChatRowKind.unread => 'unread',
         _ChatRowKind.day => 'day:$day',
         _ChatRowKind.receipt => 'receipt',
+        _ChatRowKind.replies => 'replies',
         _ => 'm:${message!['client_msg_id'] != null && chatIsLocal(message!) ? 'local:${message!['client_msg_id']}' : message!['id']}',
       };
 }
