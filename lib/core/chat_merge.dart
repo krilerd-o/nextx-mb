@@ -1,7 +1,13 @@
 /// Pure helpers to apply realtime chat events to a loaded message list.
 library;
 
-int _order(Map<String, dynamic> m) => int.tryParse(m['id']?.toString() ?? '') ?? 0;
+/// Server ids ascend; local (pending) messages sort after them, oldest first.
+int _order(Map<String, dynamic> m) {
+  final n = int.tryParse(m['id']?.toString() ?? '');
+  if (n != null) return n;
+  final at = DateTime.tryParse('${m['created_at'] ?? ''}');
+  return (1 << 52) + (at?.millisecondsSinceEpoch ?? 0);
+}
 
 /// Inserts or replaces [msg] (by id), keeping ascending id order.
 /// Existing sender fields are kept when the event omits them.

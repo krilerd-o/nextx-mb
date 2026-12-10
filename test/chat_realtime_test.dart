@@ -75,4 +75,32 @@ void main() {
     expect(chatReactions({'reactions': [{'emoji': '🎉'}]}).single['emoji'], '🎉');
     expect(chatReactions({}), isEmpty);
   });
+
+  test('Slack-parity events reach listeners with their room id', () async {
+    final rt = RealtimeService.instance;
+    final got = <String>[];
+    final subs = [
+      for (final t in ['room_prefs', 'room_content_updated', 'thread_follow', 'read_state', 'sidebar_updated', 'presence_updated'])
+        rt.on(t).listen((e) => got.add('${e.type}:${e.roomId ?? '-'}')),
+    ];
+    rt.dispatchForTest('room_prefs', {'room_id': 4, 'muted': true});
+    rt.dispatchForTest('room_content_updated', {'room_id': 4, 'kind': 'archive', 'archived': true});
+    rt.dispatchForTest('thread_follow', {'room_id': 4, 'thread_root_id': 9, 'following': false});
+    rt.dispatchForTest('read_state', {'room_id': 4, 'unread_count': 0});
+    rt.dispatchForTest('sidebar_updated', {'sections': []});
+    rt.dispatchForTest('presence_updated', {'user_id': 2, 'status': 'away'});
+    await Future<void>.delayed(Duration.zero);
+    expect(got, ['room_prefs:4', 'room_content_updated:4', 'thread_follow:4', 'read_state:4', 'sidebar_updated:-', 'presence_updated:-']);
+    for (final s in subs) {
+      await s.cancel();
+    }
+  });
+
+  test('the open chat room is known (quiet pushes for it)', () {
+    final rt = RealtimeService.instance;
+    rt.currentChatRoomIdForTest = '12';
+    expect(rt.currentChatRoomId, '12');
+    rt.currentChatRoomIdForTest = null;
+    expect(rt.currentChatRoomId, isNull);
+  });
 }

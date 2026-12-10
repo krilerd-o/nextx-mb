@@ -40,6 +40,15 @@ class RealtimeService extends ChangeNotifier {
     'read_receipt',
     'user_typing',
     'user_stopped_typing',
+    // Slack-style chat: room settings / list changes, other devices of mine, thread follows.
+    'room_updated',
+    'room_prefs',
+    'sidebar_updated',
+    'thread_follow',
+    'read_state',
+    'room_activity',
+    'room_content_updated',
+    'presence_updated',
     'calendar:activity_upsert',
     'mail:new',
     'mail:updated',
@@ -161,6 +170,9 @@ class RealtimeService extends ChangeNotifier {
     if (type == 'notification' || type == 'new_message') notifyListeners();
   }
 
+  @visibleForTesting
+  set currentChatRoomIdForTest(String? id) => _currentRoomId = id;
+
   void joinChatRoom(String roomId) {
     _currentRoomId = roomId;
     _socket?.emit('join_room', roomId);
@@ -187,8 +199,15 @@ class RealtimeService extends ChangeNotifier {
     });
   }
 
-  void typing(String roomId, {required bool active}) {
-    _socket?.emit(active ? 'typing_start' : 'typing_stop', {'room_id': int.tryParse(roomId) ?? roomId});
+  /// The chat room open on screen (no in-app banner / sound for its messages).
+  String? get currentChatRoomId => _currentRoomId;
+
+  /// Typing in a room, or in one thread of it ([threadRootId]).
+  void typing(String roomId, {required bool active, String? threadRootId}) {
+    _socket?.emit(active ? 'typing_start' : 'typing_stop', {
+      'room_id': int.tryParse(roomId) ?? roomId,
+      if (threadRootId != null) 'thread_root_id': int.tryParse(threadRootId) ?? threadRootId,
+    });
   }
 
   void markRead(String roomId, String messageId) {
