@@ -209,7 +209,7 @@ class _HtmlBody extends StatelessWidget {
                       SizedBox(
                         width: 18,
                         child: Text(
-                          tr(node.tag == 'ol' ? '${i + 1}.' : '•'),
+                          tr(node.tag == 'ol' ? '${i + (int.tryParse(node.attrs['start'] ?? '') ?? 1)}.' : '•'),
                           style: style,
                         ),
                       ),
@@ -398,7 +398,9 @@ class _HtmlBody extends StatelessWidget {
           style: base?.copyWith(
             fontWeight: st.bold ? FontWeight.w700 : base.fontWeight,
             fontStyle: st.italic ? FontStyle.italic : base.fontStyle,
-            decoration: st.underline || st.link ? TextDecoration.underline : base.decoration,
+            decoration: st.strike
+                ? TextDecoration.combine([TextDecoration.lineThrough, if (st.underline || st.link) TextDecoration.underline])
+                : (st.underline || st.link ? TextDecoration.underline : base.decoration),
             color: st.link ? linkColor : base.color,
           ),
           recognizer: st.href == null
@@ -420,6 +422,7 @@ class _HtmlBody extends StatelessWidget {
     if (node.tag == 'b' || node.tag == 'strong') next = st.copyWith(bold: true);
     if (node.tag == 'i' || node.tag == 'em') next = st.copyWith(italic: true);
     if (node.tag == 'u') next = st.copyWith(underline: true);
+    if (node.tag == 's' || node.tag == 'del' || node.tag == 'strike') next = st.copyWith(strike: true);
     if (node.tag == 'a') next = st.copyWith(link: true, href: node.attrs['href'] ?? st.href);
     if (node.tag == 'code') next = st.copyWith(code: true);
     // Paragraphs inside one block (table cells, list items) each start a new line.
@@ -438,16 +441,19 @@ class _InlineStyle {
     this.link = false,
     this.href,
     this.code = false,
+    this.strike = false,
   });
   final bool code;
+  final bool strike;
   final bool bold;
   final bool italic;
   final bool underline;
   final bool link;
   final String? href;
-  _InlineStyle copyWith({bool? bold, bool? italic, bool? underline, bool? link, String? href, bool? code}) {
+  _InlineStyle copyWith({bool? bold, bool? italic, bool? underline, bool? link, String? href, bool? code, bool? strike}) {
     return _InlineStyle(
       code: code ?? this.code,
+      strike: strike ?? this.strike,
       bold: bold ?? this.bold,
       italic: italic ?? this.italic,
       underline: underline ?? this.underline,

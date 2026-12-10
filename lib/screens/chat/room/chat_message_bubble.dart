@@ -5,11 +5,13 @@ import 'package:provider/provider.dart';
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/chat_merge.dart';
+import '../../../core/chat_rules.dart';
 import '../../../core/i18n.dart';
 import '../../../core/thai_time.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_html_view.dart';
 import '../../../widgets/nx_icons.dart';
+import '../../ai/web_session_screen.dart' show WebSessionScreen;
 import 'chat_attachments.dart';
 
 String chatSenderName(Map<String, dynamic> m) {
@@ -146,6 +148,10 @@ class ChatMessageBubble extends StatelessWidget {
     this.replyFallback,
     this.highlighted = false,
     this.inThread = false,
+    this.onOpenUrl,
+    this.onShowReactors,
+    this.onRetry,
+    this.onDiscard,
   });
 
   final Map<String, dynamic> message;
@@ -160,6 +166,16 @@ class ChatMessageBubble extends StatelessWidget {
   final Map<String, dynamic>? replyFallback;
   final bool highlighted;
   final bool inThread;
+
+  /// Links in the message (internal chat links open in the app).
+  final Future<void> Function(String url)? onOpenUrl;
+
+  /// Long press on a reaction chip: who reacted.
+  final void Function(String emoji)? onShowReactors;
+
+  /// A message that failed to send: try again / throw away.
+  final VoidCallback? onRetry;
+  final VoidCallback? onDiscard;
 
   @override
   Widget build(BuildContext context) {
@@ -185,6 +201,10 @@ class ChatMessageBubble extends StatelessWidget {
       bottomRight: Radius.circular(mine && showAvatar ? 6 : 18),
     );
     final threadCount = int.tryParse('${m['thread_reply_count'] ?? ''}') ?? 0;
+    final state = m['_state']?.toString();
+    final origin = WebSessionScreen.webOrigin(context.read<AppConfig>().apiBaseUrl);
+    final internal = deleted ? const <({String roomId, String? messageId, String? threadRootId})>[] : chatInternalLinks(body, origin);
+    final blocks = deleted ? const <Map<String, dynamic>>[] : chatParseBlocks(m['blocks'] ?? (m['metadata'] is Map ? (m['metadata'] as Map)['blocks'] : null));
 
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
@@ -210,10 +230,19 @@ class ChatMessageBubble extends StatelessWidget {
           if (deleted)
             Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.7), fontStyle: FontStyle.italic))
           else if (body.trim().isNotEmpty)
-            NxHtmlView(html: _mentionsToHtml(chatMarkdownToHtml(body)), selectable: false, style: theme.textTheme.bodyMedium?.copyWith(color: fg)),
+            NxHtmlView(
+              html: chatPrettyRoomLinks(_mentionsToHtml(chatMarkdownToHtml(body)), chatRoomNameCache),
+              selectable: false,
+              style: theme.textTheme.bodyMedium?.copyWith(color: fg),
+              onOpenUrl: onOpenUrl,
+            ),
+          if (blocks.isNotEmpty) ChatBlocks(blocks: blocks, fg: fg, onOpenUrl: onOpenUrl),
           if (atts.isNotEmpty) ChatAttachments(attachments: atts, mine: mine && !onlyMedia),
-          if (link != null) ChatLinkPreview(url: link, mine: mine),
-          if (!onlyMedia)
+          if (internal.isNotEmpty)
+            ChatMessageLinkCard(link: internal.first, mine: mine, onOpen: onOpenUrl == null ? null : () => onOpenUrl!(chatPermalink(origin, internal.first.roomId, internal.first.messageId!, threadRootId: internal.first.threadRootId)))
+          else if (link != null && parseChatLink(link) == null)
+            ChatLinkPreview(url: link, mine: mine),
+          if (!onlyMedia && state == null)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
@@ -233,18 +262,27 @@ class ChatMessageBubble extends StatelessWidget {
             padding: const EdgeInsets.only(left: 4, bottom: 2),
             child: Text(chatSenderName(m), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
           ),
-        GestureDetector(onLongPress: () {
-          HapticFeedback.mediumImpact();
-          onLongPress();
-        }, child: bubble),
+        GestureDetector(
+          onLongPress: state != null
+              ? null
+              : () {
+                  HapticFeedback.mediumImpact();
+                  onLongPress();
+                },
+          onTap: state == chatOutboxFailed ? onRetry : null,
+          child: Opacity(opacity: state == chatOutboxSending || state == chatOutboxQueued ? 0.65 : 1, child: bubble),
+        ),
+        if (state != null) _pendingLine(context, state),
         if (reactions.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 3),
             child: Wrap(spacing: 4, runSpacing: 4, children: [
               for (final r in reactions)
                 InkWell(
+                  key: ValueKey('chat-reaction-${m['id']}-${r['emoji']}'),
                   borderRadius: BorderRadius.circular(12),
                   onTap: onReact == null ? null : () => onReact!(r['emoji'].toString()),
+                  onLongPress: onShowReactors == null ? null : () => onShowReactors!(r['emoji'].toString()),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
@@ -284,8 +322,45 @@ class ChatMessageBubble extends StatelessWidget {
         ],
       ),
     );
-    if (onReply == null || deleted) return row;
+    if (onReply == null || deleted || state != null) return row;
     return _SwipeToReply(onReply: onReply!, child: row);
+  }
+
+  Widget _pendingLine(BuildContext context, String state) {
+    final cs = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.labelSmall;
+    if (state == chatOutboxFailed) {
+      return Padding(
+        key: ValueKey('chat-failed-${message['id']}'),
+        padding: const EdgeInsets.only(top: 2),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(NxI.warningCircle, size: 14, color: cs.error),
+          const SizedBox(width: 4),
+          Flexible(child: Text(tr('ส่งไม่สำเร็จ'), style: style?.copyWith(color: cs.error))),
+          TextButton(
+            key: ValueKey('chat-retry-${message['id']}'),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(48, 36)),
+            onPressed: onRetry,
+            child: Text(tr('ลองใหม่')),
+          ),
+          TextButton(
+            key: ValueKey('chat-discard-${message['id']}'),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(48, 36), foregroundColor: cs.error),
+            onPressed: onDiscard,
+            child: Text(tr('ลบ')),
+          ),
+        ]),
+      );
+    }
+    return Padding(
+      key: ValueKey('chat-pending-${message['id']}'),
+      padding: const EdgeInsets.only(top: 2, right: 2),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(state == chatOutboxQueued ? NxI.cloud : NxI.clock, size: 12, color: cs.onSurfaceVariant),
+        const SizedBox(width: 4),
+        Text(tr(state == chatOutboxQueued ? 'รอส่งเมื่อออนไลน์' : 'กำลังส่ง…'), style: style?.copyWith(color: cs.onSurfaceVariant)),
+      ]),
+    );
   }
 
   /// `@[12:Name]` → bold @Name.
@@ -343,5 +418,99 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
         ),
       ]),
     );
+  }
+}
+
+/// A message link to this workspace: shows the linked message (sender + text) instead of the URL.
+class ChatMessageLinkCard extends StatefulWidget {
+  const ChatMessageLinkCard({super.key, required this.link, required this.mine, this.onOpen});
+  final ({String roomId, String? messageId, String? threadRootId}) link;
+  final bool mine;
+  final VoidCallback? onOpen;
+
+  static final Map<String, Future<Map<String, dynamic>>> _cache = {};
+
+  @override
+  State<ChatMessageLinkCard> createState() => _ChatMessageLinkCardState();
+}
+
+class _ChatMessageLinkCardState extends State<ChatMessageLinkCard> {
+  late final Future<Map<String, dynamic>> _msg = ChatMessageLinkCard._cache.putIfAbsent(
+    '${widget.link.roomId}:${widget.link.messageId}',
+    () => context.read<AppConfig>().apiClient.getChatMessage(widget.link.roomId, widget.link.messageId!).catchError((Object _) => <String, dynamic>{}),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = widget.mine ? cs.onPrimary : cs.onSurface;
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _msg,
+      builder: (context, snap) {
+        final m = snap.data;
+        if (m == null || m.isEmpty) return const SizedBox.shrink();
+        final room = chatRoomNameCache[widget.link.roomId];
+        return GestureDetector(
+          onTap: widget.onOpen,
+          child: Container(
+            key: ValueKey('chat-link-card-${widget.link.messageId}'),
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+            decoration: BoxDecoration(
+              color: fg.withValues(alpha: 0.08),
+              border: Border(left: BorderSide(color: widget.mine ? cs.onPrimary : cs.primary, width: 3)),
+              borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(chatSenderName(m), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg)),
+              Text(chatPlainText(m['body']?.toString()), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.9))),
+              if (room != null) Text('#$room', style: TextStyle(fontSize: 11, color: fg.withValues(alpha: 0.65))),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Block Kit content of an integration message (header, sections, fields, context, images, buttons).
+class ChatBlocks extends StatelessWidget {
+  const ChatBlocks({super.key, required this.blocks, required this.fg, this.onOpenUrl});
+  final List<Map<String, dynamic>> blocks;
+  final Color fg;
+  final Future<void> Function(String url)? onOpenUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final body = theme.textTheme.bodyMedium?.copyWith(color: fg);
+    Widget md(String text, {TextStyle? style}) => NxHtmlView(html: chatMarkdownToHtml(text), selectable: false, style: style ?? body, onOpenUrl: onOpenUrl);
+    Widget button(Map b) => Padding(
+          padding: const EdgeInsets.only(right: 6, top: 4),
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(foregroundColor: fg, side: BorderSide(color: fg.withValues(alpha: 0.4)), visualDensity: VisualDensity.compact),
+            onPressed: onOpenUrl == null ? null : () => onOpenUrl!('${b['url']}'),
+            child: Text('${b['text']}'),
+          ),
+        );
+    return Column(key: const ValueKey('chat-blocks'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      for (final b in blocks)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: switch (b['type']) {
+            'header' => Text('${b['text']}', style: theme.textTheme.titleSmall?.copyWith(color: fg, fontWeight: FontWeight.w700)),
+            'divider' => Divider(height: 8, color: fg.withValues(alpha: 0.25)),
+            'context' => md('${b['text']}', style: theme.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.75))),
+            'image' => ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network('${b['url']}', fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
+            'actions' => Wrap(children: [for (final x in (b['buttons'] as List).whereType<Map>()) button(x)]),
+            _ => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                if ('${b['text'] ?? ''}'.isNotEmpty) md('${b['text']}'),
+                if (b['fields'] is List)
+                  Wrap(spacing: 12, runSpacing: 4, children: [for (final f in b['fields'] as List) SizedBox(width: 140, child: md('$f'))]),
+                if (b['button'] is Map) button(b['button'] as Map),
+              ]),
+          },
+        ),
+    ]);
   }
 }

@@ -1,8 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
+import '../../../core/chat_rules.dart';
 import '../../../core/i18n.dart';
 import '../../../services/api_client.dart';
 import '../../../widgets/nx_avatar.dart';
@@ -22,21 +27,54 @@ class ChatReact extends ChatAction {
   final String emoji;
 }
 
-enum ChatActionKind { reply, thread, copy, forward, pin, unpin, save, edit, delete }
+enum ChatActionKind { reply, thread, copy, copyLink, share, forward, pin, unpin, save, unsave, remind, markUnread, edit, delete }
 
 class ChatSimpleAction extends ChatAction {
   const ChatSimpleAction(this.kind);
   final ChatActionKind kind;
 }
 
-/// Long-press sheet: quick reactions (+ all emoji), reply, thread, copy, forward, pin, save, edit, delete.
+const _frequentKey = 'chat_frequent_emoji_v1';
+
+/// Emoji I react with most (falls back to the quick set).
+Future<List<String>> chatFrequentEmoji() async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_frequentKey);
+    if (raw == null) return chatQuickReactions;
+    final counts = {for (final e in (jsonDecode(raw) as Map).entries) '${e.key}': int.tryParse('${e.value}') ?? 0};
+    final top = chatTopEmoji(counts, max: 6);
+    return [...top, ...chatQuickReactions.where((e) => !top.contains(e))].take(6).toList();
+  } catch (_) {
+    return chatQuickReactions;
+  }
+}
+
+/// Counts one reaction toward the "frequent" row.
+Future<void> chatRecordEmoji(String emoji) async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_frequentKey);
+    final counts = raw == null ? <String, int>{} : {for (final e in (jsonDecode(raw) as Map).entries) '${e.key}': int.tryParse('${e.value}') ?? 0};
+    await p.setString(_frequentKey, jsonEncode(chatBumpEmoji(counts, emoji)));
+  } catch (_) {}
+}
+
+/// Long-press sheet: frequent reactions (+ all emoji), reply, thread, copy, link, share, forward,
+/// pin, save, remind, mark unread, edit, delete.
 Future<ChatAction?> showChatMessageActions(
   BuildContext context, {
   required bool mine,
   required bool pinned,
   required bool hasText,
   bool canThread = true,
+  bool saved = false,
+  bool canLink = false,
+  bool canMarkUnread = false,
+  List<String>? reactions,
 }) {
+  HapticFeedback.selectionClick();
+  final quick = reactions ?? chatQuickReactions;
   return showNxBlurPanel<ChatAction>(
     context: context,
     builder: (ctx) {
@@ -54,7 +92,7 @@ Future<ChatAction?> showChatMessageActions(
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              for (final e in chatQuickReactions)
+              for (final e in quick)
                 InkResponse(
                   key: ValueKey('chat-react-$e'),
                   radius: 24,
@@ -77,8 +115,12 @@ Future<ChatAction?> showChatMessageActions(
           if (canThread) item(ChatActionKind.thread, NxI.thread, 'ตอบในเธรด'),
           item(ChatActionKind.forward, NxI.forward, 'ส่งต่อ'),
           if (hasText) item(ChatActionKind.copy, NxI.copySimple, 'คัดลอกข้อความ'),
+          if (canLink) item(ChatActionKind.copyLink, NxI.link, 'คัดลอกลิงก์ข้อความ'),
+          if (hasText) item(ChatActionKind.share, NxI.shareNetwork, 'แชร์ออกไปแอปอื่น'),
           item(pinned ? ChatActionKind.unpin : ChatActionKind.pin, NxI.pushPin, pinned ? 'เลิกปักหมุด' : 'ปักหมุด'),
-          item(ChatActionKind.save, NxI.bookmark, 'บันทึกไว้ดูภายหลัง'),
+          item(saved ? ChatActionKind.unsave : ChatActionKind.save, NxI.bookmark, saved ? 'เอาออกจากดูภายหลัง' : 'บันทึกไว้ดูภายหลัง'),
+          item(ChatActionKind.remind, NxI.clockCountdown, 'เตือนฉันเกี่ยวกับข้อความนี้'),
+          if (canMarkUnread) item(ChatActionKind.markUnread, NxI.envelope, 'ทำเครื่องหมายยังไม่อ่านจากตรงนี้'),
           if (mine && hasText) item(ChatActionKind.edit, NxI.pencilSimple, 'แก้ไข'),
           if (mine) item(ChatActionKind.delete, NxI.trash, 'ลบข้อความ', color: cs.error),
         ]),
