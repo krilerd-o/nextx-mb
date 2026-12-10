@@ -52,13 +52,13 @@ Map<String, Object?> _prefs() => {
 void main() {
   group('chat deep link: room is right with new and old payloads', () {
     test('new server: id = room, notification_id = bell row', () {
-      expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp?room=5&mid=9', 'id': '5', 'notification_id': '880'}), '/chat/5');
+      expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp?room=5&mid=9', 'id': '5', 'notification_id': '880'}), '/chat/5?mid=9');
       expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp', 'id': '5', 'notification_id': '880'}), '/chat/5');
       expect(notificationDeepLinkFromData({'event': 'chat_mention', 'url': '/community-chat', 'link_id': '6', 'id': '6', 'notification_id': '1'}), '/chat/6');
     });
 
     test('old server: id = bell row → the room of the url, never /chat/<bell row>', () {
-      expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp?room=5&mid=9', 'id': '880', 'notification_id': '880'}), '/chat/5');
+      expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp?room=5&mid=9', 'id': '880', 'notification_id': '880'}), '/chat/5?mid=9');
       expect(notificationDeepLinkFromData({'url': '/community-chat?room=6', 'id': '881', 'notification_id': '881'}), '/chat/6');
       expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp', 'id': '880', 'notification_id': '880'}), AppRoutes.chatHome);
       // Even with a different id, the url's room wins.

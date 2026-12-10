@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_config.dart';
 import 'api_client.dart';
+import 'realtime_service.dart';
 import '../core/navigation/notification_deep_link.dart';
 import '../core/navigation/push_tap.dart';
 import '../core/push_navigation.dart';
@@ -96,6 +97,15 @@ const highImportanceChannel = AndroidNotificationChannel(
   return (id: h, tag: 'chat-$room');
 }
 
+/// A chat push about [openRoomId] (the room on screen).
+bool isPushForOpenChatRoom(Map<String, dynamic> data, String? openRoomId) {
+  if (openRoomId == null || openRoomId.isEmpty) return false;
+  final event = '${data['event'] ?? ''}'.trim();
+  final url = '${data['url'] ?? data['link_path'] ?? ''}';
+  final isChat = event.startsWith('chat_') || url.contains('room=') || (event.isEmpty && url.contains('chat'));
+  return isChat && pushChatRoom(data) == openRoomId;
+}
+
 /// What a foreground notification looks like on Android / iOS.
 NotificationDetails foregroundNotificationDetails({String? tag, int? badge}) => NotificationDetails(
       android: AndroidNotificationDetails(
@@ -129,6 +139,8 @@ Future<void> onForegroundPush(
   // Calls in the foreground come over the socket (in-app call screen) — no notification.
   if (isCallPush(data)) return;
   UnreadNotifications.instance.onPush(data, currentBusinessId: currentBusinessId);
+  // A message of the chat room open on screen: it is already in view — no banner, no sound.
+  if (isPushForOpenChatRoom(data, RealtimeService.instance.currentChatRoomId)) return;
   final isIos = ios ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
   if (shouldShowLocalForeground(ios: isIos, hasNotification: hasNotification)) await show?.call();
 }

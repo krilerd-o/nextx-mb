@@ -118,5 +118,12 @@ class AppRoutes {
   static String job(String id) => '/jobs/$id';
   static String board(String id) => '/workspace/$id';
   static String task(String boardId, String taskId) => '/workspace/$boardId/$taskId';
-  static String chatRoom(String id) => '/chat/$id';
+  /// A chat room; [messageId] scrolls to that message, [threadRootId] opens its thread.
+  static String chatRoom(String id, {String? messageId, String? threadRootId}) {
+    final q = {
+      if (messageId != null && messageId.isNotEmpty) 'mid': messageId,
+      if (threadRootId != null && threadRootId.isNotEmpty) 'thread': threadRootId,
+    };
+    return q.isEmpty ? '/chat/$id' : Uri(path: '/chat/$id', queryParameters: q).toString();
+  }
 }

@@ -239,7 +239,9 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   if ((path.contains('chat') || path.contains('camp') || path.contains('community-chat')) &&
       chatId != null &&
       chatId.isNotEmpty) {
-    return AppRoutes.chatRoom(chatId);
+    final mid = uri?.queryParameters['mid'];
+    final thread = uri?.queryParameters['thread'];
+    return AppRoutes.chatRoom(chatId, messageId: room != null && room.isNotEmpty ? mid : null, threadRootId: room != null && room.isNotEmpty ? thread : null);
   }
   if (path.contains('hr')) return AppRoutes.attendance;
   if (path.contains('chat') || path.contains('camp') || path.contains('community-chat')) {

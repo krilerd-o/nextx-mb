@@ -350,8 +350,14 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
 }
 
 class ChatByIdLoader extends StatefulWidget {
-  const ChatByIdLoader({super.key, required this.roomId});
+  const ChatByIdLoader({super.key, required this.roomId, this.messageId, this.threadRootId});
   final String roomId;
+
+  /// Message to scroll to (push / permalink `mid`).
+  final String? messageId;
+
+  /// Opens this thread instead of the channel (`thread`).
+  final String? threadRootId;
 
   @override
   State<ChatByIdLoader> createState() => _ChatByIdLoaderState();
@@ -387,7 +393,12 @@ class _ChatByIdLoaderState extends State<ChatByIdLoader> {
         if (snap.connectionState != ConnectionState.done) {
           return const _LoaderPage(child: NxSkeletonChat());
         }
-        return ChatRoomScreen(room: snap.data ?? {'id': widget.roomId, 'name': 'แชท'});
+        final room = snap.data ?? {'id': widget.roomId, 'name': 'แชท'};
+        final thread = widget.threadRootId;
+        if (thread != null && thread.isNotEmpty) {
+          return ChatRoomScreen(room: room, threadRoot: {'id': thread}, focusMessageId: widget.messageId);
+        }
+        return ChatRoomScreen(room: room, focusMessageId: widget.messageId);
       },
     );
   }
