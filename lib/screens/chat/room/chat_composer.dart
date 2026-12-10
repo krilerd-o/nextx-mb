@@ -564,7 +564,13 @@ class _ChatComposerState extends State<ChatComposer> {
       );
     }
 
-    return Column(mainAxisSize: MainAxisSize.min, children: [
+    // Composer bar: the app's card surface with a hairline on top; the field is the page colour
+    // inside it (visible in both themes, no shadow).
+    final bar = theme.appBarTheme.backgroundColor ?? cs.surface;
+    final fieldBorder = OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: cs.outlineVariant));
+    return DecoratedBox(
+      decoration: BoxDecoration(color: bar, border: Border(top: BorderSide(color: cs.outlineVariant))),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (mentionList.isNotEmpty)
         popup('chat-mention-list', [
           for (final u in mentionList)
@@ -618,7 +624,7 @@ class _ChatComposerState extends State<ChatComposer> {
             onTap: () => widget.onAlsoBroadcast?.call(!widget.alsoBroadcast!),
             child: Row(children: [
               Checkbox(value: widget.alsoBroadcast, onChanged: (v) => widget.onAlsoBroadcast?.call(v ?? false)),
-              Flexible(child: Text(tr('ส่งไปที่ห้องด้วย'), style: theme.textTheme.bodySmall)),
+              Flexible(child: Text(tr('ส่งไปที่ห้องด้วย'), style: theme.textTheme.bodyMedium)),
             ]),
           ),
         ),
@@ -635,7 +641,7 @@ class _ChatComposerState extends State<ChatComposer> {
         ),
       if (_showFormat && !_recording)
         SizedBox(
-          height: 40,
+          height: 48,
           child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8), children: [
             IconButton(key: const ValueKey('chat-fmt-bold'), tooltip: tr('ตัวหนา'), icon: const Icon(NxI.textB, size: 20), onPressed: () => _wrap('**', '**')),
             IconButton(key: const ValueKey('chat-fmt-italic'), tooltip: tr('ตัวเอียง'), icon: const Icon(NxI.textItalic, size: 20), onPressed: () => _wrap('_', '_')),
@@ -705,24 +711,24 @@ class _ChatComposerState extends State<ChatComposer> {
                       decoration: InputDecoration(
                         hintText: tr('พิมพ์ข้อความ…'),
                         filled: true,
-                        fillColor: cs.surfaceContainerHighest,
+                        fillColor: theme.scaffoldBackgroundColor,
                         isDense: true,
-                        contentPadding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                        contentPadding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+                        border: fieldBorder,
+                        enabledBorder: fieldBorder,
+                        focusedBorder: fieldBorder.copyWith(borderSide: BorderSide(color: cs.primary.withValues(alpha: 0.6))),
                         suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
                           IconButton(
                             key: const ValueKey('chat-format'),
                             tooltip: tr('จัดรูปแบบ'),
-                            visualDensity: VisualDensity.compact,
+                            visualDensity: VisualDensity.standard,
                             icon: Icon(NxI.textT, size: 20, color: _showFormat ? cs.primary : cs.onSurfaceVariant),
                             onPressed: () => setState(() => _showFormat = !_showFormat),
                           ),
                           IconButton(
                             key: const ValueKey('chat-emoji'),
                             tooltip: tr('อิโมจิ'),
-                            visualDensity: VisualDensity.compact,
+                            visualDensity: VisualDensity.standard,
                             icon: Icon(NxI.smiley, size: 20, color: cs.onSurfaceVariant),
                             onPressed: _emoji,
                           ),
@@ -758,6 +764,7 @@ class _ChatComposerState extends State<ChatComposer> {
                 ]),
         ),
       ),
-    ]);
+    ]),
+    );
   }
 }

@@ -525,12 +525,16 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
       initialIndex: start,
       child: Scaffold(
         appBar: NxAppHeader(title: tr(_direct ? 'ข้อมูลแชท' : 'ข้อมูลแชนแนล')),
-        body: NestedScrollView(
+        // Tablets: a readable column instead of rows stretched across the screen.
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: NestedScrollView(
           headerSliverBuilder: (_, _) => [
             SliverToBoxAdapter(
               child: Column(children: [
                 const SizedBox(height: 12),
-                NxAvatar(label: chatRoomTitle(_room), size: 68),
+                ChatRoomAvatar(room: _room, size: 68),
                 const SizedBox(height: 8),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -577,6 +581,8 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
             ),
           ],
           body: TabBarView(children: [for (final t in tabs) _tabBody(t.$1)]),
+            ),
+          ),
         ),
       ),
     );
@@ -598,7 +604,17 @@ class _RoundAction extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(6),
         child: Column(children: [
-          CircleAvatar(radius: 22, backgroundColor: cs.surfaceContainerHighest, child: Icon(icon, color: cs.onSurface)),
+          // A card-coloured circle with a hairline (light: white on the page; dark: the raised variant).
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.dark ? cs.surfaceContainerHighest : cs.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: cs.outlineVariant),
+            ),
+            child: Icon(icon, color: cs.onSurface),
+          ),
           const SizedBox(height: 4),
           Text(tr(label), style: Theme.of(context).textTheme.labelMedium),
         ]),

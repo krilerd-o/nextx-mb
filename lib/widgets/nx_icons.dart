@@ -15,6 +15,7 @@ class NxI {
   static const house = LucideIcons300.house;
   static const houseFill = LucideIcons500.house;
   static const magnifyingGlass = LucideIcons300.search;
+  static const textSearch = LucideIcons300.textSearch;
   static const magnifyingGlassFill = LucideIcons500.search;
   static const buildings = LucideIcons300.building2;
   static const buildingsFill = LucideIcons500.building2;
@@ -75,6 +76,7 @@ class NxI {
   static const receipt = LucideIcons300.receiptText;
   static const arrowRight = LucideIcons300.arrowRight;
   static const arrowDown = LucideIcons300.arrowDown;
+  static const arrowUp = LucideIcons300.arrowUp;
   static const userCircle = LucideIcons300.circleUser;
   static const send = LucideIcons300.send;
   static const cake = LucideIcons300.cake;

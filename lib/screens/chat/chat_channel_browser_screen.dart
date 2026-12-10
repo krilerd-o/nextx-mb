@@ -72,6 +72,7 @@ class _ChatChannelBrowserScreenState extends State<ChatChannelBrowserScreen> {
     return Scaffold(
       appBar: const NxAppHeader(title: 'เรียกดูแชนแนล'),
       floatingActionButton: FloatingActionButton.extended(
+        shape: const StadiumBorder(),
         key: const ValueKey('chat-browse-create'),
         heroTag: 'chat-browse-create',
         onPressed: _create,

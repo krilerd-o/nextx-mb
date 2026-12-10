@@ -155,6 +155,11 @@ class AppTheme {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
         ),
       ),
+      // Dark mode: the accent as *text* (text buttons, links) is lifted toward white so it
+      // stays readable (WCAG AA) on the near-black surfaces; fills keep the accent itself.
+      textButtonTheme: isDark
+          ? TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: Color.lerp(scheme.primary, Colors.white, 0.4)))
+          : null,
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         elevation: 3,
         backgroundColor: cta,
@@ -206,6 +211,14 @@ class AppTheme {
         elevation: 0,
         height: 64,
         indicatorColor: Colors.transparent,
+        // With no indicator pill the selected icon must carry the accent itself (the M3
+        // default, onSecondaryContainer, was invisible on the bar).
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: 24,
+            color: states.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant,
+          ),
+        ),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(

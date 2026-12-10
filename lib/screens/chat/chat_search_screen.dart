@@ -267,6 +267,9 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
             selected: on,
             showCheckmark: false,
             avatar: on ? const Icon(NxI.x, size: 16) : null,
+            // Full 48 pt touch row even with the app's compact UI scale.
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            visualDensity: VisualDensity.standard,
             onSelected: (_) => onTap(),
           ),
         );
@@ -278,7 +281,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
       child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
         chip('room', room == null ? 'ในห้อง' : 'ใน $room', room != null, _pickRoom),
         chip('from', _from == null ? 'จาก' : 'จาก ${chatSenderName(_from!)}', _from != null, _pickFrom),
-        if (_tab == ChatSearchTab.messages) chip('has', hasLabel ?? 'มี…', _has != null, _pickHas),
+        if (_tab == ChatSearchTab.messages) chip('has', hasLabel ?? 'ประเภท', _has != null, _pickHas),
         chip('date', range ?? 'ช่วงวันที่', _range != null, _pickRange),
       ]),
     );
@@ -335,7 +338,8 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelLarge,
               ),
-              subtitle: Text(stripHtmlPreview(chatPlainText(m['body']?.toString()), maxLen: 160), maxLines: 3, overflow: TextOverflow.ellipsis),
+              // Markdown (**bold**, links) shows as plain words, like the room list preview.
+              subtitle: Text(stripHtmlPreview(chatPlainText(chatMarkdownToHtml(m['body']?.toString() ?? '')), maxLen: 160), maxLines: 3, overflow: TextOverflow.ellipsis),
               trailing: Text(thaiDate(m['created_at'], year: uiYear), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
               onTap: () => _openHit(m),
             );
@@ -419,10 +423,11 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     ];
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 0,
+        titleSpacing: (ModalRoute.of(context)?.canPop ?? false) ? 0 : 16,
         title: TextField(
           key: const ValueKey('chat-search-input'),
           controller: _q,
+          style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w500),
           autofocus: true,
           textInputAction: TextInputAction.search,
           onChanged: (_) => _wait.schedule(() {
@@ -432,21 +437,33 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
             _wait.cancel();
             _run(remember: true);
           },
+          // A soft filled box (page colour on the bar), no outline: calm, and the words stand out.
           decoration: InputDecoration(
             hintText: tr('ค้นหาในแชท'),
-            border: InputBorder.none,
-            suffixIcon: _q.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: tr('ล้าง'),
-                    icon: const Icon(NxI.x),
-                    onPressed: () {
-                      _q.clear();
-                      _run();
-                    },
-                  ),
+            filled: true,
+            fillColor: theme.scaffoldBackgroundColor,
+            isDense: true,
+            constraints: const BoxConstraints(minHeight: 48),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
           ),
         ),
+        // Clear sits next to the field (a full 48 pt button), not squeezed inside it.
+        actions: [
+          if (_q.text.isNotEmpty)
+            IconButton(
+              key: const ValueKey('chat-search-clear'),
+              tooltip: tr('ล้าง'),
+              icon: const Icon(NxI.x),
+              onPressed: () {
+                _q.clear();
+                _run();
+              },
+            ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: Column(children: [
         SizedBox(
@@ -459,6 +476,8 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                   key: ValueKey('chat-search-tab-${t.$1.name}'),
                   label: Text(tr(t.$2)),
                   selected: _tab == t.$1,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.standard,
                   onSelected: (_) {
                     setState(() {
                       _tab = t.$1;

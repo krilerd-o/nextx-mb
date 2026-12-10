@@ -96,6 +96,10 @@ class NxAppHeader extends StatelessWidget implements PreferredSizeWidget {
 
   static const double controlSize = 40;
 
+  /// Touch area of the round buttons (Material / Android minimum): the 40 pt
+  /// circle sits centred in it, so the look stays the same.
+  static const double tapSize = 48;
+
   @override
   Size get preferredSize =>
       Size.fromHeight(mode == NxHeaderMode.hub ? 64 : (subtitle == null && subtitleWidget == null ? 56 : 72));
@@ -251,54 +255,62 @@ class _CircleBtn extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final fill = isDark ? const Color(0xFF2A2B36) : Colors.white;
     final count = badgeCount ?? 0;
+    final cs = theme.colorScheme;
+    // Calm surface with a hairline border and a soft lift (no heavy shadow ring).
     final button = SizedBox(
-      width: NxAppHeader.controlSize,
-      height: NxAppHeader.controlSize,
+      width: NxAppHeader.tapSize,
+      height: NxAppHeader.tapSize,
       child: Stack(
         clipBehavior: Clip.none,
         alignment: Alignment.center,
         children: [
-          Material(
-            color: fill,
-            shape: const CircleBorder(),
-            elevation: isDark ? 4 : 3,
-            shadowColor: Colors.black.withValues(alpha: isDark ? 0.5 : 0.22),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              // Menus opened from here grow out of this button.
-              onTap: NxTapTracker.from(context, onTap),
-              child: Center(
-                child: Icon(icon, size: 22, color: theme.colorScheme.onSurface),
+          Container(
+            width: NxAppHeader.controlSize,
+            height: NxAppHeader.controlSize,
+            decoration: BoxDecoration(
+              color: fill,
+              shape: BoxShape.circle,
+              border: Border.all(color: isDark ? const Color(0xFF3A3B46) : cs.outlineVariant),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06), blurRadius: 6, offset: const Offset(0, 1)),
+              ],
+            ),
+          ),
+          Positioned.fill(
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                // Menus opened from here grow out of this button.
+                onTap: NxTapTracker.from(context, onTap),
+                child: Center(
+                  child: Icon(icon, size: 22, color: cs.onSurface),
+                ),
               ),
             ),
           ),
           if (count > 0)
             Positioned(
-              right: -4,
-              top: -4,
-              child: Container(
-                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF375F),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: fill, width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
+              right: 0,
+              top: 0,
+              child: IgnorePointer(
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF375F),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: fill, width: 2),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    tr(count > 99 ? '99+' : '$count'),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
                     ),
-                  ],
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  tr(count > 99 ? '99+' : '$count'),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    height: 1.1,
                   ),
                 ),
               ),
@@ -318,7 +330,8 @@ List<Widget> _circleActions(List<Widget>? actions) {
       Padding(
         // Keep the page's key on the converted button so tests and callers can still find it.
         key: w.key,
-        padding: const EdgeInsets.only(left: 10),
+        // 48 pt touch boxes around 40 pt circles: 2 + 4 + 4 keeps the 10 pt visual gap.
+        padding: EdgeInsets.only(left: w is IconButton ? 2 : 6),
         child: w is NxHeaderPill
             ? w
             : w is IconButton
@@ -328,8 +341,8 @@ List<Widget> _circleActions(List<Widget>? actions) {
                 tooltip: trn(w.tooltip),
               )
             : SizedBox(
-                width: NxAppHeader.controlSize,
-                height: NxAppHeader.controlSize,
+                width: NxAppHeader.tapSize,
+                height: NxAppHeader.tapSize,
                 child: Center(child: w),
               ),
       ),
@@ -345,9 +358,9 @@ class _HubBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
       child: SizedBox(
-        height: NxAppHeader.controlSize,
+        height: NxAppHeader.tapSize,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -355,7 +368,7 @@ class _HubBar extends StatelessWidget {
             const Spacer(),
             ..._circleActions(actions),
             Padding(
-              padding: const EdgeInsets.only(left: 10),
+              padding: const EdgeInsets.only(left: 2),
               child: _HubBell(unreadCount: unreadCount),
             ),
           ],
@@ -506,18 +519,21 @@ class _PageBar extends StatelessWidget {
                   )
                 : null);
     final big = header.largeTitle && !folded;
+    final plain = header.subtitle == null && header.subtitleWidget == null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      // Round buttons have 48 pt touch boxes (4 pt around the circle): the
+      // padding gives those 4 pt back so circles and title stay where they were.
+      padding: EdgeInsets.fromLTRB(12, plain ? 4 : 8, 12, plain ? 4 : 8),
       child: SizedBox(
-        height: header.subtitle == null && header.subtitleWidget == null ? NxAppHeader.controlSize : 56,
+        height: plain ? NxAppHeader.tapSize : 56,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             if (leading != null) ...[
-              SizedBox(width: NxAppHeader.controlSize, height: NxAppHeader.controlSize, child: leading),
-              const SizedBox(width: 12),
+              SizedBox(width: NxAppHeader.tapSize, height: NxAppHeader.tapSize, child: leading),
+              const SizedBox(width: 8),
             ] else
-              const SizedBox(width: 4),
+              const SizedBox(width: 8),
             Expanded(
               // Title + subtitle share a fixed 56 pt row: cap large text so they never spill out of it.
               child: MediaQuery.withClampedTextScaling(
@@ -571,7 +587,7 @@ class _PageBar extends StatelessWidget {
             for (final a in chromeActions)
               Padding(
                 key: ValueKey('chrome-${a.id}'),
-                padding: const EdgeInsets.only(left: 10),
+                padding: const EdgeInsets.only(left: 2),
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(begin: 0.4, end: 1),
                   duration: const Duration(milliseconds: 260),
@@ -586,7 +602,7 @@ class _PageBar extends StatelessWidget {
               ..._circleActions(header.actions),
             if (items.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(left: 10),
+                padding: const EdgeInsets.only(left: 2),
                 child: _CircleBtn(
                   icon: NxI.dotsThreeCircle,
                   tooltip: tr('เพิ่มเติม'),

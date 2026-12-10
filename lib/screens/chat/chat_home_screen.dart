@@ -15,7 +15,6 @@ import '../../core/nx_page_route.dart';
 import '../../services/api_client.dart';
 import '../../services/realtime_service.dart';
 import '../../widgets/nx_app_header.dart';
-import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_cached_future.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_list_toolbar.dart';
@@ -30,6 +29,7 @@ import 'chat_room_screen.dart';
 import 'chat_search_screen.dart';
 import 'chat_sheets.dart';
 import 'chat_threads_screen.dart';
+import 'room/chat_message_bubble.dart' show ChatRoomAvatar;
 
 /// Which rooms a [ChatHomeScreen] lists.
 enum ChatListMode { home, dms }
@@ -386,7 +386,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
       borderRadius: BorderRadius.circular(12),
       onTap: () => _toggleSection(s.key),
       child: SizedBox(
-        height: 44,
+        height: 48,
         child: Row(children: [
           const SizedBox(width: 8),
           AnimatedRotation(turns: collapsed ? -0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(NxI.caretDown, size: 18, color: cs.onSurfaceVariant)),
@@ -456,6 +456,17 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final me = context.read<AppConfig>().session.userId;
+    final twoPane = NxBreakpoint.of(context).twoPane;
+    final newButton = FloatingActionButton.extended(
+      key: const ValueKey('chat-new'),
+      heroTag: 'chat-new-${widget.mode.name}',
+      tooltip: tr('แชทใหม่'),
+      // The app theme gives FABs a circle; an extended one needs a pill or the label spills out.
+      shape: const StadiumBorder(),
+      onPressed: _dms ? _newDm : _newMenu,
+      icon: const Icon(NxI.squarePen),
+      label: Text(tr('ข้อความใหม่')),
+    );
     return NxScrollScaffold(
       header: NxAppHeader(
         title: _dms ? 'ข้อความส่วนตัว' : 'แชททีม',
@@ -463,19 +474,14 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
           IconButton(
             key: const ValueKey('chat-search'),
             tooltip: tr('ค้นหาในข้อความ'),
-            icon: const Icon(NxI.magnifyingGlass),
+            // Not the list's own magnifier (that one filters rooms): search inside messages.
+            icon: const Icon(NxI.textSearch),
             onPressed: () => nxPush<void>(context, ChatSearchScreen(rooms: _rooms)),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const ValueKey('chat-new'),
-        heroTag: 'chat-new-${widget.mode.name}',
-        tooltip: tr('แชทใหม่'),
-        onPressed: _dms ? _newDm : _newMenu,
-        icon: const Icon(NxI.squarePen),
-        label: Text(tr('ข้อความใหม่')),
-      ),
+      // Two panes: the button lives in the list pane (else it covers the open room's composer).
+      floatingActionButton: twoPane ? null : newButton,
       body: NxCachedFuture<List<Map<String, dynamic>>>(
         revision: _revision,
         load: () => _api.getChatRooms(),
@@ -575,7 +581,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
           );
           return NxSplitView(
             onClose: () => setState(() => _selected = null),
-            list: items,
+            list: twoPane ? Stack(children: [items, Positioned(right: 16, bottom: 16, child: SafeArea(child: newButton))]) : items,
             detail: _selected == null ? null : ChatRoomScreen(key: ValueKey(_selected!['id']), room: _selected!, embedded: true),
           );
         },
@@ -613,8 +619,6 @@ class ChatRoomTile extends StatelessWidget {
     final starred = room['starred'] == true;
     final preview = chatRoomPreview(room, me);
     final time = chatRoomTime(room['last_message_at'] ?? room['created_at']);
-    final emoji = room['icon_emoji']?.toString() ?? '';
-    final dm = chatRoomIsDm(room);
     final direct = chatRoomIsDirect(room);
     final archived = chatRoomArchived(room);
     final last = room['last_message'] is Map ? room['last_message'] as Map : null;
@@ -632,13 +636,7 @@ class ChatRoomTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Row(children: [
             Stack(clipBehavior: Clip.none, children: [
-              dm || (emoji.isEmpty && direct)
-                  ? NxAvatar(label: title, size: 50, imageUrl: (room['peer'] is Map) ? (room['peer'] as Map)['avatar']?.toString() : null)
-                  : CircleAvatar(
-                      radius: 25,
-                      backgroundColor: cs.primaryContainer,
-                      child: emoji.isNotEmpty ? Text(emoji, style: const TextStyle(fontSize: 22)) : Icon(room['visibility'] == 'private' ? NxI.lock : NxI.hash, color: cs.onPrimaryContainer),
-                    ),
+              ChatRoomAvatar(room: room, size: 50),
               if (online != null)
                 Positioned(
                   right: 0,
