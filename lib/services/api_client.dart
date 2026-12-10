@@ -93,6 +93,48 @@ List<Map<String, dynamic>> extractMapList(dynamic raw) {
   return [];
 }
 
+/// One window of chat messages with the server's paging hints.
+class ChatMessagePage {
+  ChatMessagePage({
+    required this.items,
+    required this.readers,
+    required this.hasMoreBefore,
+    required this.hasMoreAfter,
+    this.myLastReadMessageId,
+    this.threadFollowing,
+  });
+
+  final List<Map<String, dynamic>> items;
+  final Map<String, List<String>> readers;
+  final bool hasMoreBefore;
+  final bool hasMoreAfter;
+  final String? myLastReadMessageId;
+  final bool? threadFollowing;
+
+  /// Older servers send no hints: a full page means there may be more before it.
+  factory ChatMessagePage.fromData(dynamic data, {int limit = 50}) {
+    final items = extractMapList(data);
+    final readers = <String, List<String>>{};
+    final map = data is Map ? data : const {};
+    final rr = map['read_receipts'];
+    if (rr is Map) {
+      rr.forEach((k, v) {
+        if (v is List) readers['$k'] = [for (final r in v) if (r is Map && r['user_id'] != null) '${r['user_id']}'];
+      });
+    }
+    bool? flag(String k) => map[k] is bool ? map[k] as bool : null;
+    final last = map['my_last_read_message_id'];
+    return ChatMessagePage(
+      items: items,
+      readers: readers,
+      hasMoreBefore: flag('has_more_before') ?? items.length >= limit,
+      hasMoreAfter: flag('has_more_after') ?? false,
+      myLastReadMessageId: last == null || '$last' == '0' ? null : '$last',
+      threadFollowing: flag('thread_following'),
+    );
+  }
+}
+
 Map<String, dynamic>? asStringKeyedMap(dynamic raw) {
   if (raw is Map<String, dynamic>) return raw;
   if (raw is Map) return Map<String, dynamic>.from(raw);
@@ -1207,6 +1249,9 @@ class ApiClient {
 
   /// Bytes of an attachment (`url` from the list: `/api/hr/leave-requests/:id/attachments/:fileId`).
   Future<List<int>> downloadLeaveAttachment(String url) => _downloadBytes(url);
+
+  /// Bytes of a chat file (in-app PDF preview / share sheet).
+  Future<List<int>> downloadChatFile(String url) => _downloadBytes(url);
 
   /// `{pending_leave_count, today_clocked_in_count, date}` for HR.
   Future<Map<String, dynamic>> getHrDashboard() async {
@@ -2376,19 +2421,38 @@ class ApiClient {
   }
 
   /// Full-text search across the rooms I belong to (`GET /api/chat/search`).
-  Future<List<Map<String, dynamic>>> searchChat(String q, {int limit = 30, CancelToken? cancel}) async {
-    final env = await _send('GET', '/api/chat/search', query: {'q': q, 'limit': '$limit'}, cancel: cancel);
+  /// Filters: [roomId], [fromUserId], [has] (`file` / `image` / `link` / `code`), [after] / [before] (ISO dates).
+  Future<List<Map<String, dynamic>>> searchChat(
+    String q, {
+    int limit = 30,
+    CancelToken? cancel,
+    String? roomId,
+    String? fromUserId,
+    String? has,
+    String? after,
+    String? before,
+  }) async {
+    final env = await _send('GET', '/api/chat/search', query: {
+      'q': q,
+      'limit': '$limit',
+      if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
+      if (fromUserId != null && fromUserId.isNotEmpty) 'from_user_id': fromUserId,
+      if (has != null && has.isNotEmpty) 'has': has,
+      if (after != null && after.isNotEmpty) 'after': after,
+      if (before != null && before.isNotEmpty) 'before': before,
+    }, cancel: cancel);
     return extractMapList(env['data']);
   }
 
   /// Creates a group room with [memberIds] (the creator is added by the server).
-  Future<Map<String, dynamic>> createChatRoom({required String name, required List<String> memberIds, String? description}) async {
+  /// [visibility] `private` (members only) or `public` (anyone in the business can find and join it).
+  Future<Map<String, dynamic>> createChatRoom({required String name, required List<String> memberIds, String? description, String visibility = 'private'}) async {
     return _dataMap(await _send('POST', '/api/chat/rooms', data: {
       'name': name,
       if (description != null && description.isNotEmpty) 'description': description,
       'member_ids': memberIds.map(int.tryParse).whereType<int>().toList(),
       'room_type': 'channel',
-      'visibility': 'private',
+      'visibility': visibility == 'public' ? 'public' : 'private',
     }));
   }
 
@@ -2399,6 +2463,8 @@ class ApiClient {
     String? replyToId,
     String? threadRootId,
     List<int>? mentionIds,
+    String? clientMsgId,
+    bool alsoBroadcast = false,
   }) async {
     return _dataMap(await _send(
       'POST',
@@ -2409,6 +2475,8 @@ class ApiClient {
         if (replyToId != null) 'reply_to_id': int.tryParse(replyToId) ?? replyToId,
         if (threadRootId != null) 'thread_root_id': int.tryParse(threadRootId) ?? threadRootId,
         if (mentionIds != null && mentionIds.isNotEmpty) 'mention_user_ids': mentionIds,
+        if (clientMsgId != null && clientMsgId.isNotEmpty) 'client_msg_id': clientMsgId,
+        if (alsoBroadcast && threadRootId != null) 'also_broadcast_to_channel': true,
         'source_ui': 'camp',
       },
     ));
@@ -2516,9 +2584,9 @@ class ApiClient {
     return ['$base/uploads/$enc', '$base/api/chat/upload/$enc'];
   }
 
-  Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file) async {
+  Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file, {ProgressCallback? onProgress, CancelToken? cancel}) async {
     final form = FormData.fromMap({'file': file});
-    return _dataMap(await _send('POST', '/api/chat/rooms/$roomId/upload', data: form));
+    return _dataMap(await _send('POST', '/api/chat/rooms/$roomId/upload', data: form, onSendProgress: onProgress, cancel: cancel));
   }
 
   Future<void> markChatRead(String roomId, String messageId) async {
@@ -2528,6 +2596,244 @@ class ApiClient {
   Future<Map<String, dynamic>> createChatDm(String userId) async {
     return _dataMap(await _send('POST', '/api/chat/rooms/dm', data: {'user_id': userId}));
   }
+
+  // ---- Chat: Slack-style extras (Mongo chat, `/api/chat`) -------------------
+
+  int? _chatInt(String? v) => v == null ? null : int.tryParse(v);
+  Object _chatId(String v) => int.tryParse(v) ?? v;
+
+  /// One window of messages: newest page, [before] / [after] a time, around [focusMessageId], or one thread.
+  Future<ChatMessagePage> getChatMessageWindow(
+    String roomId, {
+    int limit = 50,
+    String? before,
+    String? after,
+    String? threadRoot,
+    String? focusMessageId,
+  }) async {
+    final env = await _send('GET', '/api/chat/rooms/$roomId/messages', query: {
+      'limit': '$limit',
+      if (before != null && before.isNotEmpty) 'before': before,
+      if (after != null && after.isNotEmpty) 'after': after,
+      if (threadRoot != null && threadRoot.isNotEmpty) 'thread_root': threadRoot,
+      if (focusMessageId != null && focusMessageId.isNotEmpty) 'focus_message_id': focusMessageId,
+    });
+    return ChatMessagePage.fromData(env['data'], limit: limit);
+  }
+
+  /// One message (member only) — link previews of internal message links.
+  Future<Map<String, dynamic>> getChatMessage(String roomId, String messageId) async =>
+      _dataMap(await _send('GET', '/api/chat/rooms/$roomId/messages/$messageId'));
+
+  Future<Map<String, dynamic>> getChatRoom(String roomId) async => _dataMap(await _send('GET', '/api/chat/rooms/$roomId'));
+
+  /// Group DM (2–8 other people), found or created: `POST /rooms/mpim {user_ids}`.
+  Future<Map<String, dynamic>> createChatMpim(List<String> userIds) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/mpim', data: {'user_ids': userIds.map(int.tryParse).whereType<int>().toList()}));
+
+  /// My per-room settings: muted, notify level (`all` / `mentions` / `none`), hidden from the list.
+  Future<Map<String, dynamic>> setChatRoomPrefs(String roomId, {bool? muted, String? notifyLevel, bool? hidden}) async =>
+      _dataMap(await _send('PATCH', '/api/chat/rooms/$roomId/me', data: {
+        if (muted != null) 'muted': muted,
+        if (notifyLevel != null) 'notify_level': notifyLevel,
+        if (hidden != null) 'hidden': hidden,
+      }));
+
+  /// Mark unread from [messageId] on → `{room_id, last_read_message_id, unread_count}`.
+  Future<Map<String, dynamic>> markChatUnread(String roomId, String messageId) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/unread', data: {'message_id': _chatId(messageId)}));
+
+  Future<void> markChatThreadRead(String roomId, String rootId) async {
+    await _send('POST', '/api/chat/rooms/$roomId/threads/$rootId/read');
+  }
+
+  Future<Map<String, dynamic>> setChatThreadFollow(String roomId, String rootId, {required bool follow}) async =>
+      _dataMap(await _send(follow ? 'POST' : 'DELETE', '/api/chat/rooms/$roomId/threads/$rootId/follow'));
+
+  /// `{threads_unread, activity_unread, activity_last_seen_at}`.
+  Future<Map<String, dynamic>> getChatBadges() async => _dataMap(await _send('GET', '/api/chat/badges'));
+
+  /// Mentions, thread replies, reactions on my messages, channel invites (newest first).
+  Future<List<Map<String, dynamic>>> getChatActivity({String? before, int limit = 40}) async {
+    final env = await _send('GET', '/api/chat/activity', query: {'limit': '$limit', if (before != null) 'before': before});
+    return extractMapList(env['data']);
+  }
+
+  Future<void> markChatActivitySeen() async {
+    await _send('POST', '/api/chat/activity/seen');
+  }
+
+  Future<List<Map<String, dynamic>>> getChatMentions({String? before, int limit = 40}) async {
+    final env = await _send('GET', '/api/chat/mentions', query: {'limit': '$limit', if (before != null) 'before': before});
+    return extractMapList(env['data']);
+  }
+
+  /// Saved for later: [state] `open` (default) or `completed`. Items `{message_id, saved_at, completed_at?, message}`.
+  Future<List<Map<String, dynamic>>> getChatSaved({String state = 'open', int limit = 50}) async {
+    final env = await _send('GET', '/api/chat/saved', query: {'state': state, 'limit': '$limit'});
+    return extractMapList(env['data']);
+  }
+
+  Future<void> unsaveChatMessage(String messageId) async {
+    await _send('DELETE', '/api/chat/saved/$messageId');
+  }
+
+  Future<void> setChatSavedCompleted(String messageId, {required bool completed}) async {
+    await _send('PATCH', '/api/chat/saved/$messageId', data: {'completed': completed});
+  }
+
+  /// "Remind me" at [remindAt] (sent as UTC ISO).
+  Future<Map<String, dynamic>> remindChatMessage(String roomId, String messageId, DateTime remindAt, {String? note}) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/messages/$messageId/remind', data: {
+        'remind_at': remindAt.toUtc().toIso8601String(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        'source_ui': 'camp',
+      }));
+
+  Future<List<Map<String, dynamic>>> getChatReminders() async {
+    final env = await _send('GET', '/api/chat/reminders');
+    return extractMapList(env['data']);
+  }
+
+  Future<void> deleteChatReminder(String id) async {
+    await _send('DELETE', '/api/chat/reminders/$id');
+  }
+
+  /// Threads I am in: `{room_id, thread_root_id, reply_count, unread_count, last_reply, root?, ...}`.
+  Future<List<Map<String, dynamic>>> getChatMyThreads({int limit = 30}) async {
+    final env = await _send('GET', '/api/chat/my-threads', query: {'limit': '$limit'});
+    return extractMapList(env['data']);
+  }
+
+  /// `{sections: [{id, name, emoji, room_ids, collapsed}], collapsed_builtin, show_unreads, sort}`.
+  Future<Map<String, dynamic>> getChatSidebar() async => _dataMap(await _send('GET', '/api/chat/sidebar'));
+
+  Future<Map<String, dynamic>> saveChatSidebar(Map<String, dynamic> config) async => _dataMap(await _send('PUT', '/api/chat/sidebar', data: config));
+
+  Future<List<Map<String, dynamic>>> browseChatChannels({String? q}) async {
+    final env = await _send('GET', '/api/chat/channels/browse', query: {if (q != null && q.trim().isNotEmpty) 'q': q.trim()});
+    return extractMapList(env['data']);
+  }
+
+  Future<void> joinChatChannel(String roomId) async {
+    await _send('POST', '/api/chat/rooms/$roomId/join');
+  }
+
+  Future<void> leaveChatRoom(String roomId) async {
+    await _send('POST', '/api/chat/rooms/$roomId/leave');
+  }
+
+  Future<Map<String, dynamic>> setChatRoomArchived(String roomId, {required bool archived}) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/${archived ? 'archive' : 'unarchive'}'));
+
+  /// Rename / topic / description (room admins).
+  Future<Map<String, dynamic>> updateChatRoom(String roomId, {String? name, String? topic, String? description}) async =>
+      _dataMap(await _send('PUT', '/api/chat/rooms/$roomId', data: {
+        if (name != null) 'name': name,
+        if (topic != null) 'topic': topic,
+        if (description != null) 'description': description,
+      }));
+
+  Future<void> removeChatRoomMember(String roomId, String userId) async {
+    await _send('DELETE', '/api/chat/rooms/$roomId/members/$userId');
+  }
+
+  /// [role] `admin` or `member`.
+  Future<void> setChatMemberRole(String roomId, String userId, String role) async {
+    await _send('PATCH', '/api/chat/rooms/$roomId/members/$userId', data: {'role': role == 'admin' ? 'admin' : 'member'});
+  }
+
+  Future<List<Map<String, dynamic>>> getChatBookmarks(String roomId) async {
+    final env = await _send('GET', '/api/chat/rooms/$roomId/bookmarks');
+    return extractMapList(env['data']);
+  }
+
+  Future<Map<String, dynamic>> addChatBookmark(String roomId, {required String url, String? title}) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/bookmarks', data: {'url': url, if (title != null && title.trim().isNotEmpty) 'title': title.trim()}));
+
+  Future<void> deleteChatBookmark(String roomId, String bookmarkId) async {
+    await _send('DELETE', '/api/chat/rooms/$roomId/bookmarks/$bookmarkId');
+  }
+
+  /// Room canvas `{room_id, title, body (markdown), updated_at?}`.
+  Future<Map<String, dynamic>> getChatCanvas(String roomId) async => _dataMap(await _send('GET', '/api/chat/rooms/$roomId/canvas'));
+
+  Future<Map<String, dynamic>> saveChatCanvas(String roomId, {required String body, String? title}) async =>
+      _dataMap(await _send('PUT', '/api/chat/rooms/$roomId/canvas', data: {'body': body, if (title != null) 'title': title}));
+
+  /// My pending (and failed) scheduled messages; [roomId] narrows to one room.
+  Future<List<Map<String, dynamic>>> getChatScheduled({String? roomId}) async {
+    final env = await _send('GET', '/api/chat/scheduled', query: {if (roomId != null) 'room_id': roomId});
+    return extractMapList(env['data']);
+  }
+
+  Future<Map<String, dynamic>> scheduleChatMessage(
+    String roomId, {
+    required String body,
+    required DateTime sendAt,
+    List<int>? mentionIds,
+    String? replyToId,
+    String? threadRootId,
+    List<Map<String, dynamic>>? attachments,
+  }) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/scheduled', data: {
+        'body': body,
+        'send_at': sendAt.toUtc().toIso8601String(),
+        if (mentionIds != null && mentionIds.isNotEmpty) 'mention_user_ids': mentionIds,
+        if (replyToId != null) 'reply_to_id': _chatId(replyToId),
+        if (threadRootId != null) 'thread_root_id': _chatId(threadRootId),
+        if (attachments != null && attachments.isNotEmpty) 'attachments': attachments,
+        'source_ui': 'camp',
+      }));
+
+  Future<Map<String, dynamic>> updateChatScheduled(String id, {String? body, DateTime? sendAt}) async =>
+      _dataMap(await _send('PATCH', '/api/chat/scheduled/$id', data: {
+        if (body != null) 'body': body,
+        if (sendAt != null) 'send_at': sendAt.toUtc().toIso8601String(),
+      }));
+
+  Future<void> deleteChatScheduled(String id) async {
+    await _send('DELETE', '/api/chat/scheduled/$id');
+  }
+
+  Future<Map<String, dynamic>> sendChatScheduledNow(String id) async => _dataMap(await _send('POST', '/api/chat/scheduled/$id/send-now'));
+
+  /// Server-synced drafts `{room_id, thread_root_id, body, updated_at}` (this business).
+  Future<List<Map<String, dynamic>>> getChatDrafts() async {
+    final env = await _send('GET', '/api/chat/drafts');
+    return extractMapList(env['data']);
+  }
+
+  /// Empty [body] clears the draft.
+  Future<void> putChatDraft(String roomId, String body, {String? threadRootId}) async {
+    await _send('PUT', '/api/chat/rooms/$roomId/draft', data: {'body': body, if (threadRootId != null) 'thread_root_id': _chatInt(threadRootId) ?? threadRootId});
+  }
+
+  Future<void> deleteChatDraft(String roomId, {String? threadRootId}) async {
+    await _send('DELETE', '/api/chat/rooms/$roomId/draft', query: {if (threadRootId != null) 'thread_root_id': threadRootId});
+  }
+
+  /// Presence of everyone `{user_id: {status, status_emoji, status_message, status_expires_at, dnd_until}}`.
+  Future<Map<String, dynamic>> getPresence() async {
+    final d = _dataMap(await _send('GET', '/api/presence'));
+    return asStringKeyedMap(d['presence']) ?? <String, dynamic>{};
+  }
+
+  /// Sets my presence: [status] `online` / `away`, custom status and do-not-disturb (null clears).
+  Future<Map<String, dynamic>> setPresence({
+    String status = 'online',
+    String? statusEmoji,
+    String? statusMessage,
+    DateTime? statusExpiresAt,
+    DateTime? dndUntil,
+  }) async =>
+      _dataMap(await _send('PUT', '/api/presence', data: {
+        'status': status,
+        'status_emoji': statusEmoji,
+        'status_message': statusMessage ?? '',
+        'status_expires_at': statusExpiresAt?.toUtc().toIso8601String(),
+        'dnd_until': dndUntil?.toUtc().toIso8601String(),
+      }));
 
   Future<void> forgotPassword(String email) async {
     await _send('POST', '/api/auth/forgot', data: {'email': email, 'locale': 'th'});

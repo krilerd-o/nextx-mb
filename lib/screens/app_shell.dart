@@ -19,7 +19,7 @@ import 'ai/assistant/ai_assistant_screen.dart';
 import 'auth/qr_login_scan_screen.dart';
 import 'approvals/approvals_screen.dart';
 import 'calendar/calendar_home_screen.dart';
-import 'chat/chat_home_screen.dart';
+import 'chat/chat_shell_screen.dart';
 import 'commerce/commerce_home_screen.dart';
 import 'crm/crm_home_screen.dart';
 import 'crm/entity_list_screen.dart';
@@ -57,7 +57,7 @@ Widget shellTabScreen(String id) {
     case 'calendar':
       return const CalendarHomeScreen();
     case 'chat':
-      return const ChatHomeScreen();
+      return const ChatShellScreen();
     case 'mail':
       return const MailHomeScreen();
     case 'workspace':

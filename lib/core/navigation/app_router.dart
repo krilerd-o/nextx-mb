@@ -17,7 +17,7 @@ import '../../screens/commerce/commerce_home_screen.dart';
 import '../../screens/app_shell.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/calendar/calendar_home_screen.dart';
-import '../../screens/chat/chat_home_screen.dart';
+import '../../screens/chat/chat_shell_screen.dart';
 import '../../screens/crm/crm_home_screen.dart';
 import '../../screens/fsm/fsm_home_screen.dart';
 import '../../screens/crm/field_gallery_screen.dart';
@@ -304,7 +304,7 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: AppRoutes.chatHome,
-        builder: (_, _) => const ChatHomeScreen(),
+        builder: (_, _) => const ChatShellScreen(),
       ),
       GoRoute(
         path: AppRoutes.aiChat,
@@ -456,7 +456,11 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: '/chat/:roomId',
-        builder: (_, state) => ChatByIdLoader(roomId: state.pathParameters['roomId'] ?? ''),
+        builder: (_, state) => ChatByIdLoader(
+          roomId: state.pathParameters['roomId'] ?? '',
+          messageId: state.uri.queryParameters['mid'],
+          threadRootId: state.uri.queryParameters['thread'],
+        ),
       ),
     ],
   );
