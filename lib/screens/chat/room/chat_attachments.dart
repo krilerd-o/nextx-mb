@@ -10,6 +10,7 @@ import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/i18n.dart';
 import '../../../widgets/nx_attachments.dart' show openNxImageViewer;
+import 'chat_file_viewer.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_media.dart';
 
@@ -311,10 +312,7 @@ class ChatFileCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          final uri = Uri.tryParse(url);
-          if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
-        },
+        onTap: () => openChatFile(context, url: url, name: name, mime: attachment['mime_type']?.toString()),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
