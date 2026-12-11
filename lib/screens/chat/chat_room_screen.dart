@@ -15,6 +15,7 @@ import '../../core/menu_access.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
+import '../../services/chat_outbox.dart';
 import '../../services/chat_presence.dart';
 import '../../services/realtime_service.dart';
 import '../../services/unread_service.dart';
@@ -63,6 +64,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final Map<String, String> _typing = {};
   final Map<String, Timer> _typingExpiry = {};
   StreamSubscription<RealtimeEvent>? _sub;
+  StreamSubscription<({String clientMsgId, String roomId, Map<String, dynamic> message})>? _outboxSub;
   Timer? _typingDebounce;
   bool _iAmTyping = false;
   bool _loading = true;
@@ -86,11 +88,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _awayFromBottom = false;
   int _newWhileAway = 0;
 
+  /// A window around an older message is open (deep link / jump): newer pages load on the way down.
+  bool _hasNewer = false;
+  bool _loadingNewer = false;
+
+  /// "Mark unread" was used: stop marking read while reading on, until I send or reopen.
+  bool _noMarkRead = false;
+
+  /// "↑ N new messages" pill: shown while the "New" divider is above the screen.
+  bool _unreadPillHidden = false;
+  bool _dividerOnScreen = false;
+  bool? _dividerAbove;
+  final _dividerKey = GlobalKey();
+  final _listAreaKey = GlobalKey();
+
   /// Upload progress text ("ส่งไฟล์ 1/3").
   String? _uploading;
 
   String get _id => strId(widget.room['id']);
   String? get _me => context.read<AppConfig>().session.userId;
+  String get _scope => context.read<AppConfig>().businessScope;
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _isThread => widget.threadRoot != null;
 
@@ -122,6 +139,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
     _draftApi = _api;
     _sub = RealtimeService.instance.events.listen(_onEvent);
+    // Messages kept on the phone (typed offline / app closed mid-send) come back and go out again.
+    ChatOutbox.instance.attach(_api, _scope);
+    _outboxSub = ChatOutbox.instance.sent.listen(_onOutboxSent);
+    unawaited(_restoreOutbox());
     _scroll.addListener(_onScroll);
     _controller.addListener(_onTextChanged);
     _load();
@@ -138,6 +159,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _outboxSub?.cancel();
     _typingDebounce?.cancel();
     // A pending draft sync goes out now (the composer saves on dispose, before this).
     _draftSync?.cancel();
@@ -175,6 +197,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         }
         final nearBottom = _isNearBottom();
         final fresh = !_messages.any((m) => '${m['id']}' == '${e.data['id']}');
+        if (_hasNewer) {
+          if (fresh && !isOwnChatMessage(e.data, _me)) setState(() => _newWhileAway++);
+          return;
+        }
         setState(() {
           _messages = upsertChatMessage(_messages, fillChatSender(e.data, _messages));
           if (fresh && !nearBottom && !isOwnChatMessage(e.data, _me)) _newWhileAway++;
@@ -247,25 +273,69 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _onScroll() {
+    _checkDivider();
     final away = _scroll.hasClients && _scroll.offset > 400;
     if (away != _awayFromBottom) {
       setState(() {
         _awayFromBottom = away;
-        if (!away) _newWhileAway = 0;
+        if (!away && !_hasNewer) _newWhileAway = 0;
       });
     }
     if (_isThread) return;
     if (_scroll.hasClients && _scroll.position.maxScrollExtent - _scroll.offset < 80 && !_loadingOlder && _hasOlder && !_loading) _loadOlder();
+    if (_scroll.hasClients && _scroll.offset < 80 && _hasNewer && !_loadingNewer && !_loading) _loadNewer();
+  }
+
+  /// Is the "New" divider on screen right now? (the unread pill shows while it is above)
+  void _checkDivider() {
+    if (!mounted) return;
+    var on = false;
+    var above = _dividerAbove;
+    final box = _dividerKey.currentContext?.findRenderObject();
+    final area = _listAreaKey.currentContext?.findRenderObject();
+    if (box is RenderBox && area is RenderBox && box.attached && box.hasSize && area.hasSize) {
+      final top = box.localToGlobal(Offset.zero, ancestor: area).dy;
+      on = top + box.size.height > 0 && top < area.size.height;
+      above = top + box.size.height <= 0;
+    } else if (area is RenderBox && area.hasSize && _firstUnreadId != null) {
+      // not built (far off screen): it is older than what is shown
+      above ??= true;
+    }
+    if (on != _dividerOnScreen || above != _dividerAbove) {
+      setState(() {
+        _dividerOnScreen = on;
+        _dividerAbove = above;
+      });
+    }
   }
 
   void _markRead(String messageId) {
+    // Not while an older window is open (it would move my read point back) or after "mark unread".
+    if (_noMarkRead || _hasNewer) return;
     RealtimeService.instance.markRead(_id, messageId);
     _api.markChatRead(_id, messageId).catchError((Object e) => debugPrint('[chat] mark read: $e'));
     ChatUnread.instance.refreshSoon();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool focus = true}) async {
+    final focusId = focus ? widget.focusMessageId : null;
     try {
+      if (focusId != null && !_isThread) {
+        // Deep link to a message: open the window around it (it may be far back).
+        final page = await _api.getChatMessageWindow(_id, limit: 50, focusMessageId: focusId);
+        if (!mounted) return;
+        setState(() {
+          _messages = page.items;
+          _readers = page.readers;
+          _loading = false;
+          _hasOlder = page.hasMoreBefore;
+          _hasNewer = page.hasMoreAfter;
+        });
+        if (!_hasNewer && page.items.isNotEmpty) _markRead('${page.items.last['id']}');
+        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpTo(focusId));
+        _loadPins();
+        return;
+      }
       if (_isThread) {
         final list = await _api.getChatThread(_id, _threadId!);
         if (!mounted) return;
@@ -285,6 +355,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _readers = page.readers;
         _loading = false;
         _hasOlder = list.length >= 50;
+        _hasNewer = false;
         if (_unreadOnOpen > 0 && list.isNotEmpty) {
           final others = [for (final m in list) if (!isOwnChatMessage(m, _me)) m];
           final i = others.length - _unreadOnOpen;
@@ -293,7 +364,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       });
       final lastId = list.isEmpty ? null : list.last['id']?.toString();
       if (lastId != null) _markRead(lastId);
-      if (widget.focusMessageId != null) {
+      if (focus && widget.focusMessageId != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _jumpTo(widget.focusMessageId!));
       } else {
         _scrollToBottom(jump: true);
@@ -322,7 +393,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final list = _isThread ? await _api.getChatThread(_id, _threadId!) : (await _api.getChatMessagesPage(_id, limit: 50)).items;
       if (!mounted) return;
       var merged = _messages;
+      final known = {for (final m in merged) '${m['id']}'};
       for (final m in list) {
+        // While an older window is open only refresh what is on screen.
+        if (_hasNewer && !known.contains('${m['id']}')) continue;
         merged = upsertChatMessage(merged, m);
       }
       setState(() => _messages = merged);
@@ -353,6 +427,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  Future<void> _loadNewer() async {
+    if (_messages.isEmpty) return;
+    setState(() => _loadingNewer = true);
+    try {
+      final page = await _api.getChatMessageWindow(_id, limit: 50, after: _messages.last['created_at']?.toString());
+      if (!mounted) return;
+      var merged = _messages;
+      for (final m in page.items) {
+        merged = upsertChatMessage(merged, m);
+      }
+      setState(() {
+        _messages = merged;
+        _hasNewer = page.hasMoreAfter && page.items.isNotEmpty;
+        _loadingNewer = false;
+        if (!_hasNewer) _newWhileAway = 0;
+      });
+      if (!_hasNewer && merged.isNotEmpty) _markRead('${merged.last['id']}');
+    } catch (e) {
+      if (mounted) setState(() => _loadingNewer = false);
+    }
+  }
+
+  /// "↓": back to the newest messages (reloads when an older window is open).
+  Future<void> _toLatest() async {
+    setState(() => _newWhileAway = 0);
+    if (_hasNewer) {
+      setState(() => _loading = true);
+      await _load(focus: false);
+      return;
+    }
+    _scrollToBottom();
+  }
+
   void _snack(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -361,9 +468,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _jumpTo(String id) async {
+    var index = _messages.indexWhere((m) => '${m['id']}' == id);
+    if (index < 0 && !_isThread) {
+      // Not loaded: open the window around it.
+      try {
+        setState(() => _loading = true);
+        final page = await _api.getChatMessageWindow(_id, limit: 50, focusMessageId: id);
+        if (!mounted) return;
+        setState(() {
+          if (page.items.any((m) => '${m['id']}' == id)) {
+            _messages = page.items;
+            _readers = page.readers;
+            _hasOlder = page.hasMoreBefore;
+            _hasNewer = page.hasMoreAfter;
+          }
+          _loading = false;
+        });
+      } catch (e) {
+        if (mounted) setState(() => _loading = false);
+      }
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      index = _messages.indexWhere((m) => '${m['id']}' == id);
+    }
     // The list only builds what is near the screen: bring a far message's row into the
     // built range first (estimate from its position, a few passes), then reveal it.
-    final index = _messages.indexWhere((m) => '${m['id']}' == id);
     for (var pass = 0; pass < 6 && index >= 0 && _keys[id]?.currentContext == null && _scroll.hasClients; pass++) {
       final pos = _scroll.position;
       final fromBottom = (_messages.length - 1 - index) / (_messages.length <= 1 ? 1 : _messages.length - 1);
@@ -374,7 +503,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (!mounted) return;
     }
     final ctx = _keys[id]?.currentContext;
-    if (ctx == null) {
+    if (ctx == null || !ctx.mounted) {
       _snack('ข้อความนี้อยู่ก่อนหน้า — เลื่อนขึ้นเพื่อดู');
       return;
     }
@@ -402,6 +531,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         });
         _controller.clear();
       } else {
+        _noMarkRead = false;
+        if (_hasNewer) await _toLatest();
+        if (!mounted) return;
         final enc = chatEncodeMentions(text, mentions);
         final reply = _replyTo;
         // Shows at once (clock); the server copy replaces it. On failure it
@@ -417,6 +549,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           'reply_to_id': reply?['id']?.toString(),
           'attachments': attachments ?? const <Map<String, dynamic>>[],
           'also_to_channel': _isThread && _alsoToChannel,
+          'room_id': _id,
+          'thread_root_id': _threadId,
+          'source_ui': widget.sourceUi,
+          'scope': _scope,
         };
         setState(() {
           _pending.add(local);
@@ -424,6 +560,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         });
         _controller.clear();
         _scrollToBottom();
+        // Kept on the phone until the server has it (survives an app restart).
+        await ChatOutbox.instance.save(local);
         await _deliver(local, reply: reply);
       }
     } catch (e) {
@@ -435,18 +573,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   Future<void> _deliver(Map<String, dynamic> local, {Map<String, dynamic>? reply}) async {
     try {
-      final atts = (local['attachments'] as List).cast<Map<String, dynamic>>();
-      final sent = await _api.postChatMessage(
-        _id,
-        '${local['body']}',
-        attachments: atts.isEmpty ? null : atts,
-        replyToId: local['reply_to_id'] as String?,
-        threadRootId: _threadId,
-        mentionIds: (local['mention_ids'] as List?)?.cast<int>(),
-        sourceUi: widget.sourceUi,
-        alsoToChannel: local['also_to_channel'] == true,
-        clientMsgId: local['client_msg_id'] as String?,
-      );
+      final sent = await ChatOutbox.instance.send(_api, local);
       if (!mounted) return;
       setState(() {
         _pending.removeWhere((p) => p['_local_id'] == local['_local_id']);
@@ -458,14 +585,52 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        local['_status'] = 'failed';
+        // No network: it stays queued and goes out by itself when the phone is back online.
+        local['_status'] = ChatOutbox.isNetworkError(e) ? 'queued' : 'failed';
         local['_error'] = formatApiError(e);
       });
     }
   }
 
+  /// Kept messages of this room (from before the app restarted) back in the list, then resent.
+  Future<void> _restoreOutbox() async {
+    final kept = await ChatOutbox.instance.forRoom(_scope, _id, threadRootId: _threadId);
+    if (!mounted || kept.isEmpty) return;
+    final fresh = <Map<String, dynamic>>[];
+    setState(() {
+      for (final k in kept) {
+        if (_pending.any((p) => p['client_msg_id'] == k['client_msg_id'])) continue;
+        final local = <String, dynamic>{
+          ...k,
+          '_local_id': 'l${++_localSeq}',
+          '_status': k['refused'] == true ? 'failed' : 'sending',
+          'attachments': k['attachments'] is List ? [for (final a in k['attachments'] as List) if (a is Map) Map<String, dynamic>.from(a)] : const <Map<String, dynamic>>[],
+        };
+        _pending.add(local);
+        if (k['refused'] != true) fresh.add(local);
+      }
+    });
+    for (final local in fresh) {
+      if (!ChatOutbox.instance.isSending('${local['client_msg_id']}')) await _deliver(local);
+    }
+  }
+
+  /// A kept message of this room went out in the background (network back / reconnect).
+  void _onOutboxSent(({String clientMsgId, String roomId, Map<String, dynamic> message}) s) {
+    if (!mounted || s.roomId != _id) return;
+    final i = _pending.indexWhere((p) => p['client_msg_id'] == s.clientMsgId);
+    if (i < 0) return;
+    setState(() {
+      _pending.removeAt(i);
+      if (s.message['id'] != null && _belongsHere(s.message)) {
+        _messages = upsertChatMessage(_messages, fillChatSender({'user_id': _me, ...s.message}, _messages));
+      }
+    });
+  }
+
   Future<void> _retry(Map<String, dynamic> local) async {
     setState(() => local['_status'] = 'sending');
+    await ChatOutbox.instance.save({...local, 'refused': false});
     await _deliver(local);
   }
 
@@ -597,7 +762,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (m['deleted_at'] != null) return;
     final mine = isOwnChatMessage(m, _me);
     final text = chatPlainText(m['body']?.toString());
-    final action = await showChatMessageActions(context, mine: mine, pinned: _isPinned(m), hasText: text.isNotEmpty, canThread: !_isThread, canRemind: _v4);
+    final action = await showChatMessageActions(context, mine: mine, pinned: _isPinned(m), hasText: text.isNotEmpty, canThread: !_isThread, canRemind: _v4, canMarkUnread: !_isThread && !mine);
     if (action == null || !mounted) return;
     final id = '${m['id']}';
     switch (action) {
@@ -641,6 +806,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }
           case ChatActionKind.remind:
             await chatRemindMe(context, _api, _id, m);
+          case ChatActionKind.markUnread:
+            try {
+              final st = await _api.markChatUnread(_id, id);
+              if (!mounted) return;
+              _markedUnread(id, st);
+              _snack('ทำเครื่องหมายยังไม่อ่านแล้ว');
+            } catch (e) {
+              _snack(formatApiError(e));
+            }
           case ChatActionKind.edit:
             setState(() {
               _editing = m;
@@ -660,6 +834,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }
         }
     }
+  }
+
+  /// "Mark unread" from [messageId] on: stay in the room, move the "New" divider to just before
+  /// it, stop marking read while reading on (until I send or open the room again), and refresh
+  /// the unread badges.
+  void _markedUnread(String messageId, Map<String, dynamic> st) {
+    _noMarkRead = true;
+    setState(() {
+      _firstUnreadId = messageId;
+      _unreadPillHidden = false;
+      _dividerOnScreen = true; // it is next to the message I just pressed
+    });
+    ChatUnread.instance.refreshSoon();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkDivider());
+  }
+
+  /// Unread messages from the "New" divider down (not mine, not deleted).
+  int _unreadFromDivider() {
+    final i = _messages.indexWhere((m) => '${m['id']}' == _firstUnreadId);
+    if (i < 0) return _unreadOnOpen;
+    return _messages.skip(i).where((m) => !isOwnChatMessage(m, _me) && m['deleted_at'] == null).length;
   }
 
   Future<void> _react(Map<String, dynamic> m, String emoji) async {
@@ -791,7 +986,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Widget _pendingRow(Map<String, dynamic> p) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final failed = p['_status'] == 'failed';
+    final queued = p['_status'] == 'queued';
+    final failed = p['_status'] == 'failed' || queued;
     final atts = (p['attachments'] as List?) ?? const [];
     final text = '${p['display'] ?? ''}'.trim().isEmpty && atts.isNotEmpty ? tr('ไฟล์แนบ ${atts.length} ไฟล์') : '${p['display']}';
     return Padding(
@@ -815,9 +1011,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ])
         else
           Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Icon(NxI.warningCircle, size: 14, color: cs.error),
+            Icon(queued ? NxI.clock : NxI.warningCircle, size: 14, color: queued ? cs.onSurfaceVariant : cs.error),
             const SizedBox(width: 4),
-            Text(tr('ส่งไม่สำเร็จ'), style: theme.textTheme.labelSmall?.copyWith(color: cs.error)),
+            Text(
+              tr(queued ? 'ยังไม่ได้ส่ง — จะส่งเองเมื่อออนไลน์' : 'ส่งไม่สำเร็จ'),
+              key: queued ? ValueKey('chat-queued-${p['_local_id']}') : null,
+              style: theme.textTheme.labelSmall?.copyWith(color: queued ? cs.onSurfaceVariant : cs.error),
+            ),
             TextButton(
               key: ValueKey('chat-retry-${p['_local_id']}'),
               style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
@@ -827,7 +1027,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             TextButton(
               key: ValueKey('chat-discard-${p['_local_id']}'),
               style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: cs.onSurfaceVariant),
-              onPressed: () => setState(() => _pending.remove(p)),
+              onPressed: () {
+                setState(() => _pending.remove(p));
+                ChatOutbox.instance.remove('${p['client_msg_id']}');
+              },
               child: Text(tr('ลบ')),
             ),
           ]),
@@ -996,17 +1199,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ]),
           );
         case _ChatRowKind.unread:
-          return Padding(
-            key: const ValueKey('chat-unread-divider'),
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Row(children: [
-              Expanded(child: Divider(color: cs.error.withValues(alpha: 0.6))),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(tr('ข้อความใหม่'), style: theme.textTheme.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700)),
-              ),
-              Expanded(child: Divider(color: cs.error.withValues(alpha: 0.6))),
-            ]),
+          return KeyedSubtree(
+            key: _dividerKey,
+            child: Padding(
+              key: const ValueKey('chat-unread-divider'),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                Expanded(child: Divider(color: cs.error.withValues(alpha: 0.6))),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(tr('ข้อความใหม่'), style: theme.textTheme.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700)),
+                ),
+                Expanded(child: Divider(color: cs.error.withValues(alpha: 0.6))),
+              ]),
+            ),
           );
         case _ChatRowKind.pending:
           return _pendingRow(row.message!);
@@ -1072,7 +1278,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
     }
 
-    final all = [if (_loadingOlder) const _ChatRow.loader(), ...rows];
+    final all = [if (_loadingOlder) const _ChatRow.loader(), ...rows, if (_loadingNewer) const _ChatRow.loader('below')];
+    if (_firstUnreadId != null && !_unreadPillHidden) WidgetsBinding.instance.addPostFrameCallback((_) => _checkDivider());
     final rowIndex = {for (var i = 0; i < all.length; i++) all[i].id: i};
 
     return Scaffold(
@@ -1104,7 +1311,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           ),
         Expanded(
-          child: Stack(children: [
+          child: Stack(key: _listAreaKey, children: [
             Positioned.fill(
           child: _loading && _messages.isEmpty
               ? const NxSkeletonChat()
@@ -1135,14 +1342,59 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       },
                     ),
             ),
+            if (_loading && _messages.isNotEmpty) const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator(minHeight: 2)),
+            // The first unread message is above the screen: one tap up to it.
+            if (_firstUnreadId != null && !_unreadPillHidden && !_dividerOnScreen && _dividerAbove == true && !_isThread)
+              Positioned(
+                top: 10,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Material(
+                    key: const ValueKey('chat-jump-unread'),
+                    color: cs.primary,
+                    elevation: 2,
+                    shape: const StadiumBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      InkWell(
+                        onTap: () {
+                          setState(() => _unreadPillHidden = true);
+                          _jumpTo(_firstUnreadId!);
+                        },
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(NxI.arrowUp, size: 16, color: cs.onPrimary),
+                              const SizedBox(width: 6),
+                              Text(tr('${_unreadFromDivider()} ข้อความใหม่'), style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        key: const ValueKey('chat-jump-unread-dismiss'),
+                        onTap: () => setState(() => _unreadPillHidden = true),
+                        child: Semantics(
+                          button: true,
+                          label: tr('ปิด'),
+                          child: SizedBox(width: 40, height: 44, child: Icon(NxI.x, size: 16, color: cs.onPrimary)),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
             // Reading history: one tap back to the newest message (+ how many arrived).
             Positioned(
               right: 12,
               bottom: 12,
               child: AnimatedScale(
-                scale: _awayFromBottom ? 1 : 0,
+                scale: _awayFromBottom || _hasNewer ? 1 : 0,
                 duration: const Duration(milliseconds: 180),
-                child: _awayFromBottom
+                child: _awayFromBottom || _hasNewer
                     ? Material(
                         key: const ValueKey('chat-jump-latest'),
                         color: cs.surfaceContainerHighest,
@@ -1150,10 +1402,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         shape: const StadiumBorder(),
                         child: InkWell(
                           customBorder: const StadiumBorder(),
-                          onTap: () {
-                            setState(() => _newWhileAway = 0);
-                            _scrollToBottom();
-                          },
+                          onTap: _toLatest,
                           child: Padding(
                             padding: EdgeInsets.symmetric(horizontal: _newWhileAway > 0 ? 14 : 10, vertical: 10),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1218,10 +1467,9 @@ enum _ChatRowKind { loader, day, bubble, callSummary, callLog, receipt, unread, 
 
 /// One row of the message list (built lazily).
 class _ChatRow {
-  const _ChatRow.loader()
+  const _ChatRow.loader([this.day])
       : kind = _ChatRowKind.loader,
         message = null,
-        day = null,
         seen = 0,
         showName = false,
         showAvatar = false;
@@ -1269,7 +1517,7 @@ class _ChatRow {
 
   /// Stable per row, so rows keep their state when older pages arrive.
   String get id => switch (kind) {
-        _ChatRowKind.loader => 'loader',
+        _ChatRowKind.loader => 'loader:$day',
         _ChatRowKind.day => 'day:$day',
         _ChatRowKind.receipt => 'receipt',
         _ChatRowKind.unread => 'unread',

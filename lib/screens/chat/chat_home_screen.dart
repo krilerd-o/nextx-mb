@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/chat_blocks.dart' show chatRememberRooms;
 import '../../core/app_config.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_list_filter.dart';
@@ -10,6 +11,7 @@ import '../../core/i18n.dart';
 import '../../core/nx_breakpoint.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/nx_swr_cache.dart';
+import '../../services/chat_outbox.dart';
 import '../../services/api_client.dart';
 import '../../services/chat_presence.dart';
 import '../../services/realtime_service.dart';
@@ -76,6 +78,8 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   @override
   void initState() {
     super.initState();
+    // Chat messages kept on the phone go out again (network back / app restarted).
+    ChatOutbox.instance.attach(_api, context.read<AppConfig>().businessScope);
     // New messages anywhere → refresh the list (debounced for bursts). The
     // server sends `new_message` only to the room on screen; other rooms show
     // up as a chat `notification`, and `room_updated` covers new / renamed rooms.
@@ -460,6 +464,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
           final all = [for (final r in loaded) {...r, ...?_overrides['${r['id']}']}];
           if (_mentions.isNotEmpty) _mentionCounts = chatUnreadMentionCounts(_mentions, all);
           _rooms = all;
+          chatRememberRooms(all, chatRoomTitle);
           final rooms = applyChatListQuery(all, _q, me: me, mentionCounts: _mentionCounts);
           final starred = [for (final r in rooms) if (r['starred'] == true) r];
           final rest = [for (final r in rooms) if (r['starred'] != true) r];

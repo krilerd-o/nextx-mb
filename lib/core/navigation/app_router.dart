@@ -547,7 +547,11 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: '/chat/:roomId',
-        builder: (_, state) => ChatByIdLoader(roomId: state.pathParameters['roomId'] ?? ''),
+        builder: (_, state) => ChatByIdLoader(
+          roomId: state.pathParameters['roomId'] ?? '',
+          focusMessageId: state.uri.queryParameters['mid'],
+          threadRootId: state.uri.queryParameters['thread'],
+        ),
       ),
       GoRoute(
         path: '/camp/:roomId',
@@ -555,6 +559,7 @@ GoRouter createAppRouter(AppConfig config) {
           roomId: state.pathParameters['roomId'] ?? '',
           camp: MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.camp),
           focusMessageId: state.uri.queryParameters['mid'],
+          threadRootId: state.uri.queryParameters['thread'],
         ),
       ),
     ],

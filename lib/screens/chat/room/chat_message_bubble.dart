@@ -11,7 +11,9 @@ import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_html_view.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_attachments.dart' show NxImageCaption;
+import '../../../core/chat_blocks.dart';
 import 'chat_attachments.dart';
+import 'chat_blocks_view.dart';
 import 'chat_rich.dart';
 import 'chat_v4.dart' show chatRecordLinksToHtml, chatRecordLinkTarget;
 
@@ -192,8 +194,15 @@ class ChatMessageBubble extends StatelessWidget {
     final html = body.isNotEmpty && chatBodyIsHtml(body);
     final rich = deleted || html ? null : parseChatRich(body, appHost: Uri.tryParse(context.read<AppConfig>().apiBaseUrl)?.host);
     final link = html ? chatLinks(body).firstOrNull : rich?.link;
-    final jumbo = (rich?.jumbo ?? 0) > 0 && atts.isEmpty && reply == null && fwd == null;
-    final onlyMedia = jumbo || (body.trim().isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null);
+    // Block Kit (Camp web rich text, Slack, integrations).
+    final meta = m['metadata'];
+    final parsed = deleted ? const <Map<String, dynamic>>[] : chatParseBlocks(m['blocks'] ?? (meta is Map ? meta['blocks'] : null), userName: nameOf);
+    // The body only repeats the rich_text blocks (sent as both): show the blocks only.
+    final dup = body.trim().isNotEmpty && chatBodyDuplicatesRichText(body, parsed);
+    // Edited after the blocks were set: the body is the current text, the rich_text is stale.
+    final blocks = edited && !dup ? [for (final b in parsed) if (b['type'] != 'rich_text') b] : parsed;
+    final jumbo = !dup && (rich?.jumbo ?? 0) > 0 && atts.isEmpty && reply == null && fwd == null;
+    final onlyMedia = jumbo || (body.trim().isEmpty && blocks.isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null);
     final created = DateTime.tryParse('${m['created_at'] ?? ''}');
     final fresh = created != null && DateTime.now().difference(created).inSeconds.abs() < 20;
     // Light theme: the page is surfaceContainerHighest, so incoming bubbles
@@ -228,6 +237,8 @@ class ChatMessageBubble extends StatelessWidget {
             Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.7), fontStyle: FontStyle.italic))
           else if (jumbo)
             ChatJumboEmoji(text: rich!.text, count: rich.jumbo, fresh: fresh)
+          else if (dup)
+            const SizedBox.shrink()
           else if (rich != null && rich.text.isNotEmpty)
             ChatRichText(text: rich.text, color: fg, onBubble: onBubble, me: me, style: theme.textTheme.bodyMedium)
           else if (html)
@@ -245,6 +256,7 @@ class ChatMessageBubble extends StatelessWidget {
                 await NxHtmlView.openExternal(url);
               },
             ),
+          if (blocks.isNotEmpty) ChatBlocks(blocks: blocks, fg: fg, onOpenUrl: NxHtmlView.openExternal),
           for (final r in rich?.records ?? const <ChatRecordRef>[]) ChatRecordCard(record: r),
           if (rich?.geo != null) ChatLocationCard(geo: rich!.geo!),
           if (atts.isNotEmpty)

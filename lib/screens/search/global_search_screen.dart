@@ -231,7 +231,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
               title: stripHtmlPreview(m['body']?.toString() ?? m['content']?.toString() ?? '', maxLen: 90),
               subtitle: [m['sender_name']?.toString() ?? '', thaiDate(m['created_at'], year: uiYear)].where((e) => e.isNotEmpty).join(' · '),
               icon: NxI.chatCircle,
-              open: m['room_id'] == null ? null : (c) => c.push(AppRoutes.chatRoom('${m['room_id']}')),
+              open: m['room_id'] == null ? null : (c) => c.push(AppRoutes.chatRoom('${m['room_id']}', mid: m['id']?.toString())),
             ),
         ];
       });

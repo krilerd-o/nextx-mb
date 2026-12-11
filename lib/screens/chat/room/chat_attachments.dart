@@ -14,6 +14,7 @@ import '../../../widgets/nx_attachments.dart' show NxImageCaption, openNxImageVi
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_markdown.dart' show NxCodeBlock;
 import '../../../widgets/nx_media.dart';
+import 'chat_file_viewer.dart';
 import 'chat_rich.dart' show ChatLinkCard;
 
 /// Attachments of one message: images as a grid, then videos, voice messages and files.
@@ -426,8 +427,7 @@ class ChatFileCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: () async {
           if (code != null) return showChatCodeFile(context, attachment);
-          final uri = Uri.tryParse(url);
-          if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+          await openChatFile(context, url: url, name: name, mime: attachment['mime_type']?.toString());
         },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),

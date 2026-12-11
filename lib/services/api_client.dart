@@ -143,6 +143,48 @@ class EntityListPage {
   }
 }
 
+/// One window of chat messages with the server's paging hints.
+class ChatMessagePage {
+  ChatMessagePage({
+    required this.items,
+    required this.readers,
+    required this.hasMoreBefore,
+    required this.hasMoreAfter,
+    this.myLastReadMessageId,
+    this.threadFollowing,
+  });
+
+  final List<Map<String, dynamic>> items;
+  final Map<String, List<String>> readers;
+  final bool hasMoreBefore;
+  final bool hasMoreAfter;
+  final String? myLastReadMessageId;
+  final bool? threadFollowing;
+
+  /// Older servers send no hints: a full page means there may be more before it.
+  factory ChatMessagePage.fromData(dynamic data, {int limit = 50}) {
+    final items = extractMapList(data);
+    final readers = <String, List<String>>{};
+    final map = data is Map ? data : const {};
+    final rr = map['read_receipts'];
+    if (rr is Map) {
+      rr.forEach((k, v) {
+        if (v is List) readers['$k'] = [for (final r in v) if (r is Map && r['user_id'] != null) '${r['user_id']}'];
+      });
+    }
+    bool? flag(String k) => map[k] is bool ? map[k] as bool : null;
+    final last = map['my_last_read_message_id'];
+    return ChatMessagePage(
+      items: items,
+      readers: readers,
+      hasMoreBefore: flag('has_more_before') ?? items.length >= limit,
+      hasMoreAfter: flag('has_more_after') ?? false,
+      myLastReadMessageId: last == null || '$last' == '0' ? null : '$last',
+      threadFollowing: flag('thread_following'),
+    );
+  }
+}
+
 class ApiClient {
   static const _zoneBusiness = #nxBusinessOverride;
 
@@ -3133,6 +3175,43 @@ class ApiClient {
   Future<void> setChatRoomMuted(String roomId, bool muted) async {
     await _send('PATCH', '/api/chat/rooms/$roomId/me', data: {'muted': muted});
   }
+
+  /// My per-room settings: muted, notify level (`all` / `mentions` / `none`).
+  Future<Map<String, dynamic>> setChatRoomPrefs(String roomId, {bool? muted, String? notifyLevel}) async =>
+      _dataMap(await _send('PATCH', '/api/chat/rooms/$roomId/me', data: {
+        'muted': ?muted,
+        'notify_level': ?notifyLevel,
+      }));
+
+  /// Mark unread from [messageId] on → `{room_id, last_read_message_id, unread_count}`.
+  Future<Map<String, dynamic>> markChatUnread(String roomId, String messageId) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/unread', data: {'message_id': int.tryParse(messageId) ?? messageId}));
+
+  /// One window of messages: newest page, [before] / [after] a time, around [focusMessageId], or one thread.
+  Future<ChatMessagePage> getChatMessageWindow(
+    String roomId, {
+    int limit = 50,
+    String? before,
+    String? after,
+    String? threadRoot,
+    String? focusMessageId,
+  }) async {
+    final env = await _send('GET', '/api/chat/rooms/$roomId/messages', query: {
+      'limit': '$limit',
+      if (before != null && before.isNotEmpty) 'before': before,
+      if (after != null && after.isNotEmpty) 'after': after,
+      if (threadRoot != null && threadRoot.isNotEmpty) 'thread_root': threadRoot,
+      if (focusMessageId != null && focusMessageId.isNotEmpty) 'focus_message_id': focusMessageId,
+    });
+    return ChatMessagePage.fromData(env['data'], limit: limit);
+  }
+
+  /// One message (member only).
+  Future<Map<String, dynamic>> getChatMessage(String roomId, String messageId) async =>
+      _dataMap(await _send('GET', '/api/chat/rooms/$roomId/messages/$messageId'));
+
+  /// Bytes of a chat attachment (for the in-app viewer).
+  Future<List<int>> downloadChatFile(String url) => _downloadBytes(url);
 
   Future<void> setChatRoomStarred(String roomId, bool starred) async {
     await _send(starred ? 'POST' : 'DELETE', '/api/chat/stars/$roomId');

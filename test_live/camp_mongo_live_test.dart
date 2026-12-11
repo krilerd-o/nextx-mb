@@ -9,6 +9,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nextx_mobile/core/chat_people_search.dart';
 import 'package:nextx_mobile/services/api_client.dart';
+import 'package:nextx_mobile/services/chat_outbox.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('people search and chat file links (live)', (tester) async {
@@ -48,6 +50,53 @@ void main() {
         expect(await status(urls.first.replaceFirst(RegExp(r'\?ft=.*'), '')), 401, reason: 'no token → 401');
       }
       http.close();
+    });
+  });
+
+  testWidgets('message window, mark unread, notify level, outbox resend (live)', (tester) async {
+    await tester.runAsync(() async {
+      HttpOverrides.global = null;
+      SharedPreferences.setMockInitialValues({});
+      final env = Platform.environment;
+      final token = File(env['QA_TOKEN_FILE']!).readAsStringSync().trim();
+      final room = env['QA_ROOM'] ?? '1';
+      final api = ApiClient()..attachSession(baseUrl: 'http://127.0.0.1:4000', accessToken: token, businessId: '1');
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+
+      final sent = [for (var i = 0; i < 4; i++) await api.postChatMessage(room, 'mobile window $stamp #$i')];
+      final mid = '${sent[1]['id']}';
+
+      // deep link: the window around an older message
+      final win = await api.getChatMessageWindow(room, focusMessageId: mid, limit: 3);
+      print('[window] focus=$mid → ${win.items.map((m) => m['id']).join(',')} before=${win.hasMoreBefore} after=${win.hasMoreAfter}');
+      expect(win.items.any((m) => '${m['id']}' == mid), isTrue);
+      expect(win.hasMoreAfter, isTrue, reason: 'two newer messages exist');
+      expect('${(await api.getChatMessage(room, mid))['id']}', mid);
+
+      // mark unread from the 2nd message on
+      final st = await api.markChatUnread(room, mid);
+      print('[unread] $st');
+      expect('${st['room_id']}', room);
+      expect(st.containsKey('unread_count'), isTrue);
+      await api.markChatRead(room, '${sent.last['id']}');
+
+      // per-room notify level, read back from the room list, then restored
+      final before = (await api.getChatRooms()).firstWhere((r) => '${r['id']}' == room)['notify_level'] ?? 'all';
+      await api.setChatRoomPrefs(room, notifyLevel: 'mentions');
+      final now = (await api.getChatRooms()).firstWhere((r) => '${r['id']}' == room)['notify_level'];
+      print('[notify] $before → $now');
+      expect(now, 'mentions');
+      await api.setChatRoomPrefs(room, notifyLevel: '$before');
+
+      // outbox: the kept message sent twice (answer lost, then resent after a restart) → one message
+      final item = {'client_msg_id': 'mb-live-outbox-$stamp', 'scope': 'live', 'room_id': room, 'body': 'mobile outbox $stamp', 'source_ui': 'camp'};
+      await ChatOutbox.instance.save(item);
+      final first = await ChatOutbox.instance.send(api, item);
+      await ChatOutbox.instance.save(item);
+      final again = await ChatOutbox.instance.send(api, item);
+      print('[outbox] ${first['id']} / ${again['id']}');
+      expect('${again['id']}', '${first['id']}');
+      expect(await ChatOutbox.instance.all(), isEmpty);
     });
   });
 }

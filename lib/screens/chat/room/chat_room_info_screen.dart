@@ -18,6 +18,7 @@ import '../../../services/chat_presence.dart';
 import '../chat_search_screen.dart';
 import '../home/chat_create.dart';
 import '../home/chat_list_widgets.dart';
+import 'chat_notify_level.dart';
 import 'chat_attachments.dart';
 import 'chat_message_bubble.dart';
 
@@ -234,6 +235,20 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
     }
   }
 
+  Future<void> _notifyLevel() async {
+    final level = await showChatNotifyLevelSheet(context, chatNotifyLevelOf(_room));
+    if (level == null || !mounted) return;
+    try {
+      await _api.setChatRoomPrefs(_id, notifyLevel: level);
+      if (!mounted) return;
+      setState(() => _room = {..._room, 'notify_level': level});
+      widget.onChanged?.call(_room);
+      _snack('ตั้งค่าการแจ้งเตือนแล้ว');
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
   Future<void> _addMember(List<Map<String, dynamic>> current) async {
     List<Map<String, dynamic>> users;
     try {
@@ -312,14 +327,22 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                       ),
                     ),
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  // Wraps on narrow phones (up to 5 actions).
+                  Wrap(
+                    alignment: WrapAlignment.center,
                     children: [
                       _RoundAction(
                         key: const ValueKey('room-info-mute'),
                         icon: _room['muted'] == true ? NxI.bellSlash : NxI.bell,
                         label: _room['muted'] == true ? 'เปิดเสียง' : 'ปิดเสียง',
                         onTap: () => _toggle('muted'),
+                      ),
+                      const SizedBox(width: 8),
+                      _RoundAction(
+                        key: const ValueKey('room-info-notify'),
+                        icon: switch (chatNotifyLevelOf(_room)) { 'mentions' => NxI.at, 'none' => NxI.bellSlash, _ => NxI.bellRinging },
+                        label: 'แจ้งเตือน',
+                        onTap: _notifyLevel,
                       ),
                       const SizedBox(width: 8),
                       _RoundAction(

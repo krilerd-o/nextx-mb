@@ -6764,6 +6764,14 @@ const Map<String, String> enStrings = {
   'บันทึกโน้ต': 'Save note',
   'เวลาที่บันทึก': 'Time logged',
   'โน้ตและประกาศวัน': 'Note and day mark',
+  'แจ้งเตือนเมื่อ': 'Notify me about',
+  'ทุกข้อความ': 'All messages',
+  'เฉพาะเมื่อถูกกล่าวถึง': 'Only mentions',
+  'ไม่แจ้งเตือน': 'Nothing',
+  'ตั้งค่าการแจ้งเตือนแล้ว': 'Notification setting saved',
+  'ทำเครื่องหมายยังไม่อ่านจากตรงนี้': 'Mark unread from here',
+  'ทำเครื่องหมายยังไม่อ่านแล้ว': 'Marked as unread',
+  'ยังไม่ได้ส่ง — จะส่งเองเมื่อออนไลน์': 'Not sent yet — it will send when you’re online',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
