@@ -1537,7 +1537,16 @@ class WsWeekBoardState extends State<WsWeekBoard> with SingleTickerProviderState
                 ),
                 if (day != null) ...[
                   const SizedBox(width: 6),
-                  Text('${day.day} ${tr(kWsThMonthsShort[day.month - 1])}', style: theme.textTheme.labelMedium?.copyWith(color: ink)),
+                  // Narrow columns (today's chip + count + note button): the date shrinks too, never overflows.
+                  Flexible(
+                    child: Text(
+                      '${day.day} ${tr(kWsThMonthsShort[day.month - 1])}',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(color: ink),
+                    ),
+                  ),
                 ],
                 if (isToday) ...[
                   const SizedBox(width: 6),
