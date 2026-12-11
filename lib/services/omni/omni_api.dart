@@ -253,6 +253,20 @@ extension OmniApi on ApiClient {
   Future<Map<String, dynamic>> getOmniCaseSuggestions(Map<String, dynamic> body) async =>
       _dataMap(await _send('POST', '/api/ai/social-case-suggestions', data: body, options: Options(receiveTimeout: const Duration(seconds: 90))));
 
+  /// Cases opened from this chat (that the user can see) with the chat messages each came from
+  /// → `{list: [{id, case_no, case_name, case_status, message_ids, …}], hidden_count}`.
+  Future<Map<String, dynamic>> getOmniConversationCases(String conversationId) async =>
+      _dataMap(await _send('GET', '/api/social/conversations/$conversationId/cases'));
+
+  /// Remember that [caseId] was opened from this chat (and from which messages). Idempotent.
+  Future<Map<String, dynamic>> linkOmniConversationCase(String conversationId, String caseId, {List<String> messageIds = const [], String? suggestionKey, String? title}) async =>
+      _dataMap(await _send('POST', '/api/social/conversations/$conversationId/cases', data: {
+        'case_id': int.tryParse(caseId) ?? caseId,
+        'message_ids': [for (final m in messageIds) int.tryParse(m) ?? m],
+        'suggestion_key': ?suggestionKey,
+        'title': ?title,
+      }));
+
   /// Phone / e-mail / company / position this person typed in the chat (pattern match + AI).
   Future<Map<String, dynamic>> getOmniMemberContact(String conversationId, {String? memberId}) async => _dataMap(await _send('POST', '/api/ai/social-member-contact',
       data: {'conversation_id': int.tryParse(conversationId) ?? conversationId, 'member_id': ?memberId}, options: Options(receiveTimeout: const Duration(seconds: 60))));

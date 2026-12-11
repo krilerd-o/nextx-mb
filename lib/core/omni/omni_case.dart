@@ -104,11 +104,30 @@ class OmniCaseSuggestion {
     return t.isEmpty ? null : t;
   }
 
+  /// Does this issue already have a case? (server: cases opened from this chat, or similar cases of
+  /// the same customer). `null` = the server did not say (older server).
+  OmniExistingCase? get existing => raw['existing'] is Map ? OmniExistingCase(Map<String, dynamic>.from(raw['existing'] as Map)) : null;
+
   /// Small chips: type, priority, phone.
   List<String> get facts => [
         for (final k in const ['case_type', 'case_priority', 'customer_phone'])
           if (fields[k] != null) fields[k]!.label ?? '${fields[k]!.value}',
       ];
+}
+
+/// `existing` of a suggestion: `opened` (this chat already has its case), `similar` (a case that looks
+/// the same exists — check before opening another) or `new`.
+class OmniExistingCase {
+  OmniExistingCase(this.raw);
+  final Map<String, dynamic> raw;
+  String get status => switch ('${raw['status'] ?? 'new'}') { 'opened' => 'opened', 'similar' => 'similar', _ => 'new' };
+  Map<String, dynamic> get _case => raw['case'] is Map ? Map<String, dynamic>.from(raw['case'] as Map) : const {};
+  String? get caseId => _s(_case['id']);
+  String? get caseNo => _s(_case['case_no']);
+  String? get caseName => _s(_case['case_name']);
+  String? get caseStatus => _s(_case['case_status']);
+  int? get percent => raw['score'] is num ? ((raw['score'] as num) * 100).round() : null;
+  bool get fromThisChat => raw['from_this_chat'] == true;
 }
 
 String omniUrgencyLabel(String u) => switch (u) { 'high' => 'ด่วน', 'low' => 'ไม่เร่งด่วน', _ => 'ปานกลาง' };
@@ -118,8 +137,11 @@ class OmniCaseSuggestResult {
   OmniCaseSuggestResult(Map<String, dynamic> d)
       : suggestions = [for (final s in _maps(d['suggestions'])) OmniCaseSuggestion(s)],
         analyzed = (d['analyzed_messages'] as num?)?.toInt() ?? 0,
-        window = d['window'] is Map ? Map<String, dynamic>.from(d['window'] as Map) : const {};
+        window = d['window'] is Map ? Map<String, dynamic>.from(d['window'] as Map) : const {},
+        linkedCases = _maps(d['linked_cases']);
   final List<OmniCaseSuggestion> suggestions;
+  /// Cases already opened from this chat (`{id, case_no, case_name, case_status, message_ids}`).
+  final List<Map<String, dynamic>> linkedCases;
   final int analyzed;
   final Map<String, dynamic> window;
 

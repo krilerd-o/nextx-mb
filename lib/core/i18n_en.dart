@@ -6821,6 +6821,24 @@ const Map<String, String> enStrings = {
   'ตอบในเทรดด้วยการ์ดงาน': 'Reply in thread with the task card',
   'งานจากแชท': 'Task from chat',
   '📝 สร้างงานจากข้อความนี้แล้ว': '📝 Created a task from this message',
+  'เจ้าหน้าที่': 'Staff',
+  'เคสจากแชท': 'Case from chat',
+  'ซ่อนเรื่องที่เปิดเคสแล้ว': 'Hide issues that already have a case',
+  'เปิดเคสครบทุกเรื่องแล้ว': 'Every issue has a case',
+  'ซ่อนเรื่องที่เปิดแล้ว': 'Hide opened issues',
+  'อาจซ้ำเคสเดิม': 'May duplicate an existing case',
+  'ยังไม่เปิดเคส': 'No case yet',
+  'เคสของเรื่องนี้': 'Case for this issue',
+  'คล้ายเคสที่เปิดจากแชทนี้': 'Similar to a case opened from this chat',
+  'คล้ายเคสเดิมของลูกค้า': 'Similar to this customer\'s existing case',
+  'ยังเปิดเคสใหม่': 'Open a new case anyway',
+  'เลือกข้อความก่อน': 'Select messages first',
+  'สร้างเคสจากข้อความนี้': 'Create case from this message',
+  'แตะข้อความเพื่อเลือก': 'Tap messages to select',
+  'เฉพาะลูกค้า': 'Customer only',
+  'เลือกข้อความเพื่อสร้างเคส': 'Select messages to create a case',
+  'เลือกได้หลายข้อความ แล้วรวมเป็นรายละเอียดเคส': 'Pick several messages to build the case details',
+  'เลือกหลายข้อความ': 'Select messages',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7744,4 +7762,6 @@ const Map<String, String> enHistory = {
   'ส่งไป {} ห้องแล้ว': 'Sent to {} rooms',
   'ส่ง {} งานไป {} ห้องแล้ว': 'Sent {} items to {} rooms',
   'สร้างงาน {} แล้ว': 'Created {}',
+  '<p><strong>ข้อความจากแชท {}</strong> · {} · {} ข้อความ{}</p>': '<p><strong>Messages from {} chat</strong> · {} · {} messages{}</p>',
+  '<p><a href="{}" target="_blank" rel="noopener noreferrer">เปิดแชทต้นทาง</a></p>': '<p><a href="{}" target="_blank" rel="noopener noreferrer">Open the source chat</a></p>',
 };

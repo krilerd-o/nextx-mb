@@ -35,6 +35,8 @@ Future<OmniCreatedCase?> openOmniCaseCreate(
   OmniCaseSuggestion? suggestion,
   Map<String, OmniSuggestField> extra = const {},
   String title = 'สร้างเคสจากแชท',
+  /// Chat messages the case is opened from (saved with the chat ↔ case link).
+  List<String>? evidenceIds,
 }) async {
   final session = context.read<AppConfig>().session;
   if (!MenuAccess.allow(session, MenuAccess.caseKey)) {
@@ -77,6 +79,11 @@ Future<OmniCreatedCase?> openOmniCaseCreate(
     if (caseNo.isEmpty) caseNo = null;
   } catch (_) {}
   final id = newId!;
+  // Remember which chat (and messages) the case came from → "เปิดเคสแล้ว" for the whole team.
+  try {
+    await api.linkOmniConversationCase(c.id, id,
+        messageIds: evidenceIds ?? suggestion?.evidence ?? const [], suggestionKey: suggestion?.raw['key']?.toString(), title: '${pre.values['case_name'] ?? ''}'.trim().isEmpty ? null : '${pre.values['case_name']}');
+  } catch (_) {}
   messenger.showSnackBar(SnackBar(
     content: Text('${tr('สร้างเคสแล้ว')}${caseNo == null ? '' : ' · $caseNo'}'),
     action: router == null ? null : SnackBarAction(label: tr('ดูเคส'), onPressed: () => router.push(AppRoutes.crmRecord('case', id))),
@@ -162,6 +169,7 @@ class _SuggestSheetState extends State<_SuggestSheet> {
   bool _loading = false;
   Object? _error;
   final Set<String> _dismissed = {};
+  var _showOpened = false;
 
   /// key → {id, case_no, title, at}
   Map<String, Map<String, dynamic>> _opened = {};
@@ -217,7 +225,8 @@ class _SuggestSheetState extends State<_SuggestSheet> {
       _error = null;
     });
     try {
-      final body = _scope.copyWith(extra: _extra.text).body(widget.conversation.id, excludeTitles: [for (final o in _opened.values) '${o['title'] ?? ''}']);
+      // The server knows which cases were opened from this chat and marks them (no exclude list).
+      final body = _scope.copyWith(extra: _extra.text).body(widget.conversation.id);
       final seen = widget.incoming?.value ?? 0;
       final d = await _api.getOmniCaseSuggestions(body);
       if (!mounted) return;
@@ -269,8 +278,11 @@ class _SuggestSheetState extends State<_SuggestSheet> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final r = _result;
-    final visible = [for (final s in r?.suggestions ?? const <OmniCaseSuggestion>[]) if (!_dismissed.contains(s.key)) s];
-    final waiting = visible.where((s) => !_opened.containsKey(s.key)).length;
+    final all = [for (final s in r?.suggestions ?? const <OmniCaseSuggestion>[]) if (!_dismissed.contains(s.key)) s];
+    final openedN = all.where((s) => _statusOf(s) == 'opened').length;
+    final similarN = all.where((s) => _statusOf(s) == 'similar').length;
+    final waiting = all.length - openedN;
+    final visible = [for (final s in all) if (_statusOf(s) != 'opened' || !_scope.skipOpened || _showOpened) s];
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.86,
@@ -344,7 +356,7 @@ class _SuggestSheetState extends State<_SuggestSheet> {
                 key: const ValueKey('omni-suggest-skip'),
                 contentPadding: EdgeInsets.zero,
                 value: _scope.skipOpened,
-                title: Text(tr('ไม่ต้องแนะนำเรื่องที่เปิดเคสไปแล้ว')),
+                title: Text(tr('ซ่อนเรื่องที่เปิดเคสแล้ว')),
                 onChanged: (v) {
                   setState(() => _scope = _scope.copyWith(skipOpened: v ?? true));
                   _saveScope();
@@ -414,7 +426,7 @@ class _SuggestSheetState extends State<_SuggestSheet> {
               ],
             ]),
           )
-        else if (r != null && visible.isEmpty)
+        else if (r != null && all.isEmpty)
           Padding(
             padding: const EdgeInsets.all(28),
             child: Column(children: [
@@ -423,8 +435,10 @@ class _SuggestSheetState extends State<_SuggestSheet> {
               Text(tr('ไม่พบเรื่องที่ควรเปิดเคสในช่วงนี้'), key: const ValueKey('omni-suggest-empty'), textAlign: TextAlign.center),
             ]),
           )
-        else
+        else ...[
+          if (r != null) _coverage(context, r, total: all.length, opened: openedN, similar: similarN),
           for (final (i, s) in visible.indexed) _card(context, i + 1, s),
+        ],
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
           child: Row(children: [
@@ -437,81 +451,229 @@ class _SuggestSheetState extends State<_SuggestSheet> {
     );
   }
 
+  /// opened / similar / new — the server's answer, or this phone's own mark as a fallback.
+  String _statusOf(OmniCaseSuggestion s) {
+    final ex = s.existing?.status ?? 'new';
+    if (ex != 'opened' && _opened.containsKey(s.key)) return 'opened';
+    return ex;
+  }
+
+  static const _green = Color(0xFF16A34A);
+  static const _amber = Color(0xFFD97706);
+  static const _violet = Color(0xFF7C3AED);
+
+  Widget _coverage(BuildContext context, OmniCaseSuggestResult r, {required int total, required int opened, required int similar}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final missing = total - opened;
+    final tone = missing == 0 ? _green : _amber;
+    final dark = theme.brightness == Brightness.dark;
+    return Container(
+      key: const ValueKey('omni-suggest-coverage'),
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: dark ? 0.16 : 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tone.withValues(alpha: 0.45)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(missing == 0 ? NxI.checkCircle : NxI.warningCircle, size: 18, color: tone),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              missing == 0 ? tr('เปิดเคสครบทุกเรื่องแล้ว') : '${tr('ยังเปิดเคสไม่ครบ — แนะนำให้เปิดอีก')} $missing ${tr('เรื่อง')}',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: dark ? tone.withValues(alpha: 0.95) : tone),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: SizedBox(
+            height: 6,
+            child: Row(children: [
+              for (final (i, s) in (r.suggestions.where((x) => !_dismissed.contains(x.key))).indexed) ...[
+                if (i > 0) const SizedBox(width: 2),
+                Expanded(child: ColoredBox(color: switch (_statusOf(s)) { 'opened' => _green, 'similar' => _amber, _ => _violet })),
+              ],
+            ]),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(spacing: 12, runSpacing: 2, children: [
+          Text('${tr('พบ')} $total ${tr('เรื่อง')}', style: theme.textTheme.labelSmall),
+          _dot(context, _green, '${tr('เปิดแล้ว')} $opened'),
+          if (similar > 0) _dot(context, _amber, '${tr('คล้ายเคสเดิม')} $similar'),
+          _dot(context, _violet, '${tr('ยังไม่เปิด')} ${missing - similar}'),
+        ]),
+        if (r.linkedCases.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('${tr('เคสที่เปิดจากแชทนี้')} (${r.linkedCases.length})', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+          const SizedBox(height: 4),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final c in r.linkedCases.take(6))
+              ActionChip(
+                key: ValueKey('omni-suggest-linked-${c['id']}'),
+                visualDensity: VisualDensity.compact,
+                avatar: const Icon(NxI.fileText, size: 14),
+                label: Text('${c['case_no'] ?? '#${c['id']}'}${c['case_status'] == null ? '' : ' · ${c['case_status']}'}', style: const TextStyle(fontSize: 11.5)),
+                onPressed: () => context.push(AppRoutes.crmRecord('case', '${c['id']}')),
+              ),
+          ]),
+        ],
+        if (_scope.skipOpened && opened > 0)
+          TextButton(
+            key: const ValueKey('omni-suggest-show-opened'),
+            style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+            onPressed: () => setState(() => _showOpened = !_showOpened),
+            child: Text(_showOpened ? tr('ซ่อนเรื่องที่เปิดแล้ว') : '${tr('แสดงเรื่องที่เปิดแล้ว')} ($opened)'),
+          ),
+      ]),
+    );
+  }
+
+  Widget _dot(BuildContext context, Color c, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
+      ]);
+
   Widget _card(BuildContext context, int n, OmniCaseSuggestion s) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final opened = _opened[s.key];
-    const green = Color(0xFF16A34A);
-    final urgencyColor = switch (s.urgency) { 'high' => cs.error, 'low' => cs.onSurfaceVariant, _ => const Color(0xFFD97706) };
+    final status = _statusOf(s);
+    final opened = status == 'opened';
+    final similar = status == 'similar';
+    final ex = s.existing;
+    final local = _opened[s.key];
+    final caseId = ex?.caseId ?? (local == null ? null : '${local['id']}');
+    final caseNo = ex?.caseNo ?? local?['case_no']?.toString();
+    final caseName = ex?.caseName ?? local?['title']?.toString();
+    final tone = opened ? _green : (similar ? _amber : _violet);
+    final urgencyColor = switch (s.urgency) { 'high' => cs.error, 'low' => cs.onSurfaceVariant, _ => _amber };
     final desc = s.description;
+    final statusLabel = opened ? 'เปิดเคสแล้ว' : (similar ? 'อาจซ้ำเคสเดิม' : 'ยังไม่เปิดเคส');
+    final statusIcon = opened ? NxI.checkCircle : (similar ? NxI.warningCircle : NxI.circle);
     return Card(
       key: ValueKey('omni-suggest-${s.key}'),
       margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       elevation: 0,
-      color: opened != null ? green.withValues(alpha: 0.08) : cs.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: opened != null ? green.withValues(alpha: 0.5) : cs.outlineVariant)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(color: urgencyColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
-              child: Text(tr(omniUrgencyLabel(s.urgency)), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: urgencyColor)),
-            ),
-            const SizedBox(width: 8),
-            Text('${tr('เรื่องที่')} $n', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-            const Spacer(),
-            if (opened == null)
-              IconButton(
-                key: ValueKey('omni-suggest-dismiss-${s.key}'),
-                tooltip: tr('ซ่อนเรื่องนี้'),
-                visualDensity: VisualDensity.compact,
-                icon: Icon(NxI.eyeSlash, size: 18, color: cs.onSurfaceVariant),
-                onPressed: () => setState(() => _dismissed.add(s.key)),
+      clipBehavior: Clip.antiAlias,
+      color: opened ? _green.withValues(alpha: 0.06) : cs.surfaceContainerLow,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: opened || similar ? tone.withValues(alpha: 0.45) : cs.outlineVariant)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(height: 4, color: opened || similar ? tone : urgencyColor),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Expanded(
+                child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Container(
+                key: ValueKey('omni-suggest-status-${s.key}'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(statusIcon, size: 12, color: tone),
+                  const SizedBox(width: 4),
+                  Text(tr(statusLabel), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tone)),
+                ]),
               ),
-          ]),
-          const SizedBox(height: 4),
-          Text(s.title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          if (s.reason != null)
-            Padding(padding: const EdgeInsets.only(top: 4, right: 6), child: Text('💡 ${s.reason}', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
-          if (desc != null) Padding(padding: const EdgeInsets.only(top: 6, right: 6), child: Text(desc, maxLines: 3, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall)),
-          if (s.facts.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(spacing: 6, runSpacing: 4, children: [
-                for (final f in s.facts)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
-                    child: Text(f, style: theme.textTheme.labelSmall),
-                  ),
-              ]),
-            ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: opened != null
-                  ? TextButton.icon(
-                      key: ValueKey('omni-suggest-opened-${s.key}'),
-                      style: TextButton.styleFrom(foregroundColor: green),
-                      onPressed: () => context.push(AppRoutes.crmRecord('case', '${opened['id']}')),
-                      icon: const Icon(NxI.checkCircle, size: 18),
-                      label: Text('${tr('เปิดเคสแล้ว')}${opened['case_no'] == null ? '' : ' · ${opened['case_no']}'}'),
-                    )
-                  : FilledButton.icon(
-                      key: ValueKey('omni-suggest-open-${s.key}'),
-                      style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, elevation: 0, shadowColor: Colors.transparent),
-                      onPressed: () => _open(s),
-                      icon: const Icon(NxI.plus, size: 18),
-                      label: Text(tr('เปิดเคส')),
+              if (!opened)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: urgencyColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
+                  child: Text(tr(omniUrgencyLabel(s.urgency)), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: urgencyColor)),
+                ),
+              Text('${tr('เรื่องที่')} $n', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                ]),
+              ),
+              if (!opened)
+                IconButton(
+                  key: ValueKey('omni-suggest-dismiss-${s.key}'),
+                  tooltip: tr('ซ่อนเรื่องนี้'),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(NxI.eyeSlash, size: 18, color: cs.onSurfaceVariant),
+                  onPressed: () => setState(() => _dismissed.add(s.key)),
+                ),
+            ]),
+            const SizedBox(height: 4),
+            Text(s.title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            if (s.reason != null && !opened)
+              Padding(padding: const EdgeInsets.only(top: 4, right: 6), child: Text('💡 ${s.reason}', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+            if (desc != null && !opened) Padding(padding: const EdgeInsets.only(top: 6, right: 6), child: Text(desc, maxLines: 3, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall)),
+            if (s.facts.isNotEmpty && !opened)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(spacing: 6, runSpacing: 4, children: [
+                  for (final f in s.facts)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+                      child: Text(f, style: theme.textTheme.labelSmall),
                     ),
-            ),
-          ),
-        ]),
-      ),
+                ]),
+              ),
+            if ((opened || similar) && caseId != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, right: 6),
+                child: Material(
+                  color: tone.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    key: ValueKey(opened ? 'omni-suggest-opened-${s.key}' : 'omni-suggest-similar-${s.key}'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => context.push(AppRoutes.crmRecord('case', caseId)),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                      child: Row(children: [
+                        Icon(NxI.fileText, size: 18, color: tone),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(
+                              opened ? tr('เคสของเรื่องนี้') : (ex?.fromThisChat == true ? tr('คล้ายเคสที่เปิดจากแชทนี้') : tr('คล้ายเคสเดิมของลูกค้า')),
+                              style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                            Text('${caseNo ?? '#$caseId'}${caseName == null ? '' : ' · $caseName'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
+                            if (ex?.caseStatus != null) Text(ex!.caseStatus!, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                          ]),
+                        ),
+                        Icon(NxI.caretRight, size: 16, color: cs.onSurfaceVariant),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            if (!opened) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: similar
+                      ? OutlinedButton.icon(
+                          key: ValueKey('omni-suggest-open-${s.key}'),
+                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: _amber, side: BorderSide(color: _amber.withValues(alpha: 0.6))),
+                          onPressed: () => _open(s),
+                          icon: const Icon(NxI.plus, size: 18),
+                          label: Text(tr('ยังเปิดเคสใหม่')),
+                        )
+                      : FilledButton.icon(
+                          key: ValueKey('omni-suggest-open-${s.key}'),
+                          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, elevation: 0, shadowColor: Colors.transparent),
+                          onPressed: () => _open(s),
+                          icon: const Icon(NxI.plus, size: 18),
+                          label: Text(tr('เปิดเคส')),
+                        ),
+                ),
+              ),
+            ],
+          ]),
+        ),
+      ]),
     );
   }
 }

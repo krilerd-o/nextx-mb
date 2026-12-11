@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart' show MultipartFile;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_theme.dart';
@@ -14,6 +15,8 @@ import '../../core/nx_network.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/omni/omni.dart';
 import '../../core/omni/omni_case.dart';
+import '../../core/omni/omni_case_from_messages.dart';
+import '../../core/navigation/app_routes.dart';
 import '../../core/thai_time.dart';
 import '../../core/business_switch_reload.dart';
 import '../../services/api_client.dart';
@@ -158,6 +161,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     NxNetwork.instance.online.addListener(_onOnline);
     watchBusiness();
     _load(focus: widget.focusMessageId);
+    _loadLinkedCases();
     _loadConversation().then((_) {
       if (mounted) _loadOpenCases();
     });
@@ -208,7 +212,196 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   /// Customer messages that arrived while this chat is open (suggestions sheet: "new messages").
   final _incoming = ValueNotifier<int>(0);
 
-  Future<void> _openCaseSuggestions() => showOmniCaseSuggestions(context, conversation: _conv, incoming: _incoming);
+  Future<void> _openCaseSuggestions() => showOmniCaseSuggestions(context, conversation: _conv, incoming: _incoming, onCaseCreated: (_) => _loadLinkedCases());
+
+  // ---- select messages → create a case
+
+  bool _selectMode = false;
+  List<String> _selected = const [];
+  String? _selectAnchor;
+  Map<String, List<OmniLinkedCase>> _casesByMsg = const {};
+
+  /// Cases opened from this chat (chips under their messages). Old servers: none.
+  Future<void> _loadLinkedCases() async {
+    try {
+      final r = await _api.getOmniConversationCases(widget.conversationId);
+      final list = [for (final x in (r['list'] is List ? r['list'] as List : const [])) if (x is Map) OmniLinkedCase(Map<String, dynamic>.from(x))];
+      if (mounted) setState(() => _casesByMsg = omniCasesByMessage(list));
+    } catch (_) {
+      // Not available (older server / no access): no chips.
+    }
+  }
+
+  void _startSelect([OmniMessage? m]) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectMode = true;
+      _replyTo = null;
+      _selected = m != null && omniSelectableMessage(m) ? [m.id] : const [];
+      _selectAnchor = _selected.isEmpty ? null : m!.id;
+    });
+  }
+
+  void _exitSelect() => setState(() {
+        _selectMode = false;
+        _selected = const [];
+        _selectAnchor = null;
+      });
+
+  /// Tap toggles one message; long-press selects the range from the last tapped one.
+  void _toggleSelect(OmniMessage m, {bool range = false}) {
+    if (!omniSelectableMessage(m)) return;
+    final next = omniToggleSelection(_messages, _selected, m.id, anchorId: _selectAnchor, range: range);
+    if (next.length > _selected.length && _selected.length >= kOmniMaxSelectedMessages) {
+      _snack('${tr('เลือกได้สูงสุด')} $kOmniMaxSelectedMessages ${tr('ข้อความ')}');
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selected = next;
+      _selectAnchor = m.id;
+    });
+  }
+
+  void _selectWhere(bool Function(OmniMessage m) test) {
+    final ids = [for (final m in _messages) if (omniSelectableMessage(m) && test(m)) m.id];
+    setState(() => _selected = ids.length > kOmniMaxSelectedMessages ? ids.sublist(ids.length - kOmniMaxSelectedMessages) : ids);
+  }
+
+  Future<void> _createCaseFromSelection([List<OmniMessage>? only]) async {
+    final list = only ?? omniPickSelected(_messages, _selected);
+    if (list.isEmpty) {
+      _snack('เลือกข้อความก่อน');
+      return;
+    }
+    final origin = WebSessionScreen.webOrigin(context.read<AppConfig>().apiBaseUrl);
+    final chatLink = '$origin/social-platform?ch=${Uri.encodeQueryComponent(_conv.channelId)}&cv=${Uri.encodeQueryComponent(widget.conversationId)}';
+    final made = await openOmniCaseCreate(
+      context,
+      _conv,
+      extra: omniSelectionCaseFields(list, _conv, origin: origin, chatLink: chatLink),
+      evidenceIds: [for (final m in list) m.id],
+      title: list.length == 1 ? 'สร้างเคสจากข้อความนี้' : '${tr('สร้างเคสจาก')} ${list.length} ${tr('ข้อความที่เลือก')}',
+    );
+    if (made == null || !mounted) return;
+    if (only == null) _exitSelect();
+    _loadLinkedCases();
+    _loadOpenCases();
+  }
+
+  /// Replaces the composer while selecting: count, quick picks and "สร้างเคส".
+  Widget _selectionBar() {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final picked = omniPickSelected(_messages, _selected);
+    final customers = picked.where((m) => !m.outgoing).length;
+    Widget chip(String key, String label, VoidCallback onTap) => Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: ActionChip(key: ValueKey('omni-select-$key'), label: Text(tr(label)), visualDensity: VisualDensity.compact, onPressed: onTap),
+        );
+    return Material(
+      key: const ValueKey('omni-select-bar'),
+      color: cs.surfaceContainerLow,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              IconButton(key: const ValueKey('omni-select-close'), tooltip: tr('ยกเลิก'), icon: const Icon(NxI.x), onPressed: _exitSelect),
+              Container(
+                key: const ValueKey('omni-select-count'),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(999)),
+                child: Text('${picked.length}', style: theme.textTheme.labelLarge?.copyWith(color: cs.onPrimary, fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  picked.isEmpty ? tr('แตะข้อความเพื่อเลือก') : '${tr('ลูกค้า')} $customers · ${tr('ทีม')} ${picked.length - customers}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+              FilledButton.icon(
+                key: const ValueKey('omni-select-create-case'),
+                onPressed: picked.isEmpty ? null : () => _createCaseFromSelection(),
+                icon: const Icon(NxI.briefcase, size: 18),
+                label: Text(tr('สร้างเคส')),
+              ),
+            ]),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(left: 8),
+              child: Row(children: [
+                chip('customer', 'เฉพาะลูกค้า', () => _selectWhere((m) => !m.outgoing)),
+                chip('all', 'เลือกทั้งหมด', () => _selectWhere((_) => true)),
+                if (picked.isNotEmpty) chip('clear', 'ล้าง', () => setState(() => _selected = const [])),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// One message row: its case chips and, in select mode, a check circle (tap toggles).
+  Widget _messageRow(OmniMessage m, Widget bubble) {
+    final cs = Theme.of(context).colorScheme;
+    final cases = _casesByMsg[m.id] ?? const <OmniLinkedCase>[];
+    Widget body = bubble;
+    if (cases.isNotEmpty) {
+      body = Column(
+        crossAxisAlignment: m.outgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          bubble,
+          Padding(
+            padding: EdgeInsets.only(left: m.outgoing ? 0 : 44, right: m.outgoing ? 4 : 0, bottom: 4),
+            child: Wrap(spacing: 4, runSpacing: 4, alignment: m.outgoing ? WrapAlignment.end : WrapAlignment.start, children: [
+              for (final k in cases)
+                InkWell(
+                  key: ValueKey('omni-msg-case-${m.id}-${k.id}'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: _selectMode ? null : () => context.push(AppRoutes.crmRecord('case', k.id)),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(999)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(NxI.briefcase, size: 12, color: cs.onPrimaryContainer),
+                      const SizedBox(width: 4),
+                      Text(k.caseNo, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: cs.onPrimaryContainer, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
+                ),
+            ]),
+          ),
+        ],
+      );
+    }
+    if (!_selectMode) return body;
+    final can = omniSelectableMessage(m);
+    final on = _selected.contains(m.id);
+    return GestureDetector(
+      key: ValueKey('omni-select-row-${m.id}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: can ? () => _toggleSelect(m) : null,
+      onLongPress: can ? () => _toggleSelect(m, range: true) : null,
+      child: AnimatedContainer(
+        duration: nxMotion(context, 150),
+        margin: const EdgeInsets.symmetric(vertical: 1),
+        decoration: BoxDecoration(color: on ? cs.primary.withValues(alpha: 0.10) : Colors.transparent, borderRadius: BorderRadius.circular(12)),
+        child: Row(children: [
+          SizedBox(
+            width: 32,
+            child: can ? Icon(on ? NxI.checkCircle : NxI.circle, key: ValueKey('omni-select-check-${m.id}-$on'), size: 22, color: on ? cs.primary : cs.outline) : null,
+          ),
+          Expanded(child: IgnorePointer(child: body)),
+        ]),
+      ),
+    );
+  }
 
   Future<void> _openAccountCases() async {
     await showOmniAccountCases(context, conversation: _conv, onChanged: (patch) {
@@ -373,6 +566,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
                 child: Row(children: [
                   tile('search', NxI.magnifyingGlass, 'ค้นหา'),
                   if (imgs > 0) tile('images', NxI.image, '${tr('รูปภาพ')} $imgs'),
+                  if (_messages.isNotEmpty) tile('select', NxI.listChecks, 'เลือกหลายข้อความ'),
                   tile('pin', c.pinned ? NxI.pushPinSlash : NxI.pushPin, c.pinned ? 'เลิกปักหมุด' : 'ปักหมุด', on: c.pinned),
                   tile('mute', muted ? NxI.bellSlash : NxI.bell, muted ? 'เปิดเสียง' : 'ปิดเสียง', on: muted),
                 ]),
@@ -397,6 +591,8 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     switch (pick) {
       case 'suggest':
         await _openCaseSuggestions();
+      case 'select':
+        _startSelect();
       case 'cases':
         await _openAccountCases();
       case 'images':
@@ -1129,6 +1325,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           if (m.localState == null && !m.isNote && (m.text.isNotEmpty || m.attachments.isNotEmpty))
             ListTile(key: const ValueKey('omni-act-forward'), leading: const Icon(NxI.shareNetwork), title: Text(tr('ส่งต่อไปแชทลูกค้าอื่น')), onTap: () => Navigator.pop(ctx, 'forward')),
           if (media.isNotEmpty) ListTile(key: const ValueKey('omni-act-save'), leading: const Icon(NxI.downloadSimple), title: Text(tr('บันทึกลงเครื่อง')), onTap: () => Navigator.pop(ctx, 'save')),
+          if (omniSelectableMessage(m)) ...[
+            ListTile(key: const ValueKey('omni-act-case'), leading: const Icon(NxI.briefcase), title: Text(tr('สร้างเคสจากข้อความนี้')), onTap: () => Navigator.pop(ctx, 'case')),
+            ListTile(key: const ValueKey('omni-act-select'), leading: const Icon(NxI.listChecks), title: Text(tr('เลือกหลายข้อความ')), onTap: () => Navigator.pop(ctx, 'select')),
+          ],
           if (m.failed) ListTile(key: const ValueKey('omni-act-retry'), leading: const Icon(NxI.arrowsClockwise), title: Text(tr('ส่งใหม่')), onTap: () => Navigator.pop(ctx, 'retry')),
           if (m.failed)
             ListTile(
@@ -1156,6 +1356,10 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
         }
       case 'retry':
         await _retry(m);
+      case 'case':
+        await _createCaseFromSelection([m]);
+      case 'select':
+        _startSelect(m);
       case 'discard':
         setState(() => _messages = [for (final x in _messages) if (x.id != m.id) x]);
     }
@@ -1690,7 +1894,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       final showSender = sender != prevSender;
       prevSender = sender;
       keys.add('m:${m.id}');
-      rows.add(() => OmniMessageBubble(
+      rows.add(() => _messageRow(m, OmniMessageBubble(
             key: ValueKey('omni-msg-${m.id}'),
             message: m,
             platform: c.platform,
@@ -1712,7 +1916,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
               final rid = m.replyTo?['id']?.toString();
               if (rid != null) _jumpTo(rid);
             },
-          ));
+          )));
     }
     if (_loadingOlder) {
       keys.insert(0, 'loader');
@@ -1755,7 +1959,12 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
                     },
                   );
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_selectMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selectMode) _exitSelect();
+      },
+      child: Scaffold(
       appBar: _header(),
       body: Column(children: [
         AnimatedSize(
@@ -1832,6 +2041,9 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
             ),
           ]),
         ),
+        if (_selectMode)
+          _selectionBar()
+        else ...[
         _modeBar(),
         if (_noteMode)
           _composer(note: true)
@@ -1841,7 +2053,9 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
           _botBanner()
         else
           _composer(),
+        ],
       ]),
+    ),
     );
   }
 }

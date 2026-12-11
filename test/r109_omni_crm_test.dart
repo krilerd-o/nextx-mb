@@ -13,6 +13,8 @@ import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/navigation/notification_deep_link.dart';
 import 'package:nextx_mobile/core/omni/omni.dart';
 import 'package:nextx_mobile/core/omni/omni_case.dart';
+import 'package:nextx_mobile/core/omni/omni_case_from_messages.dart';
+import 'package:nextx_mobile/screens/crm/entity_create_screen.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/services/api_client.dart' show extractMapList;
 import 'package:nextx_mobile/services/device_push_service.dart' show foregroundNotificationSlot, isPushForOpenChat;
@@ -612,5 +614,150 @@ void main() {
     expect(find.byKey(const ValueKey('omni-record-chat-14')), findsOneWidget);
     expect(find.byKey(const ValueKey('omni-record-via-14')), findsOneWidget);
     expect(find.byKey(const ValueKey('omni-record-chat-15')), findsNothing);
+  });
+
+  group('select messages → case (G4)', () {
+    final msgs = [for (final m in _groupMessages['list'] as List) OmniMessage(Map<String, dynamic>.from(m as Map))];
+
+    test('toggle, range from the anchor, notes/queued are not selectable', () {
+      expect(omniToggleSelection(msgs, const [], '201'), ['201']);
+      expect(omniToggleSelection(msgs, const ['201'], '201'), isEmpty);
+      expect(omniToggleSelection(msgs, const ['200'], '203', anchorId: '200', range: true), ['200', '201', '202', '203']);
+      expect(omniSelectableMessage(OmniMessage({'id': 9, 'direction': 'note', 'content': 'x'})), isFalse);
+      expect(omniSelectableMessage(OmniMessage({'id': 'c-1', 'direction': 'out', 'content': 'x', '_state': 'queued'})), isFalse);
+      expect([for (final m in omniPickSelected(msgs, ['203', '200'])) m.id], ['200', '203']);
+    });
+
+    test('case fields: title from the first customer message, full transcript with chat link', () {
+      final picked = omniPickSelected(msgs, ['200', '202', '203']);
+      final f = omniSelectionCaseFields(picked, OmniConversation(_group), origin: 'https://app.example', chatLink: 'https://app.example/social-platform?ch=5&cv=14');
+      expect(f['case_name']!.value, 'สั่งของ 10 ชิ้นค่ะ');
+      final html = '${f['case_description_open']!.value}';
+      expect(html, contains('คุณแพร'));
+      expect(html, contains('เบอร์ 081-234-5678 นะคะ'));
+      expect(html, contains('@คุณแพร รับทราบค่ะ'));
+      expect(html, contains('3 ข้อความ'));
+      expect(html, contains('https://app.example/social-platform?ch=5&amp;cv=14'));
+      expect(omniCaseTranscriptHtml([OmniMessage({'id': 1, 'direction': 'in', 'content': 'ราคา a < b & "c"'})], OmniConversation(_group)), contains('ราคา a &lt; b &amp; &quot;c&quot;'));
+      final by = omniCasesByMessage([OmniLinkedCase({'id': 501, 'case_no': 'CS-001', 'message_ids': [200, 202]})]);
+      expect(by['202']!.single.caseNo, 'CS-001');
+    });
+
+    testWidgets('long-press → เลือกหลายข้อความ → quick picks → สร้างเคส opens a prefilled case form', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group), extra: {
+        'GET /api/social/conversations/14/cases': {
+          'list': [
+            {'id': 501, 'case_no': 'CS-001', 'case_name': 'เครื่องเสีย', 'message_ids': [201]},
+          ],
+        },
+      });
+      // Chip of the case already opened from message 201.
+      expect(find.byKey(const ValueKey('omni-msg-case-201-501')), findsOneWidget);
+
+      // Long-press the row beside the bubble (the text itself is selectable).
+      await tester.longPressAt(tester.getCenter(find.byKey(const ValueKey('omni-msg-200'))).translate(150, 0));
+      await _settle(tester, 6);
+      await tester.tap(find.byKey(const ValueKey('omni-act-select')));
+      await _settle(tester, 6);
+      expect(find.byKey(const ValueKey('omni-select-bar')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-input')), findsNothing);
+      String count() => (tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('omni-select-count')), matching: find.byType(Text))).data)!;
+      expect(count(), '1');
+
+      await tester.tap(find.byKey(const ValueKey('omni-select-row-202')));
+      await _settle(tester, 3);
+      expect(count(), '2');
+      expect(find.byKey(const ValueKey('omni-select-check-202-true')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('omni-select-row-200')));
+      await _settle(tester, 3);
+      expect(count(), '1');
+      await tester.tap(find.byKey(const ValueKey('omni-select-customer')));
+      await _settle(tester, 3);
+      expect(count(), '3');
+      await tester.tap(find.byKey(const ValueKey('omni-select-all')));
+      await _settle(tester, 3);
+      expect(count(), '4');
+      await tester.ensureVisible(find.byKey(const ValueKey('omni-select-clear')));
+      await _settle(tester, 2);
+      await tester.tap(find.byKey(const ValueKey('omni-select-clear')));
+      await _settle(tester, 3);
+      expect(count(), '0');
+      // Long-press another message: the range from the last tapped one.
+      await tester.tap(find.byKey(const ValueKey('omni-select-row-201')));
+      await _settle(tester, 3);
+      await tester.longPress(find.byKey(const ValueKey('omni-select-row-203')));
+      await _settle(tester, 3);
+      expect(count(), '3');
+
+      await tester.tap(find.byKey(const ValueKey('omni-select-create-case')));
+      await _settle(tester, 12);
+      final form = tester.widget<EntityCreateScreen>(find.byType(EntityCreateScreen));
+      expect(form.module, 'case');
+      expect(form.title, contains('3'));
+      expect(form.initialValues!['case_name'], 'ผมฝ่ายบัญชีครับ');
+      final desc = '${form.initialValues!['case_description_open']}';
+      expect(desc, contains('ผมฝ่ายบัญชีครับ'));
+      expect(desc, contains('เบอร์ 081-234-5678 นะคะ'));
+      expect(desc, contains('@คุณแพร รับทราบค่ะ'));
+      expect(desc, isNot(contains('สั่งของ 10 ชิ้นค่ะ')));
+      expect(form.extraPayload, {'source_system': 'omni_chat'});
+      await _settle(tester, 50);
+    });
+
+    testWidgets('close / back leaves select mode; ⋯ menu starts it', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group));
+      await tester.tap(find.byKey(const ValueKey('omni-conv-more')));
+      await _settle(tester, 6);
+      await _tapIn(tester, 'omni-more-select');
+      await _settle(tester, 6);
+      expect(find.byKey(const ValueKey('omni-select-bar')), findsOneWidget);
+      expect(find.text('แตะข้อความเพื่อเลือก'), findsOneWidget);
+      final create = tester.widget<FilledButton>(find.byKey(const ValueKey('omni-select-create-case')));
+      expect(create.onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('omni-select-close')));
+      await _settle(tester, 4);
+      expect(find.byKey(const ValueKey('omni-select-bar')), findsNothing);
+      expect(find.byKey(const ValueKey('chat-input')), findsOneWidget);
+      await _settle(tester, 50);
+    });
+
+    testWidgets('AI suggestions: coverage + opened / similar / new status', (tester) async {
+      await _pump(tester, OmniConversationScreen(conversationId: '14', initial: _group), extra: {
+        'POST /api/ai/social-case-suggestions': {
+          'suggestions': [
+            {
+              'key': 'k1',
+              'title': 'สั่งสินค้า 10 ชิ้น',
+              'urgency': 'high',
+              'fields': {},
+              'existing': {'status': 'opened', 'score': 1, 'via': 'key', 'from_this_chat': true, 'case': {'id': 501, 'case_no': 'CS-001', 'case_name': 'สั่งสินค้า 10 ชิ้น', 'case_status': 'เปิดเคส'}},
+            },
+            {
+              'key': 'k2',
+              'title': 'สินค้าชำรุด',
+              'urgency': 'medium',
+              'fields': {},
+              'existing': {'status': 'similar', 'score': 0.46, 'via': 'related', 'case': {'id': 502, 'case_no': 'CS-002', 'case_name': 'สินค้าชำรุดเดิม'}},
+            },
+            {'key': 'k3', 'title': 'ขอเอกสารบัญชี', 'urgency': 'low', 'fields': {}, 'existing': {'status': 'new'}},
+          ],
+          'coverage': {'issues': 3, 'opened': 1, 'similar': 1, 'missing': 2, 'linked_cases': 1},
+          'linked_cases': [
+            {'id': 501, 'case_no': 'CS-001', 'case_name': 'สั่งสินค้า 10 ชิ้น', 'case_status': 'เปิดเคส', 'message_ids': [200]},
+          ],
+          'analyzed_messages': 4,
+          'source': 'llm',
+          'window': {'range': '3d', 'truncated': false, 'excluded': 0},
+        },
+      });
+      await tester.tap(find.byKey(const ValueKey('omni-conv-cases-ai')));
+      await _settle(tester, 14);
+      expect(find.byKey(const ValueKey('omni-suggest-coverage')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-suggest-status-k2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-suggest-status-k3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('omni-suggest-similar-k2')), findsOneWidget);
+      expect(find.text('ยังเปิดเคสใหม่'), findsOneWidget);
+      await _settle(tester, 50);
+    });
   });
 }
