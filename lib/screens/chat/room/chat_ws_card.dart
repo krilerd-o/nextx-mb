@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import '../../../core/i18n.dart';
 import '../../../core/workspace_chat.dart';
 import '../../../core/workspace_models.dart' show parseDuration;
 import '../../../services/api_client.dart';
+import '../../../services/realtime_service.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_icons.dart';
 import 'chat_rich.dart' show ChatWsRef;
@@ -18,6 +21,34 @@ WsItemStore wsChatStore(ApiClient api) => _store ??= WsItemStore(fetcher: api.re
 
 /// Tests: start from an empty store.
 void resetWsChatStore([WsItemStore? store]) => _store = store;
+
+/// Live cards: while any card list is on screen, listen to business-wide Workspace events and refetch
+/// only the items a card shows (one subscription for every list; the server checks membership).
+const wsLiveEvents = {'workspace:item_updated', 'workspace:item_deleted', 'workspace:item_restored', 'workspace:worklog_added'};
+int _liveRefs = 0;
+StreamSubscription<RealtimeEvent>? _liveSub;
+
+/// Pure: event → store refresh (tests).
+List<String> wsApplyLiveEvent(WsItemStore store, RealtimeEvent e) {
+  if (!wsLiveEvents.contains(e.type)) return const [];
+  return store.refreshRef(boardId: e.data['boardId'], kind: e.data['itemType']?.toString(), id: e.data['itemId']);
+}
+
+void _retainLive(WsItemStore store, RealtimeService rt) {
+  _liveRefs++;
+  if (_liveRefs > 1) return;
+  _liveSub = rt.events.listen((e) => wsApplyLiveEvent(store, e));
+  rt.retainWorkspaceBusiness();
+}
+
+void _releaseLive(RealtimeService rt) {
+  if (_liveRefs == 0) return;
+  _liveRefs--;
+  if (_liveRefs > 0) return;
+  _liveSub?.cancel();
+  _liveSub = null;
+  rt.releaseWorkspaceBusiness();
+}
 
 /// Several items in one message (bulk send): 3 shown, the rest behind "ดูอีก N งาน".
 class ChatWsItemList extends StatefulWidget {
@@ -30,6 +61,24 @@ class ChatWsItemList extends StatefulWidget {
 
 class _ChatWsItemListState extends State<ChatWsItemList> {
   var _all = false;
+  var _live = false;
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      _retainLive(wsChatStore(context.read<AppConfig>().apiClient), RealtimeService.instance);
+      _live = true;
+    } catch (_) {
+      // no AppConfig above (isolated widget tests) → static cards
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_live) _releaseLive(RealtimeService.instance);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

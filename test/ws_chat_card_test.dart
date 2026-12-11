@@ -13,6 +13,7 @@ import 'package:nextx_mobile/core/workspace_chat.dart';
 import 'package:nextx_mobile/screens/chat/room/chat_message_bubble.dart';
 import 'package:nextx_mobile/screens/chat/room/chat_rich.dart';
 import 'package:nextx_mobile/screens/chat/room/chat_ws_card.dart';
+import 'package:nextx_mobile/services/realtime_service.dart';
 
 import 'support/fake_api.dart';
 
@@ -123,6 +124,29 @@ void main() {
       }, delay: const Duration(milliseconds: 1));
       await Future.wait([for (var i = 1; i <= 120; i++) s.load('A-$i')]);
       expect(sizes, [50, 50, 20]);
+    });
+
+    test('live board event refetches only shown items, marks others stale', () async {
+      final calls = <List<String>>[];
+      final s = WsItemStore(fetcher: (keys) async {
+        calls.add(keys);
+        return {'items': [for (final k in keys) {..._item(k), 'id': k == 'XYZCRM-3' ? 1088 : 1090}]};
+      }, delay: const Duration(milliseconds: 1));
+      await Future.wait([s.load('XYZCRM-3'), s.load('XYZCRM-5')]);
+      expect(calls, hasLength(1));
+      final off = s.subscribe('XYZCRM-3', () {});
+      // other board / other kind / unrelated event → nothing
+      expect(wsApplyLiveEvent(s, const RealtimeEvent('workspace:item_updated', {'boardId': 99, 'itemType': 'task', 'itemId': 1088})), isEmpty);
+      expect(wsApplyLiveEvent(s, const RealtimeEvent('workspace:item_updated', {'boardId': 18, 'itemType': 'epic', 'itemId': 1088})), isEmpty);
+      expect(wsApplyLiveEvent(s, const RealtimeEvent('chat:new_message', {'boardId': 18, 'itemId': 1088})), isEmpty);
+      expect(wsApplyLiveEvent(s, const RealtimeEvent('workspace:item_updated', {'boardId': 18, 'itemType': 'task', 'itemId': 1088})), ['XYZCRM-3']);
+      // not shown → stale only, no fetch
+      expect(wsApplyLiveEvent(s, const RealtimeEvent('workspace:worklog_added', {'boardId': 18, 'itemType': 'task', 'itemId': 1090})), isEmpty);
+      expect(s.isFresh('XYZCRM-5'), isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(calls, hasLength(2));
+      expect(calls.last, ['XYZCRM-3']);
+      off();
     });
   });
 

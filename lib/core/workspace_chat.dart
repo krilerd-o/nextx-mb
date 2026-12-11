@@ -180,6 +180,36 @@ class WsItemStore {
     return c.future;
   }
 
+  /// Realtime board event → refetch the item if a card shows it (batched with others);
+  /// otherwise only mark it stale. Returns the keys refetched.
+  List<String> refreshRef({Object? boardId, String? kind, Object? id}) {
+    final iid = int.tryParse('${id ?? ''}');
+    if (iid == null) return const [];
+    final bid = int.tryParse('${boardId ?? ''}');
+    final want = kind == 'epic' ? 'epic' : 'task';
+    final hits = <String>[];
+    _cache.forEach((k, e) {
+      final it = e.item;
+      if (int.tryParse('${it['id'] ?? ''}') != iid) return;
+      final b = it['board'];
+      if (bid != null && b is Map && int.tryParse('${b['id'] ?? ''}') != bid) return;
+      final ik = it['kind']?.toString();
+      if (kind != null && ik != null && ik != want) return;
+      hits.add(k);
+    });
+    final loaded = <String>[];
+    for (final k in hits) {
+      if (_listeners[k]?.isNotEmpty ?? false) {
+        loaded.add(k);
+        load(k, force: true).catchError((_) => <String, dynamic>{});
+      } else {
+        final e = _cache[k]!;
+        _cache[k] = (item: e.item, at: DateTime.fromMillisecondsSinceEpoch(0));
+      }
+    }
+    return loaded;
+  }
+
   void put(String key, Map<String, dynamic> patch) {
     final k = key.toUpperCase();
     _touch(k, {...?_cache[k]?.item, ...patch});
