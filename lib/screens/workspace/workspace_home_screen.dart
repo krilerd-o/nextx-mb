@@ -20,6 +20,7 @@ import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../../widgets/nx_refresh_bar.dart';
 import '../../core/nx_swr_cache.dart';
+import 'board_camp_sheet.dart';
 import 'task_detail_screen.dart';
 import 'workspace_board_screen.dart';
 import 'workspace_trash_screen.dart';
@@ -313,6 +314,16 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
               onTap: () {
                 Navigator.pop(ctx);
                 _setArchived(b, !_isArchived(b));
+              },
+            ),
+            ListTile(
+              key: const ValueKey('ws-board-camp'),
+              leading: const Icon(NxI.chatsCircle),
+              title: Text(tr('ห้อง Camp ของบอร์ด')),
+              subtitle: Text(tr('สร้างหรือเปิดห้องตามรหัสบอร์ด')),
+              onTap: () {
+                Navigator.pop(ctx);
+                showBoardCampSheet(context, b);
               },
             ),
             ListTile(

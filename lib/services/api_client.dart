@@ -22,6 +22,7 @@ part 'notebook/notebook_api.dart';
 part 'minutes/minutes_api.dart';
 part 'omni/omni_api.dart';
 part 'review_api.dart';
+part 'api_workspace_camp.dart';
 
 /// Default production CRM API. Override with `--dart-define=API_BASE_URL=` or Settings.
 const String kDefaultApiBaseUrl = String.fromEnvironment(

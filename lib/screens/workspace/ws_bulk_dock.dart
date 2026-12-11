@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../../core/i18n.dart';
 import '../../core/thai_time.dart';
+import '../../core/workspace_chat.dart' show wsShareItemsFromRows;
 import '../../core/workspace_models.dart';
+import '../chat/room/chat_message_actions.dart' show showChatShareWorkspaceSheet;
 import '../../services/api_client.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_confirm_sheet.dart';
@@ -388,6 +390,13 @@ class _WsBulkDockState extends State<WsBulkDock> {
     _snack(tr('คัดลอก $_count รายการแล้ว'));
   }
 
+  Future<void> _sendToCamp() async {
+    final items = wsShareItemsFromRows(widget.items, apiBase: widget.api.baseUrl, boardCode: widget.boardCode);
+    if (items.isEmpty) return;
+    final n = await showChatShareWorkspaceSheet(context, items: items);
+    if (n != null && n > 0) _snack(tr('ส่ง ${items.length} งานไป $n ห้องแล้ว'));
+  }
+
   Future<void> _more() async {
     final what = await _sheet<String>(tr('เพิ่มเติม'), (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
@@ -437,6 +446,7 @@ class _WsBulkDockState extends State<WsBulkDock> {
       ('labels', NxI.tag, tr('ป้าย'), _labels),
       if (hasTop && widget.epics.isNotEmpty) ('epic', NxI.lightning, 'Epic', _epic),
       if (hasSub && widget.parentOptions.isNotEmpty) ('parent', NxI.gitBranch, tr('งานแม่'), _parent),
+      ('camp', NxI.chatShare, tr('ส่งไป Camp'), _sendToCamp),
       ('duplicate', NxI.copySimple, tr('ทำซ้ำ'), _duplicate),
       ('delete', NxI.trash, tr('ลบ'), _delete),
       ('more', NxI.dotsThree, tr('เพิ่มเติม'), _more),

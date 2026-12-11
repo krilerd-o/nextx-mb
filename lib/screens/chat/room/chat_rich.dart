@@ -45,12 +45,22 @@ class ChatGeo {
   String get url => 'https://maps.google.com/?q=$lat,$lng';
 }
 
+/// A workspace item link (`/workspace/CODE-12`) on this server → item card.
+class ChatWsRef {
+  const ChatWsRef(this.key, this.url);
+  final String key;
+  final String url;
+}
+
 /// A message body split into what to draw: text, record cards, a link card,
 /// a location card, or big emoji.
 class ChatRichParts {
-  const ChatRichParts({this.text = '', this.records = const [], this.link, this.geo, this.jumbo = 0});
+  const ChatRichParts({this.text = '', this.records = const [], this.workspace = const [], this.link, this.geo, this.jumbo = 0});
   final String text;
   final List<ChatRecordRef> records;
+
+  /// Workspace items (Code & Link) — at most [chatWorkspaceMax].
+  final List<ChatWsRef> workspace;
   final String? link;
   final ChatGeo? geo;
 
@@ -87,6 +97,9 @@ final _modulesAlt = chatModuleLooks.keys.join('|');
 final _tokenRe = RegExp('(?:(?:กดดูรายละเอียด|ดูรายละเอียด|View details)\\s*:\\s*)?\\[($_modulesAlt):(\\d+)\\]');
 final _slashRe = RegExp('^\\s*(\\S+)\\s+([^:\\n]{2,40}):\\s*(.+?)\\.?\\s*(?:กดดูรายละเอียด|View details)\\s*:\\s*\\[($_modulesAlt):(\\d+)\\]\\s*\$');
 final _appUrlRe = RegExp(r'https?://([^/\s]+)/(?:modules|crm|fsm)/([a-z_]+)/(\d+)[^\s]*');
+/// /workspace/CODE-N · /workspace/CODE/CODE-N · /workspace/all-space/CODE-N (query/hash ok)
+final _wsUrlRe = RegExp(r'https?://([^/\s]+)/workspace/(?:all-space/|[A-Za-z0-9]+/)?([A-Za-z][A-Za-z0-9]*-\d+)(?=[/?#\s]|$)[^\s]*');
+const chatWorkspaceMax = 50;
 final _geoRe = RegExp(r'https?://(?:www\.)?(?:maps\.)?google\.[a-z.]+/(?:maps)?/?\?q=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)[^\s]*');
 final _urlRe = RegExp(r'https?://[^\s<>"]+[^\s<>".,)!?]');
 final _emojiOnly = RegExp(r'^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|⃣)+$', unicode: true);
@@ -114,6 +127,28 @@ ChatRichParts parseChatRich(String body, {String? appHost}) {
       return '';
     });
   }
+  final workspace = <ChatWsRef>[];
+  if (appHost != null && appHost.isNotEmpty) {
+    final seen = <String>{};
+    text = text.replaceAllMapped(_wsUrlRe, (m) {
+      if (m[1]!.toLowerCase() != appHost.toLowerCase()) return m[0]!;
+      final key = m[2]!.toUpperCase();
+      if (seen.add(key) && workspace.length < chatWorkspaceMax) workspace.add(ChatWsRef(key, m[0]!));
+      return ' ';
+    });
+    if (workspace.isNotEmpty) {
+      // drop the "KEY" line and the "[CODE]: title" line that came with each link
+      final codes = workspace.map((w) => w.key.replaceFirst(RegExp(r'-\d+$'), '')).toSet();
+      text = text.split('\n').where((line) {
+        final l = line.trim();
+        if (l.isEmpty) return true;
+        final bare = l.replaceAll(RegExp(r'^`|`$'), '').toUpperCase();
+        if (seen.contains(bare)) return false;
+        final head = RegExp(r'^\[([A-Za-z0-9]+)\]:\s').firstMatch(l);
+        return !(head != null && codes.contains(head[1]!.toUpperCase()));
+      }).join('\n');
+    }
+  }
   ChatGeo? geo;
   final g = _geoRe.firstMatch(text);
   if (g != null) {
@@ -126,17 +161,17 @@ ChatRichParts parseChatRich(String body, {String? appHost}) {
     }
   }
   text = text.replaceAll(RegExp(r'[ \t]{2,}'), ' ').replaceAll(RegExp(r'[ \t]+\n'), '\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
-  if (records.isNotEmpty) text = text.replaceAll(RegExp(r'[.:·\s]+$'), '').trim();
+  if (records.isNotEmpty || workspace.isNotEmpty) text = text.replaceAll(RegExp(r'[.:·\s]+$'), '').trim();
   final link = _urlRe.firstMatch(text)?[0];
   if (link != null && text == link) text = '';
 
   var jumbo = 0;
   final t = text.replaceAll(RegExp(r'\s'), '');
-  if (records.isEmpty && geo == null && link == null && t.isNotEmpty && _emojiOnly.hasMatch(t) && _pictographic.hasMatch(t)) {
+  if (records.isEmpty && workspace.isEmpty && geo == null && link == null && t.isNotEmpty && _emojiOnly.hasMatch(t) && _pictographic.hasMatch(t)) {
     final n = t.characters.length;
     if (n <= 3) jumbo = n;
   }
-  return ChatRichParts(text: text, records: records, link: link, geo: geo, jumbo: jumbo);
+  return ChatRichParts(text: text, records: records, workspace: workspace, link: link, geo: geo, jumbo: jumbo);
 }
 
 /// Opens a record in the app (activities in the calendar).

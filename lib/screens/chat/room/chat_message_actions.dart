@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/i18n.dart';
+import '../../../core/workspace_chat.dart';
 import '../../../services/api_client.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_emoji_picker.dart';
@@ -136,13 +137,54 @@ Future<int?> showChatShareRecordSheet(BuildContext context, {required String mod
   );
 }
 
+/// Send workspace items (Task / Epic) to Camp rooms as Code & Link — each room shows
+/// them as item cards. ≤ 50 per message; the board's own room is listed first.
+Future<int?> showChatShareWorkspaceSheet(BuildContext context, {required List<WsShareItem> items}) {
+  if (items.isEmpty) return Future.value(null);
+  final cs = Theme.of(context).colorScheme;
+  return showModalBottomSheet<int>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useRootNavigator: true,
+    builder: (ctx) => _ForwardSheet(
+      fromRoomId: '',
+      message: const {},
+      heading: 'ส่งไปห้อง Camp (${items.length} งาน)',
+      action: 'ส่ง',
+      sortRooms: (rooms) => wsSortRoomsForItems(rooms, items),
+      preview: Container(
+        key: const ValueKey('ws-share-preview'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final it in items.take(4))
+            Text('${it.key}  ${it.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+          if (items.length > 4) Text(tr('และอีก ${items.length - 4} งาน'), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        ]),
+      ),
+      submit: (api, rooms, note) async {
+        final bodies = wsShareBodies(items, note: note);
+        for (final r in rooms) {
+          for (final b in bodies) {
+            await api.postChatMessage(r, b);
+          }
+        }
+        return rooms.length;
+      },
+    ),
+  );
+}
+
 /// "📌 ผู้มุ่งหวัง: Siam Plus. กดดูรายละเอียด: [lead:5]": the web turns the token
 /// into a link and the app into a record card.
 String chatShareRecordBody(String module, String id, String title) =>
     '📌 ${tr(chatModuleLook(module).label)}: $title. ${tr('กดดูรายละเอียด')}: [$module:$id]';
 
 class _ForwardSheet extends StatefulWidget {
-  const _ForwardSheet({required this.fromRoomId, required this.message, this.heading = 'ส่งต่อข้อความ', this.action = 'ส่งต่อ', this.preview, this.submit});
+  const _ForwardSheet({required this.fromRoomId, required this.message, this.heading = 'ส่งต่อข้อความ', this.action = 'ส่งต่อ', this.preview, this.submit, this.sortRooms});
+  final List<Map<String, dynamic>> Function(List<Map<String, dynamic>> rooms)? sortRooms;
   final String fromRoomId;
   final Map<String, dynamic> message;
   final String heading;
@@ -229,7 +271,8 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                 future: _rooms,
                 builder: (context, snap) {
                   if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                  final rooms = chatSortRooms(snap.data!).where((r) => _q.isEmpty || chatRoomTitle(r).toLowerCase().contains(_q)).toList();
+                  final sorted = chatSortRooms(snap.data!);
+                  final rooms = (widget.sortRooms?.call(sorted) ?? sorted).where((r) => _q.isEmpty || chatRoomTitle(r).toLowerCase().contains(_q)).toList();
                   return ListView.builder(
                     itemCount: rooms.length,
                     itemBuilder: (_, i) {
@@ -242,7 +285,8 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                         onChanged: (_) => setState(() => on ? _picked.remove(id) : _picked.add(id)),
                         secondary: NxAvatar(label: chatRoomTitle(r), size: 36),
                         title: Text(chatRoomTitle(r), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(tr(chatRoomIsDm(r) ? 'แชทส่วนตัว' : '${r['member_count'] ?? 0} สมาชิก')),
+                        subtitle: Text(tr(chatRoomIsDm(r) ? 'แชทส่วนตัว' : '${r['member_count'] ?? 0} สมาชิก')
+                            + ('${r['linked_board_code'] ?? ''}'.isEmpty ? '' : ' · ${tr('บอร์ด')} ${r['linked_board_code']}')),
                       );
                     },
                   );
