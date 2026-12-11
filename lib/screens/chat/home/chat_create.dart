@@ -30,7 +30,7 @@ class ChatCreate {
       isScrollControlled: true,
       useRootNavigator: true,
       showDragHandle: true,
-      builder: (ctx) => ChatUserPickerSheet(users: users, multi: multi, confirmLabel: confirmLabel),
+      builder: (ctx) => ChatUserPickerSheet(users: users, multi: multi, confirmLabel: confirmLabel, exclude: {...exclude, ?me}, api: cfg.apiClient),
     );
     return picked ?? const [];
   }

@@ -3080,12 +3080,15 @@ class ApiClient {
     List<int>? mentionIds,
     String sourceUi = 'community-chat',
     bool alsoToChannel = false,
+    String? clientMsgId,
   }) async {
     return _dataMap(await _send(
       'POST',
       '/api/chat/rooms/$roomId/messages',
       data: {
         'body': body,
+        // Same id on a retry → the server returns the first copy instead of storing a second one.
+        'client_msg_id': ?clientMsgId,
         if (attachments != null && attachments.isNotEmpty) 'attachments': attachments,
         if (replyToId != null) 'reply_to_id': int.tryParse(replyToId) ?? replyToId,
         if (threadRootId != null) 'thread_root_id': int.tryParse(threadRootId) ?? threadRootId,

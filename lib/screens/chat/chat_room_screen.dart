@@ -408,6 +408,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         // stays with "ส่งไม่สำเร็จ · ลองใหม่" instead of losing the text.
         final local = <String, dynamic>{
           '_local_id': 'l${++_localSeq}',
+          // kept for retries: a send whose answer was lost is not stored twice
+          'client_msg_id': 'mb-${_me ?? 0}-${DateTime.now().microsecondsSinceEpoch}-$_localSeq',
           '_status': 'sending',
           'body': enc.body,
           'display': text,
@@ -443,6 +445,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         mentionIds: (local['mention_ids'] as List?)?.cast<int>(),
         sourceUi: widget.sourceUi,
         alsoToChannel: local['also_to_channel'] == true,
+        clientMsgId: local['client_msg_id'] as String?,
       );
       if (!mounted) return;
       setState(() {
