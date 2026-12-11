@@ -289,54 +289,92 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
     _loadOpenCases();
   }
 
-  /// Replaces the composer while selecting: count, quick picks and "สร้างเคส".
+  /// Replaces the composer while selecting (same layout as the web bar): close, count, "ข้อความที่เลือก"
+  /// with customer / team counts, "สร้างเคส"; quick picks scroll on one line below. Nothing wraps.
   Widget _selectionBar() {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final picked = omniPickSelected(_messages, _selected);
     final customers = picked.where((m) => !m.outgoing).length;
-    Widget chip(String key, String label, VoidCallback onTap) => Padding(
+    final full = picked.length >= kOmniMaxSelectedMessages;
+    final sub = full
+        ? '${tr('เลือกได้สูงสุด')} $kOmniMaxSelectedMessages ${tr('ข้อความ')}'
+        : picked.isEmpty
+            ? tr('แตะข้อความเพื่อเลือก')
+            : '${tr('ลูกค้า')} $customers · ${tr('ทีม')} ${picked.length - customers}';
+    Widget chip(String key, String label, VoidCallback? onTap, {IconData? icon}) => Padding(
           padding: const EdgeInsets.only(right: 6),
-          child: ActionChip(key: ValueKey('omni-select-$key'), label: Text(tr(label)), visualDensity: VisualDensity.compact, onPressed: onTap),
+          child: Material(
+            color: dark ? cs.surfaceContainerHigh : Colors.white.withValues(alpha: 0.8),
+            shape: StadiumBorder(side: BorderSide(color: cs.outlineVariant)),
+            child: InkWell(
+              key: ValueKey('omni-select-$key'),
+              customBorder: const StadiumBorder(),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (icon != null) ...[Icon(icon, size: 14, color: cs.onSurfaceVariant), const SizedBox(width: 4)],
+                  Text(tr(label), maxLines: 1, softWrap: false, style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurface, fontWeight: FontWeight.w500)),
+                ]),
+              ),
+            ),
+          ),
         );
-    return Material(
+    return DecoratedBox(
       key: const ValueKey('omni-select-bar'),
-      color: cs.surfaceContainerLow,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [
+          cs.primary.withValues(alpha: dark ? 0.14 : 0.07),
+          dark ? cs.surface : Colors.white,
+          cs.primary.withValues(alpha: dark ? 0.10 : 0.05),
+        ]),
+        border: Border(top: BorderSide(color: cs.primary.withValues(alpha: 0.25))),
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
+          padding: const EdgeInsets.fromLTRB(4, 6, 10, 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              IconButton(key: const ValueKey('omni-select-close'), tooltip: tr('ยกเลิก'), icon: const Icon(NxI.x), onPressed: _exitSelect),
+              IconButton(key: const ValueKey('omni-select-close'), tooltip: tr('ยกเลิก'), visualDensity: VisualDensity.compact, icon: const Icon(NxI.x, size: 20), onPressed: _exitSelect),
               Container(
                 key: const ValueKey('omni-select-count'),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(999)),
+                constraints: const BoxConstraints(minWidth: 28),
+                height: 28,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: 0.3), blurRadius: 6, offset: const Offset(0, 2))],
+                ),
                 child: Text('${picked.length}', style: theme.textTheme.labelLarge?.copyWith(color: cs.onPrimary, fontWeight: FontWeight.w700)),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  picked.isEmpty ? tr('แตะข้อความเพื่อเลือก') : '${tr('ลูกค้า')} $customers · ${tr('ทีม')} ${picked.length - customers}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(tr('ข้อความที่เลือก'), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(sub, key: const ValueKey('omni-select-sub'), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                ]),
               ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 key: const ValueKey('omni-select-create-case'),
+                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                 onPressed: picked.isEmpty ? null : () => _createCaseFromSelection(),
                 icon: const Icon(NxI.briefcase, size: 18),
-                label: Text(tr('สร้างเคส')),
+                label: Text(tr('สร้างเคส'), maxLines: 1, softWrap: false),
               ),
             ]),
+            const SizedBox(height: 6),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.only(left: 8),
               child: Row(children: [
-                chip('customer', 'เฉพาะลูกค้า', () => _selectWhere((m) => !m.outgoing)),
-                chip('all', 'เลือกทั้งหมด', () => _selectWhere((_) => true)),
+                chip('customer', 'เฉพาะลูกค้า', _messages.isEmpty ? null : () => _selectWhere((m) => !m.outgoing), icon: NxI.user),
+                chip('all', 'เลือกทั้งหมด', _messages.isEmpty ? null : () => _selectWhere((_) => true), icon: NxI.listChecks),
                 if (picked.isNotEmpty) chip('clear', 'ล้าง', () => setState(() => _selected = const [])),
               ]),
             ),

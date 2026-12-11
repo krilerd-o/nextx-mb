@@ -6839,6 +6839,7 @@ const Map<String, String> enStrings = {
   'เลือกข้อความเพื่อสร้างเคส': 'Select messages to create a case',
   'เลือกได้หลายข้อความ แล้วรวมเป็นรายละเอียดเคส': 'Pick several messages to build the case details',
   'เลือกหลายข้อความ': 'Select messages',
+  'ข้อความที่เลือก': 'Selected messages',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
