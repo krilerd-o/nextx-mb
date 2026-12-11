@@ -4,6 +4,7 @@ class MenuAccess {
   MenuAccess._();
 
   static const lead = 'lead';
+  static const leadRegister = 'lead-register';
   static const contact = 'contact';
   static const account = 'account';
   static const deal = 'deal';
@@ -14,6 +15,10 @@ class MenuAccess {
   static const calendar = 'calendar';
   static const workspace = 'workspace';
   static const chat = 'community-chat';
+  /// แคมป์: Slack-style workspace over the same chat rooms (web `/camp`).
+  static const camp = 'camp';
+  /// Omni Chat: customer chats from LINE / Facebook / Telegram (web `/social-platform`).
+  static const omniChat = 'social-platform';
   static const ai = 'ai-assistant';
   static const attendance = 'attendance';
   static const leave = 'leave-request';

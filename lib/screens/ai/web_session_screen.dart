@@ -37,6 +37,8 @@ class _WebSessionScreenState extends State<WebSessionScreen> {
   int _progress = 0;
   bool _landed = false;
   late final String _origin;
+  // Main page failed to load (offline, DNS, TLS…): show a retry instead of a blank page.
+  String? _loadError;
 
   @override
   void initState() {
@@ -50,6 +52,13 @@ class _WebSessionScreenState extends State<WebSessionScreen> {
       ..setNavigationDelegate(NavigationDelegate(
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
+        },
+        onWebResourceError: (err) {
+          // Only the page itself — a broken image or script shouldn't cover the page.
+          if (err.isForMainFrame == false || !mounted) return;
+          setState(() => _loadError = err.errorType == WebResourceErrorType.hostLookup || err.errorType == WebResourceErrorType.connect || err.errorType == WebResourceErrorType.timeout
+              ? 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ — ตรวจสัญญาณแล้วลองใหม่'
+              : 'เปิดหน้านี้ไม่สำเร็จ — ลองใหม่อีกครั้ง');
         },
         onPageFinished: (url) async {
           final u = Uri.tryParse(url);
@@ -78,6 +87,11 @@ class _WebSessionScreenState extends State<WebSessionScreen> {
       ..loadRequest(login);
   }
 
+  Future<void> _retry() async {
+    setState(() => _loadError = null);
+    await _web.reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -86,7 +100,7 @@ class _WebSessionScreenState extends State<WebSessionScreen> {
         if (didPop) return;
         if (await _web.canGoBack()) {
           final cur = await _web.currentUrl();
-          if (cur != null && Uri.tryParse(cur)?.path != widget.path) {
+          if (cur != null && Uri.tryParse(cur)?.path != Uri.parse(widget.path).path) {
             await _web.goBack();
             return;
           }
@@ -102,14 +116,30 @@ class _WebSessionScreenState extends State<WebSessionScreen> {
               title: widget.title,
               subtitle: widget.subtitle,
               actions: [
-                IconButton(tooltip: tr('โหลดใหม่'), icon: const Icon(NxI.arrowsClockwise), onPressed: () => _web.reload()),
+                IconButton(tooltip: tr('โหลดใหม่'), icon: const Icon(NxI.arrowsClockwise), onPressed: _retry),
               ],
             ),
           ),
         ),
         body: Column(children: [
           if (_progress < 100) LinearProgressIndicator(value: _progress / 100, minHeight: 2),
-          Expanded(child: WebViewWidget(controller: _web)),
+          Expanded(
+            child: _loadError == null
+                ? WebViewWidget(controller: _web)
+                : Center(
+                    key: const ValueKey('web-session-error'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(NxI.wifiOff, size: 44, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        const SizedBox(height: 12),
+                        Text(tr(_loadError!), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+                        const SizedBox(height: 16),
+                        FilledButton.tonal(key: const ValueKey('web-session-retry'), onPressed: _retry, child: Text(tr('ลองใหม่'))),
+                      ]),
+                    ),
+                  ),
+          ),
         ]),
       ),
     );

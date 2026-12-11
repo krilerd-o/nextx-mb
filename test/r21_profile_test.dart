@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nextx_mobile/core/app_config.dart';
+import 'package:nextx_mobile/core/app_theme.dart';
 import 'package:nextx_mobile/core/effects.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/screens/profile/change_password_screen.dart';
@@ -129,13 +130,34 @@ void main() {
   });
 
   group('theme colours = web palette', () {
-    test('23 colours with the web keys, standard then pastel', () {
-      expect(AppConfig.accentKeys.length, 23);
-      expect(AppConfig.accentOptions.length, 23);
-      expect(AppConfig.accentNames.length, 23);
-      expect(AppConfig.accentKeys[1], 'blue');
-      expect(AppConfig.accentOptions[1], const Color(0xFF0253CD));
+    test('app navy + 23 web colours with the web keys, standard then pastel', () {
+      expect(AppConfig.accentKeys.length, 24);
+      expect(AppConfig.accentOptions.length, 24);
+      expect(AppConfig.accentNames.length, 24);
+      expect(AppConfig.accentKeys.first, 'navy', reason: 'the app icon colour leads the palette');
+      expect(AppConfig.accentOptions.first, AppTheme.primary);
+      expect(AppConfig.accentKeys[2], 'blue');
+      expect(AppConfig.accentOptions[2], const Color(0xFF0253CD));
       expect(AppConfig.accentKeys[AppConfig.accentPastelStart], 'pastel_rose');
+    });
+
+    test('no saved colour: the app opens in the icon navy; a saved pick is kept', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      final fresh = AppConfig();
+      for (var i = 0; i < 200 && !fresh.isReady; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(AppConfig.accentKeys[fresh.accentIndex], 'navy');
+      expect(fresh.accentColor, AppTheme.primary);
+
+      SharedPreferences.setMockInitialValues({'flutter.accent_key': 'pastel_peach'});
+      final picked = AppConfig();
+      for (var i = 0; i < 200 && !picked.isReady; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(AppConfig.accentKeys[picked.accentIndex], 'pastel_peach');
     });
 
     test('a colour picked in the old 9-colour palette is kept', () async {

@@ -212,6 +212,9 @@ void main() {
         {'action': 'create', 'from_status': null, 'to_status': 'เปิดเคส', 'details': {}, 'at': '2026-11-10T03:00:00Z', 'user_name': '[QA] Second'},
       ]},
     });
+    // In the ⋮ menu (keeps the head short).
+    await tester.tap(find.byKey(const ValueKey('nx-header-menu')));
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('case-history-btn')));
     await settle(tester);
     expect(find.byKey(const ValueKey('case-history')), findsOneWidget);
@@ -220,7 +223,7 @@ void main() {
     expect(find.textContaining('11/11/'), findsOneWidget);
   });
 
-  testWidgets('wide screen: record + info on the left, other tabs on the right', (tester) async {
+  testWidgets('wide screen: record + overview on the left, other tabs on the right', (tester) async {
     await pumpDetail(tester, open);
     tester.view.physicalSize = const Size(1280, 900);
     await settle(tester, 10);
@@ -228,9 +231,13 @@ void main() {
     final left = find.byKey(const ValueKey('detail-pane-left'));
     final right = find.byKey(const ValueKey('detail-pane-right'));
     expect(find.descendant(of: left, matching: find.byKey(const ValueKey('case-btn-accept'))), findsOneWidget);
-    expect(find.descendant(of: left, matching: find.text('[QA] เคส R51')), findsWidgets);
-    expect(find.descendant(of: right, matching: find.text('คอมเม้นท์')), findsOneWidget);
-    expect(find.descendant(of: right, matching: find.text('ข้อมูล')), findsNothing);
+    expect(find.descendant(of: left, matching: find.byKey(const ValueKey('case-kpi-actions'))), findsOneWidget);
+    // The right pane opens on งาน (the work of the case beside its overview).
+    expect(find.descendant(of: right, matching: find.byKey(const ValueKey('case-work'))), findsOneWidget);
+    // ภาพรวม sits on the left; the other web tabs on the right.
+    expect(find.descendant(of: right, matching: find.text('ความคิดเห็น')), findsOneWidget);
+    expect(find.descendant(of: right, matching: find.text('รายละเอียด')), findsOneWidget);
+    expect(find.descendant(of: right, matching: find.text('ภาพรวม')), findsNothing);
     // Back to phone width: one column again.
     tester.view.physicalSize = const Size(420, 1600);
     await settle(tester, 6);
@@ -240,7 +247,8 @@ void main() {
   testWidgets('stepper: going back is explained; closed case has no buttons', (tester) async {
     await pumpDetail(tester, {...open, 'case_status': 'ปิดเคส'});
     expect(find.byKey(const ValueKey('case-btn-accept')), findsNothing);
-    await tester.ensureVisible(find.byKey(const ValueKey('step-เปิดเคส')));
+    // Scroll the step into view (the stepper scrolls sideways), centred so the top bar doesn't cover it.
+    Scrollable.ensureVisible(tester.element(find.byKey(const ValueKey('step-เปิดเคส'))), alignment: 0.5);
     await settle(tester, 4);
     await tester.tap(find.byKey(const ValueKey('step-เปิดเคส')));
     await settle(tester);

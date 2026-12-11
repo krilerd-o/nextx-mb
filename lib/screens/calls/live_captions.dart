@@ -235,16 +235,25 @@ class _LiveCaptionsPanelState extends State<LiveCaptionsPanel> {
                     Expanded(child: Text('${tr('ไอแซคกำลังจดบทสนทนา')}${names.isEmpty ? '' : ' · $names'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12))),
                     if (lt.status == 'reconnecting' || lt.status == 'connecting') const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFFCD34D))),
                     if (lt.running)
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: tr(share ? 'ซ่อนข้อความของฉันจากคู่สาย' : 'ให้คู่สายเห็นข้อความของฉัน'),
-                        icon: Icon(share ? NxI.eye : NxI.eyeSlash, size: 18, color: Colors.white70),
-                        onPressed: () => lt.setShare(!share),
+                      // No tooltip: the call screen sits above the navigator's Overlay (a Tooltip throws there).
+                      Semantics(
+                        button: true,
+                        label: tr(share ? 'ซ่อนข้อความของฉันจากคู่สาย' : 'ให้คู่สายเห็นข้อความของฉัน'),
+                        child: IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(share ? NxI.eye : NxI.eyeSlash, size: 18, color: Colors.white70),
+                          onPressed: () => lt.setShare(!share),
+                        ),
                       ),
                     if (lt.running)
-                      IconButton(visualDensity: VisualDensity.compact, tooltip: tr('หยุดจดเสียงของฉัน'), icon: const Icon(NxI.stop, size: 16, color: Colors.white70), onPressed: lt.stop),
-                    Tooltip(
-                      message: tr('แปลคำบรรยาย'),
+                      // No tooltip: the call screen sits above the navigator's Overlay (a Tooltip throws there).
+                      Semantics(
+                        button: true,
+                        label: tr('หยุดจดเสียงของฉัน'),
+                        child: IconButton(visualDensity: VisualDensity.compact, icon: const Icon(NxI.stop, size: 16, color: Colors.white70), onPressed: lt.stop),
+                      ),
+                    Semantics(
+                      label: tr('แปลคำบรรยาย'),
                       child: TextButton.icon(
                         key: const ValueKey('call-captions-translate'),
                         style: TextButton.styleFrom(
@@ -259,11 +268,16 @@ class _LiveCaptionsPanelState extends State<LiveCaptionsPanel> {
                         label: Text(_lang.isEmpty ? '' : _lang.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800)),
                       ),
                     ),
-                    IconButton(
-                      key: const ValueKey('call-captions-toggle'),
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(NxI.fileText, size: 18, color: _open ? Colors.white : Colors.white38),
-                      onPressed: () => setState(() => _open = !_open),
+                    // No tooltip: the call screen sits above the navigator's Overlay (a Tooltip throws there).
+                    Semantics(
+                      button: true,
+                      label: tr('คำบรรยาย'),
+                      child: IconButton(
+                        key: const ValueKey('call-captions-toggle'),
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(NxI.fileText, size: 18, color: _open ? Colors.white : Colors.white38),
+                        onPressed: () => setState(() => _open = !_open),
+                      ),
                     ),
                   ]),
                   if (lt.error != null)
@@ -405,7 +419,8 @@ class CallSummaryToast extends StatelessWidget {
                   },
                   child: Text(tr('ดูสรุป')),
                 ),
-                IconButton(icon: const Icon(NxI.x, size: 18), onPressed: () => lt.summaryReady.value = null),
+                // No tooltip: this toast sits above the navigator's Overlay (a Tooltip needs one).
+                Semantics(button: true, label: tr('ปิด'), child: IconButton(icon: const Icon(NxI.x, size: 18), onPressed: () => lt.summaryReady.value = null)),
               ]),
             ),
           ),

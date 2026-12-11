@@ -10,12 +10,17 @@ import 'package:simple_icons/simple_icons.dart';
 class NxI {
   NxI._();
 
+  static const chartGantt = LucideIcons300.chartGantt;
+  static const arrowBendUpLeft = LucideIcons300.reply;
+  static const slidersHorizontal = LucideIcons300.slidersHorizontal;
+  static const flagBanner = LucideIcons300.flag;
+  static const plusCircle = LucideIcons300.circlePlus;
+  static const rows = LucideIcons300.layoutList;
   static const squaresFour = LucideIcons300.layoutGrid;
   static const squaresFourFill = LucideIcons500.layoutGrid;
   static const house = LucideIcons300.house;
   static const houseFill = LucideIcons500.house;
   static const magnifyingGlass = LucideIcons300.search;
-  static const textSearch = LucideIcons300.textSearch;
   static const magnifyingGlassFill = LucideIcons500.search;
   static const buildings = LucideIcons300.building2;
   static const buildingsFill = LucideIcons500.building2;
@@ -32,6 +37,9 @@ class NxI {
   static const bellRinging = LucideIcons300.bellRing;
   static const bellSlash = LucideIcons300.bellOff;
   static const clock = LucideIcons300.clock;
+  static const messageJump = LucideIcons300.messageSquareShare;
+  static const chatShare = LucideIcons300.messageSquareShare;
+  static const link2 = LucideIcons300.link2;
   static const checkCircle = LucideIcons300.circleCheck;
   static const checkCircleFill = LucideIcons500.circleCheck;
   static const cloud = LucideIcons300.cloudUpload;
@@ -74,9 +82,9 @@ class NxI {
   static const headset = LucideIcons300.headset;
   static const headsetFill = LucideIcons500.headset;
   static const receipt = LucideIcons300.receiptText;
+  static const shoppingBag = LucideIcons300.shoppingBag;
   static const arrowRight = LucideIcons300.arrowRight;
   static const arrowDown = LucideIcons300.arrowDown;
-  static const arrowUp = LucideIcons300.arrowUp;
   static const userCircle = LucideIcons300.circleUser;
   static const send = LucideIcons300.send;
   static const cake = LucideIcons300.cake;
@@ -122,7 +130,6 @@ class NxI {
   static const mapPin = LucideIcons300.mapPin;
   static const mapTrifold = LucideIcons300.map;
   static const mapPinned = LucideIcons300.mapPinned;
-  static const userCheck = LucideIcons300.userCheck;
   static const aperture = LucideIcons300.aperture;
   static const flashOff = LucideIcons300.zapOff;
   static const stamp = LucideIcons300.stamp;
@@ -140,6 +147,7 @@ class NxI {
   static const gitBranch = LucideIcons300.gitBranch;
   static const treeStructure = LucideIcons300.network;
   static const bookmark = LucideIcons300.bookmark;
+  static const floppyDisk = LucideIcons300.save;
   static const subtask = LucideIcons300.listTree;
   static const listChecks = LucideIcons300.listChecks;
   static const checkSquare = LucideIcons300.squareCheck;
@@ -162,6 +170,7 @@ class NxI {
   static const currencyCircleDollar = LucideIcons300.circleDollarSign;
   static const eyeSlash = LucideIcons300.eyeOff;
   static const sortAscending = LucideIcons300.arrowUpDown;
+  static const caretUpDown = LucideIcons300.chevronsUpDown;
   static const starFill = LucideIcons500.star;
   static const videoCamera = LucideIcons300.video;
   static const navigationArrow = LucideIcons300.navigation;
@@ -204,7 +213,6 @@ class NxI {
   static const archiveRestore = LucideIcons300.archiveRestore;
   static const arrowDownToLine = LucideIcons300.arrowDownToLine;
   static const messageSquarePlus = LucideIcons300.messageSquarePlus;
-  static const wandSparkles = LucideIcons300.wandSparkles;
   static const thumbsUp = LucideIcons300.thumbsUp;
   static const thumbsDown = LucideIcons300.thumbsDown;
   static const thumbsUpFill = LucideIcons500.thumbsUp;
@@ -250,6 +258,18 @@ class NxI {
   static const IconData brandInstagram = SimpleIcons.instagram;
   static const IconData brandWhatsapp = SimpleIcons.whatsapp;
   static const IconData brandYoutube = SimpleIcons.youtube;
+  static const IconData brandTelegram = SimpleIcons.telegram;
+  static const IconData brandMessenger = SimpleIcons.messenger;
+  // Omni Chat
+  static const chatsCircle = LucideIcons300.messagesSquare;
+  static const sticker = LucideIcons300.sticker;
+  static const wifiOff = LucideIcons300.wifiOff;
+  static const plug = LucideIcons300.plug;
+  static const botMessage = LucideIcons300.botMessageSquare;
+  static const listFilter = LucideIcons300.listFilter;
+  static const ticket = LucideIcons300.ticket;
+  static const userCheck = LucideIcons300.userCheck;
+  static const wandSparkles = LucideIcons300.wandSparkles;
 
   // Chat & calls
   static const fileXls = LucideIcons300.fileSpreadsheet;
@@ -258,6 +278,8 @@ class NxI {
   static const smiley = LucideIcons300.smile;
   static const at = LucideIcons300.atSign;
   static const code = LucideIcons300.code;
+  static const fileCode = LucideIcons300.squareCode;
+  static const textStrikethrough = LucideIcons300.strikethrough;
   static const thread = LucideIcons300.messagesSquare;
   static const checks = LucideIcons300.checkCheck;
   static const microphoneSlash = LucideIcons300.micOff;
@@ -280,6 +302,7 @@ class NxI {
   static const laptop = LucideIcons300.laptop;
   static const tablet = LucideIcons300.tablet;
   static const sunMoon = LucideIcons300.sunMoon;
+  static const textSize = LucideIcons300.aLargeSmall;
   static const swatchBook = LucideIcons300.swatchBook;
   static const keyRound = LucideIcons300.keyRound;
   static const lockKeyhole = LucideIcons300.lockKeyhole;
@@ -300,4 +323,24 @@ class NxBrandColor {
   static const google = Color(0xFF4285F4);
   static const line = Color(0xFF00C300);
   static const facebook = Color(0xFF0866FF);
+}
+
+/// A small filled status dot (Lucide has only outlined circles).
+class NxDot extends StatelessWidget {
+  const NxDot({super.key, this.size = 10, this.color});
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: size + 4,
+        height: size + 4,
+        child: Center(
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(color: color ?? const Color(0xFF94A3B8), shape: BoxShape.circle),
+          ),
+        ),
+      );
 }

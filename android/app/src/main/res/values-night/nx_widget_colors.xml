@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home-screen widgets (dark) -->
+    <color name="nx_widget_bg">#FF111827</color>
+    <color name="nx_widget_line">#FF1F2937</color>
+    <color name="nx_widget_text">#FFF9FAFB</color>
+    <color name="nx_widget_muted">#FF9CA3AF</color>
+    <color name="nx_widget_accent">#FF818CF8</color>
+    <color name="nx_widget_accent_soft">#FF1E1B4B</color>
+    <color name="nx_widget_out">#FF2DD4BF</color>
+    <color name="nx_widget_bad">#FFF87171</color>
+    <color name="nx_widget_ok">#FF4ADE80</color>
+</resources>

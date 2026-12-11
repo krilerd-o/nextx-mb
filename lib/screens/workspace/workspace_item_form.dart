@@ -36,7 +36,11 @@ class WorkspaceItemFormScreen extends StatefulWidget {
     this.aiFill,
     this.aiFilledKeys = const [],
     this.aiChatText,
+    this.extraBody = const {},
   });
+
+  /// Sent with a new item as is (e.g. `case_id` when created from a case).
+  final Map<String, dynamic> extraBody;
 
   /// "ไอแซคช่วยกรอก" (from the AI chat).
   final AiFillFn? aiFill;
@@ -292,7 +296,10 @@ class _WorkspaceItemFormScreenState extends State<WorkspaceItemFormScreen> {
         'recurrence_type': _values['recurrence_type'] ?? 'none',
       },
     };
-    if (!_isEdit) body.removeWhere((k, v) => v == null);
+    if (!_isEdit) {
+      body.removeWhere((k, v) => v == null);
+      body.addAll(widget.extraBody);
+    }
     setState(() => _saving = true);
     final api = context.read<AppConfig>().apiClient;
     try {
@@ -302,7 +309,10 @@ class _WorkspaceItemFormScreenState extends State<WorkspaceItemFormScreen> {
       // Duplicate: bring the checklist / subtasks along when asked.
       final src = widget.duplicateFrom;
       if (src != null && _copyChildren && saved['id'] != null && _kind == 'task') {
-        await _copyChildrenOf(api, src, '${saved['id']}');
+        final missed = await _copyChildrenOf(api, src, '${saved['id']}');
+        if (missed > 0 && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('สร้างสำเนาแล้ว แต่คัดลอกงานย่อย/เช็กลิสต์ไม่ครบ')} ($missed)')));
+        }
       }
       HapticFeedback.mediumImpact();
       if (mounted) Navigator.pop(context, {...saved, 'board_id': _boardId, if (_kind == 'epic') '_kind': 'epic'});
@@ -313,7 +323,9 @@ class _WorkspaceItemFormScreenState extends State<WorkspaceItemFormScreen> {
     }
   }
 
-  Future<void> _copyChildrenOf(ApiClient api, Map<String, dynamic> src, String newId) async {
+  /// Copies subtasks + checklist; returns how many could not be copied.
+  Future<int> _copyChildrenOf(ApiClient api, Map<String, dynamic> src, String newId) async {
+    var missed = 0;
     final srcId = '${src['id']}';
     for (final t in widget.tasks.where((t) => '${t['parent_id']}' == srcId)) {
       try {
@@ -324,14 +336,24 @@ class _WorkspaceItemFormScreenState extends State<WorkspaceItemFormScreen> {
           if (t['assignee_id'] != null) 'assignee_id': t['assignee_id'],
           if (t['priority'] != null) 'priority': t['priority'],
         });
-      } catch (_) {}
+      } catch (_) {
+        missed++;
+      }
     }
     try {
       for (final c in await api.getSmartChecklist(_boardId, srcId)) {
         final title = '${c['title'] ?? ''}';
-        if (title.isNotEmpty) await api.addSmartChecklistItem(_boardId, newId, title);
+        if (title.isEmpty) continue;
+        try {
+          await api.addSmartChecklistItem(_boardId, newId, title);
+        } catch (_) {
+          missed++;
+        }
       }
-    } catch (_) {}
+    } catch (_) {
+      missed++;
+    }
+    return missed;
   }
 
   // Back / swipe asks before throwing away what was typed.

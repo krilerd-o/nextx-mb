@@ -14,15 +14,11 @@ String chatRoomTitle(Map<String, dynamic> room) {
     if (display.isNotEmpty) return display;
     if (peerName.isNotEmpty) return peerName;
   }
-  if (room['room_type']?.toString() == 'mpim' && display.isNotEmpty) return display;
   final name = room['name']?.toString().trim() ?? '';
   return name.isEmpty ? 'ห้องแชท' : name;
 }
 
 bool chatRoomIsDm(Map<String, dynamic> room) => room['room_type']?.toString() == 'dm';
-
-/// 1:1 or group DM (no channel name, unread count badge).
-bool chatRoomIsDirect(Map<String, dynamic> room) => const {'dm', 'mpim'}.contains(room['room_type']?.toString());
 
 /// 'image' | 'video' | 'audio' | 'file'
 String chatAttachmentKind(String? mime, [String? name]) {
@@ -98,11 +94,54 @@ String chatRoomPreview(Map<String, dynamic> room, String? me) {
     final call = _map(m['call']);
     text = '${call?['media'] == 'video' ? '📹' : '📞'} ${chatCallLabel(call, me).title}';
   } else {
-    text = chatPlainText(m['body']?.toString()).replaceAll(RegExp(r'\s+'), ' ');
+    text = chatFriendlyPreview(chatPlainText(m['body']?.toString())).replaceAll(RegExp(r'\s+'), ' ').trim();
     if (text.isEmpty && m['attachment_kind'] != null) text = chatKindLabel(m['attachment_kind'].toString());
     if (m['forwarded'] == true) text = '↪ $text';
   }
   return who.isEmpty ? text : '$who: $text';
+}
+
+const _recordEmoji = {
+  'activity': ('📅', 'กิจกรรม'), 'task': ('✅', 'งาน'), 'lead': ('🎯', 'ผู้มุ่งหวัง'), 'contact': ('👤', 'ผู้ติดต่อ'),
+  'account': ('🏢', 'ลูกค้า'), 'case': ('🎧', 'เคส'), 'product': ('📦', 'สินค้า'), 'service': ('🔧', 'บริการ'),
+  'deal': ('🤝', 'ดีล'), 'quotation': ('🧾', 'ใบเสนอราคา'), 'job': ('🛠️', 'งานบริการ'), 'contract': ('📄', 'สัญญา'),
+};
+
+/// Room-list wording for rich messages: shared records, locations, code and links
+/// read as "🎯 ผู้มุ่งหวัง: …", "📍 ตำแหน่ง", "💻 โค้ด", "🔗 example.com" instead of raw tokens.
+String chatFriendlyPreview(String text) {
+  var s = text.trim();
+  if (s.isEmpty) return s;
+  // "/" command message: "✅ มีงานใหม่: X. กดดูรายละเอียด: [activity:8]" → "✅ มีงานใหม่: X"
+  final slash = RegExp(r'\.?\s*(กดดูรายละเอียด|View details)\s*:?\s*\[[a-z_]+:\d+\]', caseSensitive: false);
+  if (slash.hasMatch(s) && s.replaceAll(slash, '').trim().isNotEmpty) return s.replaceAll(slash, '').trim();
+  final tokens = RegExp(r'\[([a-z_]+):(\d+)\]');
+  final only = s.replaceAll(tokens, '').trim();
+  if (only.isEmpty) {
+    final t = tokens.firstMatch(s)!;
+    final look = _recordEmoji[t[1]] ?? ('📌', t[1]!);
+    return '${look.$1} ${look.$2} #${t[2]}';
+  }
+  s = s.replaceAllMapped(tokens, (t) {
+    final look = _recordEmoji[t[1]];
+    return look == null ? '' : '${look.$1}${look.$2}';
+  }).replaceAll(RegExp(r' {2,}'), ' ').trim();
+  if (RegExp(r'https?://(www\.)?(maps\.google|google\.[a-z.]+/maps|maps\.app\.goo\.gl)').hasMatch(s)) {
+    final label = s.split('\n').first.replaceAll(RegExp(r'https?://\S+'), '').replaceAll('📍', '').trim();
+    return '📍 ${label.isEmpty ? 'แชร์ตำแหน่ง' : label}';
+  }
+  if (s.contains('```')) {
+    final before = s.substring(0, s.indexOf('```')).trim();
+    final lang = RegExp(r'```([a-zA-Z0-9+#]*)').firstMatch(s)?[1] ?? '';
+    final code = '💻 ${lang.isEmpty ? 'โค้ด' : 'โค้ด $lang'}';
+    return before.isEmpty ? code : '$before $code';
+  }
+  final url = RegExp(r'^https?://\S+$').firstMatch(s);
+  if (url != null) {
+    final host = Uri.tryParse(s)?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '';
+    return '🔗 ${host.isEmpty ? 'ลิงก์' : host}';
+  }
+  return s;
 }
 
 /// "14:05" today, "เมื่อวาน", weekday this week, else "9 พ.ย."
@@ -159,77 +198,17 @@ List<String> chatLinks(String? body, {int max = 1}) {
   return RegExp(r'https?://[^\s<>"]+').allMatches(text).map((m) => m[0]!.replaceAll(RegExp(r'[).,]+$'), '')).take(max).toList();
 }
 
-/// Plain chat text with Slack-style tokens → simple HTML for [NxHtmlView]: **bold**, _italic_,
-/// ~~strike~~ (or ~strike~), `inline code`, ```code blocks```, `- ` / `1. ` lists, `> ` quotes and links.
-/// Text that already contains HTML is returned unchanged.
+/// Plain chat text with Slack-style tokens (**bold**, _italic_, ~~strike~~, `code`, links) → simple HTML
+/// for [NxHtmlView]. Text that already contains HTML is returned unchanged.
 String chatMarkdownToHtml(String body) {
-  if (RegExp(r'<(p|br|b|i|s|strong|em|a|div|span|ul|ol|li|pre|code)\b', caseSensitive: false).hasMatch(body)) return body;
-  final fence = RegExp(r'```(?:([A-Za-z0-9_+#-]+)\n)?([\s\S]*?)```');
-  final out = StringBuffer();
-  var last = 0;
-  for (final m in fence.allMatches(body)) {
-    out.write(_chatLinesToHtml(body.substring(last, m.start)));
-    final code = (m[2] ?? '').replaceAll(RegExp(r'^\n|\n$'), '');
-    final lang = m[1];
-    out.write('<pre><code${lang == null ? '' : ' class="language-$lang"'}>${_chatEsc(code)}</code></pre>');
-    last = m.end;
-  }
-  out.write(_chatLinesToHtml(body.substring(last)));
-  return out.toString();
-}
-
-String _chatEsc(String s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-
-final _ulLine = RegExp(r'^\s*[-*•] (.*)$');
-final _olLine = RegExp(r'^\s*(\d+)[.)] (.*)$');
-
-String _chatLinesToHtml(String text) {
-  final t = text.replaceAll(RegExp(r'^\n|\n$'), '');
-  if (t.isEmpty) return '';
-  final out = StringBuffer();
-  String? list;
-  var needBr = false;
-  for (final line in t.split('\n')) {
-    final ul = _ulLine.firstMatch(line);
-    final ol = ul == null ? _olLine.firstMatch(line) : null;
-    final kind = ul != null ? 'ul' : (ol != null ? 'ol' : null);
-    if (kind != null) {
-      if (list != kind) {
-        if (list != null) out.write('</$list>');
-        final start = ol == null ? 1 : int.tryParse(ol[1]!) ?? 1;
-        out.write(kind == 'ol' && start != 1 ? '<ol start="$start">' : '<$kind>');
-        list = kind;
-      }
-      out.write('<li>${_chatInlineToHtml(ul != null ? ul[1]! : ol![2]!)}</li>');
-      needBr = false;
-      continue;
-    }
-    if (list != null) {
-      out.write('</$list>');
-      list = null;
-    } else if (needBr) {
-      out.write('<br>');
-    }
-    final quote = RegExp(r'^> ?(.*)$').firstMatch(line);
-    out.write(quote != null ? '│ <i>${_chatInlineToHtml(quote[1]!)}</i>' : _chatInlineToHtml(line));
-    needBr = true;
-  }
-  if (list != null) out.write('</$list>');
-  return out.toString();
-}
-
-String _chatInlineToHtml(String raw) {
-  // Inline code first, kept away from the other rules.
-  final codes = <String>[];
-  var s = raw.replaceAllMapped(RegExp(r'`([^`\n]+)`'), (m) {
-    codes.add(m[1]!);
-    return '\u0000${codes.length - 1}\u0000';
-  });
-  s = _chatEsc(s);
+  if (RegExp(r'<(p|br|b|i|strong|em|a|div|span|ul|ol|li)\b', caseSensitive: false).hasMatch(body)) return body;
+  var s = body.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   s = s.replaceAllMapped(RegExp(r'\*\*(.+?)\*\*'), (m) => '<b>${m[1]}</b>');
-  s = s.replaceAllMapped(RegExp(r'(^|[\s(])_(\S(?:.*?\S)?)_(?=$|[\s).,!?])'), (m) => '${m[1]}<i>${m[2]}</i>');
-  s = s.replaceAllMapped(RegExp(r'~~(.+?)~~'), (m) => '<s>${m[1]}</s>');
-  s = s.replaceAllMapped(RegExp(r'(^|[\s(])~(\S(?:.*?\S)?)~(?=$|[\s).,!?])'), (m) => '${m[1]}<s>${m[2]}</s>');
-  s = s.replaceAllMapped(RegExp(r'(https?://[^\s<\u0000]+[^\s<.,)\u0000])'), (m) => '<a href="${m[1]}">${m[1]}</a>');
-  return s.replaceAllMapped(RegExp('\u0000(\\d+)\u0000'), (m) => '<code>${_chatEsc(codes[int.parse(m[1]!)])}</code>');
+  s = s.replaceAllMapped(RegExp(r'(^|[\s(])_(\S(?:.*?\S)?)_(?=$|[\s).,!?])', multiLine: true), (m) => '${m[1]}<i>${m[2]}</i>');
+  s = s.replaceAllMapped(RegExp(r'~~(.+?)~~'), (m) => m[1]!);
+  s = s.replaceAllMapped(RegExp(r'`([^`]+)`'), (m) => '<b>${m[1]}</b>');
+  s = s.replaceAllMapped(RegExp(r'(https?://[^\s<]+[^\s<.,)])'), (m) => '<a href="${m[1]}">${m[1]}</a>');
+  s = s.replaceAllMapped(RegExp(r'^&gt; ?(.*)$', multiLine: true), (m) => '│ <i>${m[1]}</i>');
+  s = s.replaceAllMapped(RegExp(r'^[-*] (.*)$', multiLine: true), (m) => '• ${m[1]}');
+  return s.replaceAll('\n', '<br>');
 }

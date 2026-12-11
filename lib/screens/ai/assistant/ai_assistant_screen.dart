@@ -44,6 +44,8 @@ import 'widgets/ai_mode_sheet.dart';
 import 'widgets/ai_sheets.dart';
 import 'widgets/ai_style.dart';
 import 'widgets/ai_welcome.dart';
+import '../../../core/business_switch_reload.dart';
+import '../../../widgets/nx_action_snack.dart';
 
 /// ISAAC AI Assistant (web `/ai`), redesigned for phones: a calm chat with
 /// three header controls, quick starters, `/` commands, `@` records, answer
@@ -81,7 +83,7 @@ class AiAssistantScreen extends StatefulWidget {
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
 }
 
-class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindingObserver {
+class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindingObserver, ReloadOnBusinessSwitch {
   late final AiAssistantController _c = widget.controller ?? AiAssistantController(context.read<AppConfig>().apiClient);
   final _input = TextEditingController();
   final _focus = FocusNode();
@@ -147,10 +149,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
     return _boards ?? const [];
   }
 
+  /// Another business: its own chats (the open one belongs to the old business) and its boards.
+  @override
+  void onBusinessSwitched() {
+    _c.newChat();
+    _boards = null;
+    unawaited(_c.loadConversations());
+  }
+
   @override
   void initState() {
     super.initState();
     _c.addListener(_onChange);
+    watchBusiness();
     WidgetsBinding.instance.addObserver(this);
     AiSpeaker.instance.speaking.addListener(_onSpeaking);
     _c.onBackgroundReply = (chatId, title, text) {
@@ -383,6 +394,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
   void _pickCommand(AiCommand c) {
     HapticFeedback.selectionClick();
     unawaited(aiCountCommandUse(c.command));
+    final open = c.open;
+    if (open != null) {
+      // `/ประชุม`: straight to AI Minute Meeting's "what to start" sheet.
+      _input.clear();
+      unawaited(context.push(open));
+      return;
+    }
     if (c.isCreate) {
       // Becomes a chip: type / speak the details (or nothing) and send.
       setState(() {
@@ -403,10 +421,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
       if (c.isCreate && aiCanCreate(context, c.create!)) c,
   ];
 
-  /// Slash menu: create commands the user can't use are hidden.
+  /// Slash menu: create commands the user can't use are hidden (and `/ประชุม` without AI Minute Meeting).
   List<AiCommand> _usableCommands() => [
     for (final c in _c.allCommands)
-      if (!c.isCreate || aiCanCreate(context, c.create!)) c,
+      if ((!c.isCreate || aiCanCreate(context, c.create!)) && (c.open == null || aiCanOpen(context, c.open!))) c,
   ];
 
   /// The chat so far as plain text, for "เติมจากแชทนี้".
@@ -533,10 +551,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
     openNxFile(href.startsWith('/') ? _c.api.absoluteUrl(href) : href);
   }
 
-  void _snack(String text, {SnackBarAction? action}) {
+  void _snack(String text, {String? actionLabel, VoidCallback? onAction}) {
+    if (actionLabel != null && onAction != null) {
+      showNxActionSnack(context, text: tr(text), actionLabel: actionLabel, onAction: onAction);
+      return;
+    }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(tr(text)), action: action, persist: action == null ? null : false));
+      ..showSnackBar(SnackBar(content: Text(tr(text))));
   }
 
   // ── attachments, mode, quick actions
@@ -635,7 +657,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
           if (mounted && !chat.archived) {
             _snack(
               'เก็บ "${chat.title}" ถาวรแล้ว',
-              action: SnackBarAction(label: tr('เลิกทำ'), onPressed: () => _c.setArchived(chat.id, false)),
+              actionLabel: 'เลิกทำ',
+              onAction: () => _c.setArchived(chat.id, false),
             );
           }
         case 'delete':
@@ -654,12 +677,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
     final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
     final reason = await messenger
         .showSnackBar(
-          SnackBar(
+          nxActionSnackBar(
             key: const ValueKey('ai-delete-undo'),
-            content: Text(tr('ลบ "${c.title}" แล้ว')),
-            duration: const Duration(seconds: 5),
-            persist: false,
-            action: SnackBarAction(label: tr('เลิกทำ'), onPressed: () {}),
+            text: tr('ลบ "${c.title}" แล้ว'),
+            actionLabel: 'เลิกทำ',
+            // Closing with reason "action" is what restores it below.
+            onAction: () {},
           ),
         )
         .closed;
@@ -1170,7 +1193,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
             if (link != null && link.isNotEmpty && mounted) {
               _snack(
                 'ทำรายการแล้ว',
-                action: SnackBarAction(label: tr('เปิด'), onPressed: () => _openLink(link)),
+                actionLabel: 'เปิด',
+                onAction: () => _openLink(link),
               );
             }
           },

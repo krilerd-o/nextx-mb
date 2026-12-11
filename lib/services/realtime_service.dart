@@ -33,21 +33,21 @@ class RealtimeService extends ChangeNotifier {
   /// Server → client events forwarded to [events].
   static const forwardedEvents = [
     'notification',
+    // NEXTX signed this device out (usage mode / auto sign-out / admin) — AppConfig explains and signs out
+    'auth:session_ended',
+    'auth:force_logout',
+    // An admin changed Package menus / role / permission set — AppConfig reloads the menus
+    'permissions:changed',
     'new_message',
+    // A room I'm in changed (new room / renamed / members) — the chat list refreshes.
+    'room_updated',
     'message_edited',
     'message_deleted',
     'message_reaction',
     'read_receipt',
     'user_typing',
     'user_stopped_typing',
-    // Slack-style chat: room settings / list changes, other devices of mine, thread follows.
-    'room_updated',
-    'room_prefs',
-    'sidebar_updated',
-    'thread_follow',
-    'read_state',
-    'room_activity',
-    'room_content_updated',
+    // Someone's online / away / status message changed (chat + Camp presence dots).
     'presence_updated',
     'calendar:activity_upsert',
     'mail:new',
@@ -96,10 +96,19 @@ class RealtimeService extends ChangeNotifier {
     'minute:caption_tr',
     'minute:room_admit',
     'minute:room_waiting',
+    'minute:room_removed',
+    'minute:chat',
+    'minute:chat_removed',
+    'minute:board_kick',
     // Meeting workspace (notes / checklist / board / sketch), see services/minutes/minute_board_controller.dart.
     'minute:board',
     'minute:board_ink',
     'minute:board_presence',
+    // Omni Chat (LINE / Facebook / Telegram customers), room social:business:<id> — see core/omni/omni.dart.
+    'social:message',
+    'social:conversation_updated',
+    // Teammates viewing / typing in a customer chat (collision guard).
+    'social:presence',
   ];
 
   /// Synthetic event sent on every (re)connect.
@@ -107,7 +116,10 @@ class RealtimeService extends ChangeNotifier {
 
   io.Socket? _socket;
   final _events = StreamController<RealtimeEvent>.broadcast();
-  String? _currentRoomId;
+  /// Chat rooms open on screen, innermost last. The server keeps one joined
+  /// room per socket, so closing the top room re-joins the one below.
+  final List<String> _roomStack = [];
+  String? get _currentRoomId => _roomStack.isEmpty ? null : _roomStack.last;
 
   /// Every event, in order — unlike [lastNotification] nothing is dropped in a burst.
   Stream<RealtimeEvent> get events => _events.stream;
@@ -117,6 +129,9 @@ class RealtimeService extends ChangeNotifier {
   Map<String, dynamic>? lastNotification;
   Map<String, dynamic>? lastChatMessage;
   bool connected = false;
+
+  /// A socket exists (connected or reconnecting on its own).
+  bool get isActive => _socket != null;
 
   void connect({
     required String baseUrl,
@@ -140,6 +155,8 @@ class RealtimeService extends ChangeNotifier {
       final bid = int.tryParse(businessId ?? '');
       if (bid != null) {
         socket.emit('calendar:join', {'business_id': bid});
+        // Customer chats of this business; the server joins only members with the Omni Chat menu.
+        socket.emit('social:join', {'business_id': bid});
       }
       // The server forgets room membership on reconnect.
       final room = _currentRoomId;
@@ -161,10 +178,6 @@ class RealtimeService extends ChangeNotifier {
   @visibleForTesting
   void dispatchForTest(String type, dynamic data) => _dispatch(type, data);
 
-  /// A change made on this device that other screens should see at once, as if the server had
-  /// sent it (e.g. "mark unread" in a room → the room list badge).
-  void emitLocal(String type, Map<String, dynamic> data) => _dispatch(type, data);
-
   void _dispatch(String type, dynamic data) {
     if (data is! Map) return;
     final map = Map<String, dynamic>.from(data);
@@ -174,18 +187,23 @@ class RealtimeService extends ChangeNotifier {
     if (type == 'notification' || type == 'new_message') notifyListeners();
   }
 
-  @visibleForTesting
-  set currentChatRoomIdForTest(String? id) => _currentRoomId = id;
-
   void joinChatRoom(String roomId) {
-    _currentRoomId = roomId;
+    _roomStack
+      ..remove(roomId)
+      ..add(roomId);
     _socket?.emit('join_room', roomId);
   }
 
   void leaveChatRoom(String roomId) {
-    if (_currentRoomId == roomId) _currentRoomId = null;
+    final wasTop = _currentRoomId == roomId;
+    _roomStack.remove(roomId);
     _socket?.emit('leave_room', roomId);
+    final below = _currentRoomId;
+    if (wasTop && below != null) _socket?.emit('join_room', below);
   }
+
+  /// The chat room on screen (null = none).
+  String? get openChatRoom => _currentRoomId;
 
   /// Board room for `workspace:item_*` events (NEXTX `workspace:join`).
   void joinWorkspaceBoard(String boardId, {String? businessId}) {
@@ -203,15 +221,8 @@ class RealtimeService extends ChangeNotifier {
     });
   }
 
-  /// The chat room open on screen (no in-app banner / sound for its messages).
-  String? get currentChatRoomId => _currentRoomId;
-
-  /// Typing in a room, or in one thread of it ([threadRootId]).
-  void typing(String roomId, {required bool active, String? threadRootId}) {
-    _socket?.emit(active ? 'typing_start' : 'typing_stop', {
-      'room_id': int.tryParse(roomId) ?? roomId,
-      if (threadRootId != null) 'thread_root_id': int.tryParse(threadRootId) ?? threadRootId,
-    });
+  void typing(String roomId, {required bool active}) {
+    _socket?.emit(active ? 'typing_start' : 'typing_stop', {'room_id': int.tryParse(roomId) ?? roomId});
   }
 
   void markRead(String roomId, String messageId) {

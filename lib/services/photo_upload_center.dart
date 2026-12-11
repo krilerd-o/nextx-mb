@@ -144,6 +144,29 @@ class PhotoUploadCenter extends ValueNotifier<UploadCenterState> {
 
   List<QueuedPhoto> get items => List.unmodifiable(_items);
 
+  /// Tells open pages that [target] got new photos (after a batch, or once a
+  /// comment-style record's photo comment was posted).
+  void notifyUploaded(PhotoTarget target) => _uploaded.add(target);
+
+  /// Photos of one record not on the server yet: being sent now, saved on the
+  /// phone waiting, or refused (shown on the record page's photos button).
+  ({int active, int waiting, int failed}) pendingFor(String module, String id) {
+    var active = 0;
+    final inBatch = <String>{};
+    for (final b in _batches) {
+      if (b.target.module != module || b.target.id != id) continue;
+      inBatch.addAll(b.clientIds);
+      final v = b.value;
+      if (v.busy) active += v.total - v.uploaded - v.failed;
+    }
+    var waiting = 0, failed = 0;
+    for (final q in _items) {
+      if (q.module != module || q.recordId != id || inBatch.contains(q.clientId)) continue;
+      q.failed ? failed++ : waiting++;
+    }
+    return (active: active, waiting: waiting, failed: failed);
+  }
+
   Future<Directory?> _folder() async {
     if (_dir != null) return _dir;
     if (kIsWeb) return null;
@@ -326,6 +349,7 @@ class PhotoUploadCenter extends ValueNotifier<UploadCenterState> {
         final parts = e.key.split('|');
         try {
           await api.postEntityComment(parts[0], parts[1], 'รูปถ่าย ${e.value.length} รูป', attachments: e.value);
+          _uploaded.add(PhotoTarget(parts[0], parts[1]));
         } catch (_) {}
       }
     } finally {

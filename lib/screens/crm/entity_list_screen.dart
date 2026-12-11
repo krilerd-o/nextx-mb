@@ -21,11 +21,14 @@ import 'custom_views.dart';
 import 'card_layout_editor.dart';
 import '../../core/card_layout.dart';
 import '../../widgets/nx_entity_card.dart';
+import 'deal_pipeline_screen.dart';
+import 'entity_bulk_tools.dart';
 import 'entity_create_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'entity_detail_parts.dart';
 import 'entity_detail_screen.dart';
 import 'entity_record_actions.dart';
+import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import 'entity_row_action_sheet.dart';
 import 'lead_convert_sheet.dart';
 import 'card_scan/card_scan_models.dart';
@@ -37,6 +40,7 @@ import '../../widgets/nx_measure_size.dart';
 import '../../core/i18n.dart';
 import '../../widgets/nx_refresh.dart';
 import '../../widgets/nx_tip_banner.dart';
+import '../../widgets/review/review_common.dart' show ReviewScoreChip;
 
 class EntityListScreen extends StatefulWidget {
   const EntityListScreen({
@@ -64,6 +68,54 @@ class _EntityListScreenState extends State<EntityListScreen> {
 
   /// Ids picked in multi-select mode (long-press a row).
   final Set<String> _picked = {};
+
+  /// Case / job: latest customer review per record id (list stars).
+  final Map<String, ReviewScoreBrief> _reviewScores = {};
+
+  static const _reviewModules = {'case', 'job'};
+
+  /// Stars of a loaded page in one batched call (`/api/service-review/scores`)
+  /// for rows that do not carry `review_score` themselves. Fails silently.
+  Future<void> _loadReviewScores(List<Map<String, dynamic>> rows) async {
+    if (!_reviewModules.contains(widget.module) || rows.isEmpty) return;
+    final ids = <String>[];
+    for (final r in rows) {
+      final id = r['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      if (r.containsKey('review_score')) {
+        final own = ReviewScoreBrief.fromRow(r);
+        if (own != null) _reviewScores[id] = own;
+        continue;
+      }
+      ids.add(id);
+    }
+    if (ids.isEmpty) {
+      if (mounted) setState(() {});
+      return;
+    }
+    try {
+      final got = await context.read<AppConfig>().apiClient.getReviewScores(widget.module, ids);
+      if (!mounted) return;
+      setState(() {
+        for (final id in ids) {
+          final b = got[id];
+          if (b == null) {
+            _reviewScores.remove(id);
+          } else {
+            _reviewScores[id] = b;
+          }
+        }
+      });
+    } catch (_) {
+      // No review API / no access: the list shows without stars.
+    }
+  }
+
+  Widget? _reviewChip(String id) {
+    final b = _reviewScores[id];
+    if (b == null || b.score == null) return null;
+    return ReviewScoreChip(key: ValueKey('list-review-$id'), score: b.score!, overdue: b.followUpOverdue);
+  }
 
   List<Map<String, dynamic>> get _visible => [
     for (final r in _items)
@@ -150,6 +202,11 @@ class _EntityListScreenState extends State<EntityListScreen> {
         );
       case EntityRowAction.comment:
         await EntityRecordActions.openComments(context, module: widget.module, row: row);
+      case EntityRowAction.shareToChat:
+        final n = await showChatShareRecordSheet(context, module: widget.module, id: id, title: entityTitle(row, module: widget.module));
+        if (n != null && n > 0 && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('แชร์เข้าแชทแล้ว $n ห้อง'))));
+        }
       case EntityRowAction.edit:
         if (await EntityRecordActions.edit(context, module: widget.module, row: row, root: true) && mounted) {
           _load(reset: true);
@@ -222,6 +279,8 @@ class _EntityListScreenState extends State<EntityListScreen> {
   CardLayout? _layout;
   CardLayout? _defaultLayout;
   CardFieldContext? _cardCtx;
+  ModuleFieldSchema? _schema;
+  bool _exporting = false;
 
   Future<void> _openCardEditor() async {
     final ctx = _cardCtx;
@@ -327,6 +386,7 @@ class _EntityListScreenState extends State<EntityListScreen> {
         _defaultLayout = def;
         _layout = (saved ?? def).sanitized(ctx0);
         _cardCtx = ctx0;
+        _schema = schema;
         _statusKey = status;
         _pickGroups = picks;
         _nameCol = _nameCandidates.where(names.contains).firstOrNull;
@@ -416,6 +476,26 @@ class _EntityListScreenState extends State<EntityListScreen> {
     }
   }
 
+  /// Field / option / user names for one-line view summaries.
+  CvLabels get _cvLabels {
+    final s = _schema;
+    return CvLabels(
+      fields: {
+        if (s != null)
+          for (final f in s.fields) f['name']?.toString() ?? '': nxLabel(f, fallback: f['name']?.toString() ?? ''),
+      },
+      values: {
+        if (s != null)
+          for (final e in s.picklists.entries) e.key: {for (final o in e.value) (o['value'] ?? o['value_th'] ?? '').toString(): nxLabel(o)},
+      },
+      presets: {for (final o in _periodPresets) o.value: tr(o.label)},
+      users: {
+        for (final g in _ownerGroups)
+          for (final o in g.options) o.value: o.label,
+      },
+    );
+  }
+
   Future<void> _pickView() async {
     final cvs = _cvs;
     if (cvs == null) return;
@@ -425,8 +505,50 @@ class _EntityListScreenState extends State<EntityListScreen> {
       views: cvs,
       currentId: _cvId,
       onChanged: _loadViews,
+      labels: _cvLabels,
     );
     if (id == null || !mounted) return;
+    await _useView(id);
+  }
+
+  /// The filters chosen in the sheet as a new Custom View; once saved the list
+  /// switches to it and the temporary filters are cleared.
+  Future<void> _saveAsView(NxListQuery q) async {
+    final conds = <Map<String, dynamic>>[];
+    if (q.has('scope', 'mine') && widget.module != 'activity') {
+      final uid = context.read<AppConfig>().session.userId;
+      if (uid != null && uid.isNotEmpty) conds.add({'field': 'smownerid', 'operator': 'eq', 'value': uid});
+    }
+    for (final e in q.filters.entries) {
+      if (e.value.isEmpty) continue;
+      if (e.key.startsWith('pl:') || e.key.startsWith('ow:')) {
+        conds.add({'field': e.key.substring(3), 'operator': 'in', 'value': e.value.toList()});
+      }
+    }
+    final preset = q.single('pp');
+    final sort = q.sort?.split(':');
+    final prefill = <String, dynamic>{
+      'name': '',
+      'visibility': 'private',
+      'conditions_logic': 'and',
+      'conditions': conds,
+      if (preset != null)
+        'period': {
+          'field': q.single('pf') ?? (_dateFields.any((f) => f.value == 'createdtime') || _dateFields.isEmpty ? 'createdtime' : _dateFields.first.value),
+          'preset': preset,
+        },
+      if (sort != null && sort.length == 2) ...{'sort_field': sort[0], 'sort_order': sort[1]},
+    };
+    final id = await openCustomViewEditor(context, module: widget.module, prefill: prefill);
+    if (id == null || id.isEmpty || !mounted) return;
+    await _loadViews(reloadList: false);
+    if (!mounted) return;
+    setState(() => _query = NxListQuery(q: _query.q));
+    _prefs.saveQuery(const NxListQuery());
+    await _useView(id);
+  }
+
+  Future<void> _useView(String id) async {
     setState(() => _cvId = id.isEmpty ? _cvs?.defaultId : id);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -454,6 +576,10 @@ class _EntityListScreenState extends State<EntityListScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (custom) ...[
+              Container(width: 7, height: 7, decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+            ],
             Flexible(
               child: Text(
                 cv?.displayName ?? tr('ทั้งหมด'),
@@ -556,6 +682,39 @@ class _EntityListScreenState extends State<EntityListScreen> {
       _load(reset: true);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    }
+  }
+
+  /// Multi-select → one field, one value for all picked records. The status
+  /// keeps its own action (it confirms and respects workflow statuses).
+  Future<void> _bulkEdit() async {
+    final schema = _schema;
+    if (schema == null) return;
+    final ids = _picked.toList();
+    final n = await showBulkFieldEdit(
+      context,
+      module: widget.module,
+      ids: ids,
+      fields: bulkEditableFields(schema, exclude: {?_statusKey}),
+    );
+    if (n == null || !mounted) return;
+    setState(_picked.clear);
+    _load(reset: true);
+  }
+
+  /// The list as it is filtered / searched / sorted now → a CSV file (≤ 500 rows).
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final n = await exportEntityList(context, module: widget.module, title: tr(_title), q: _query.q.isEmpty ? null : _query.q, extra: _extra());
+      messenger.showSnackBar(SnackBar(
+        content: Text(n >= kEntityExportMax ? tr('ส่งออก $n รายการแรกแล้ว — กรองให้แคบลงเพื่อส่งออกส่วนที่เหลือ') : tr('ส่งออก $n รายการแล้ว')),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('${tr('ส่งออกไม่สำเร็จ')} — ${tr(formatApiError(e))}')));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -812,6 +971,7 @@ class _EntityListScreenState extends State<EntityListScreen> {
         _refreshing = false;
         _loadingMore = false;
       });
+      _loadReviewScores(page.items);
     } catch (e) {
       if (!mounted) return;
       if (_query.has('scope', 'mine')) {
@@ -933,6 +1093,7 @@ class _EntityListScreenState extends State<EntityListScreen> {
       quickGroup: _statusKey == null ? 'scope' : 'pl:$_statusKey',
       leading: [if (_cvs != null && twoPane) _cvChip()],
       allowSavedViews: false,
+      onSaveAsView: _cvs == null ? null : _saveAsView,
       searchHint: 'ค้นหา$_title',
       resultCount: _loading ? null : (_total ?? _visible.length),
       onChanged: _onQuery,
@@ -974,6 +1135,13 @@ class _EntityListScreenState extends State<EntityListScreen> {
                   icon: const Icon(NxI.flag),
                   onPressed: _bulkStatus,
                 ),
+              if (_schema != null)
+                IconButton(
+                  key: const ValueKey('entity-bulk-edit'),
+                  tooltip: tr('แก้ไขฟิลด์ที่เลือก'),
+                  icon: const Icon(NxI.pencilSimple),
+                  onPressed: _bulkEdit,
+                ),
               IconButton(
                 tooltip: tr('ลบที่เลือก'),
                 icon: const Icon(NxI.trash),
@@ -990,6 +1158,11 @@ class _EntityListScreenState extends State<EntityListScreen> {
             largeTitle: true,
             subtitleWidget: _cvs == null || twoPane ? null : _cvTitleRow(),
             menu: [
+              if (widget.module == 'deal')
+                NxHeaderMenuItem(label: 'มุมมองไปป์ไลน์', icon: NxI.kanban, onTap: () => nxPush<void>(context, const DealPipelineScreen())),
+              NxHeaderMenuItem(label: _exporting ? 'กำลังส่งออก…' : 'ส่งออก CSV (Excel)', icon: NxI.downloadSimple, onTap: () {
+                if (!_exporting) _export();
+              }),
               if (_cardCtx != null)
                 NxHeaderMenuItem(label: 'ปรับแต่งการ์ด', icon: NxI.squaresFour, onTap: _openCardEditor),
             ],
@@ -1181,12 +1354,14 @@ class _EntityListScreenState extends State<EntityListScreen> {
                   module: widget.module,
                   onTap: open,
                   onLongPress: () => _rowActions(row),
+                  accessory: _reviewChip(id),
                 )
               : NxEntityRow.fromRow(
                   row,
                   module: widget.module,
                   onLongPress: () => _rowActions(row),
                   onTap: open,
+                  accessory: _reviewChip(id),
                 );
           final decorated = picked
               ? DecoratedBox(

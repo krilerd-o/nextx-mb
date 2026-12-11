@@ -147,7 +147,7 @@ void main() {
     }
   });
 
-  testWidgets('entity detail header uses avatar and status chip', (tester) async {
+  testWidgets('entity detail: compact head with one status pill', (tester) async {
     SharedPreferences.setMockInitialValues({});
     for (final theme in [AppTheme.light, AppTheme.dark]) {
       await tester.pumpWidget(
@@ -170,9 +170,8 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('ทดสอบ'), findsWidgets);
-      expect(find.byType(NxAvatar), findsWidgets);
-      expect(find.text('Qualified'), findsWidgets);
-      expect(find.byType(Chip), findsOneWidget);
+      expect(find.byKey(const ValueKey('detail-head')), findsOneWidget);
+      expect(find.byKey(const ValueKey('detail-head-status')), findsOneWidget);
     }
   });
 
@@ -211,10 +210,11 @@ void main() {
     expect(AppTheme.light.colorScheme.onSurface, const Color(0xFF1C1C1E));
     expect(AppTheme.light.textTheme.bodyLarge?.fontWeight, FontWeight.w400);
     expect(AppTheme.light.textTheme.titleLarge?.fontWeight, FontWeight.w600);
-    expect(
-      AppTheme.light.filledButtonTheme.style?.backgroundColor?.resolve({}),
-      AppTheme.primary,
-    );
+    // FilledButton takes primary from the scheme (the theme sets no colour, so tonal stays pale).
+    expect(AppTheme.light.colorScheme.primary, AppTheme.primary);
+    // Only the disabled state is coloured (a faded accent); enabled falls through to the scheme.
+    expect(AppTheme.light.filledButtonTheme.style?.backgroundColor?.resolve(<WidgetState>{}), isNull);
+    expect(AppTheme.light.filledButtonTheme.style?.backgroundColor?.resolve({WidgetState.disabled}), isNotNull);
     expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF111114));
     expect(AppTheme.dark.colorScheme.onSurface, const Color(0xFFE7E7EA));
     for (final t in [AppTheme.light, AppTheme.dark]) {
@@ -278,7 +278,8 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(find.text('แปลงลีด'), findsOneWidget);
+    expect(find.byKey(const ValueKey('lead-convert-cta')), findsOneWidget);
+    expect(find.text('แปลงลีด'), findsNothing, reason: 'one convert button, in the head');
   });
 
   testWidgets('lookup chip is tappable', (tester) async {

@@ -9,6 +9,7 @@ import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_confirm_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import 'ws_bulk_change.dart';
+import '../../widgets/nx_action_snack.dart';
 
 /// Floating bulk-edit dock for Workspace items (Task list in an Epic, Subtasks in a Task, the board).
 ///
@@ -89,17 +90,16 @@ class _WsBulkDockState extends State<WsBulkDock> {
   }) {
     if (m == null || !m.mounted) return;
     m.hideCurrentSnackBar();
-    m.showSnackBar(SnackBar(
-      content: Text(text),
-      duration: const Duration(seconds: 6),
-      // Float above the dock so "เลิกทำ" stays tappable.
-      behavior: SnackBarBehavior.floating,
-      margin: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 84),
-      action: undo == null
-          ? null
-          : SnackBarAction(
-              label: tr('เลิกทำ'),
-              onPressed: () async {
+    // Float above the dock so "เลิกทำ" stays tappable.
+    final margin = EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 84);
+    m.showSnackBar(
+      undo == null
+          ? SnackBar(content: Text(text), duration: const Duration(seconds: 4), behavior: SnackBarBehavior.floating, margin: margin)
+          : nxActionSnackBar(
+              text: text,
+              margin: margin,
+              actionLabel: 'เลิกทำ',
+              onAction: () async {
                 try {
                   await undo();
                   await reload();
@@ -109,7 +109,7 @@ class _WsBulkDockState extends State<WsBulkDock> {
                 }
               },
             ),
-    ));
+    );
   }
 
   Future<void> _apply(Map<String, dynamic> updates, String label) async {

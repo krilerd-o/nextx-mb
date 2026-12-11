@@ -47,6 +47,7 @@ class NxCachedFuture<T> extends StatefulWidget {
 }
 
 class NxCachedFutureState<T> extends State<NxCachedFuture<T>> {
+  final _bodyKey = GlobalKey(debugLabel: 'nx-cached-body');
   T? _data;
   Object? _error;
   bool _loading = true;
@@ -153,7 +154,13 @@ class NxCachedFutureState<T> extends State<NxCachedFuture<T>> {
                 : child,
           )
         : child;
-    final body = widget.cacheKey == null ? refreshable : NxRefreshOverlay(refreshing: _refreshing, child: refreshable);
+    // GlobalKey: when a background refresh fails the body moves under an
+    // error line; the key keeps its state (a focused search field, scroll
+    // position) instead of rebuilding it and closing the keyboard.
+    final body = KeyedSubtree(
+      key: _bodyKey,
+      child: widget.cacheKey == null ? refreshable : NxRefreshOverlay(refreshing: _refreshing, child: refreshable),
+    );
     if (_error == null) return body;
     return Column(
       children: [

@@ -39,8 +39,10 @@ Future<bool> openFileRecord(Map<String, dynamic> file) async {
     if (v == null || v.isEmpty) continue;
     if (v.startsWith('http://') || v.startsWith('https://')) {
       final uri = Uri.tryParse(v);
-      if (uri != null && await canLaunchUrl(uri)) {
-        return launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (uri != null) {
+        try {
+          if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return true;
+        } catch (_) {}
       }
     }
   }

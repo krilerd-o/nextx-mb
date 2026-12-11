@@ -17,6 +17,7 @@ import 'app.dart';
 import 'services/calls/call_setup.dart';
 import 'services/hms_push.dart';
 import 'widgets/nx_overlay_panel.dart' show NxTapTracker;
+import 'widgets/nx_map_view.dart' show NxMapsRuntime;
 
 void main() {
   ErrorReporting.runGuarded(() async {
@@ -27,6 +28,8 @@ void main() {
       AppVersion.load(),
       DetailFieldsPref.load(),
       device.then((d) => Effects.init(specs: d.specs)),
+      // Google Maps or OpenStreetMap (phone without Google Play services).
+      NxMapsRuntime.init(),
     ]);
     _applyDeviceHeaders(await device);
     initAppAlice();

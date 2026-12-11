@@ -688,14 +688,14 @@ class _Row extends StatelessWidget {
                 style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
               ),
             ),
-            if (item.id == 'approvals')
+            if (menuItemCounter(item.id) != null)
               ListenableBuilder(
-                listenable: PendingApprovals.instance,
+                listenable: menuItemCounter(item.id)!.listenable,
                 builder: (context, _) {
-                  final n = PendingApprovals.instance.count;
+                  final n = menuItemCounter(item.id)!.count();
                   if (n <= 0) return const SizedBox.shrink();
                   return Container(
-                    key: const ValueKey('menu-row-badge-approvals'),
+                    key: ValueKey('menu-row-badge-${item.id}'),
                     margin: const EdgeInsets.only(left: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(color: cs.error, borderRadius: BorderRadius.circular(99)),

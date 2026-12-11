@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../widgets/profile_drawer/server_sheets.dart' show showServerOfferSheet;
+import '../widgets/ai_consent_gate.dart';
 
+import '../core/nx_network.dart';
 import '../core/app_config.dart';
 import '../core/nx_breakpoint.dart';
 import '../core/nav_dock.dart';
@@ -19,7 +22,9 @@ import 'ai/assistant/ai_assistant_screen.dart';
 import 'auth/qr_login_scan_screen.dart';
 import 'approvals/approvals_screen.dart';
 import 'calendar/calendar_home_screen.dart';
-import 'chat/chat_shell_screen.dart';
+import 'camp/camp_home_screen.dart';
+import 'chat/chat_home_screen.dart';
+import 'omni/omni_inbox_screen.dart';
 import 'commerce/commerce_home_screen.dart';
 import 'crm/crm_home_screen.dart';
 import 'crm/entity_list_screen.dart';
@@ -57,7 +62,11 @@ Widget shellTabScreen(String id) {
     case 'calendar':
       return const CalendarHomeScreen();
     case 'chat':
-      return const ChatShellScreen();
+      return const ChatHomeScreen();
+    case 'camp':
+      return const CampHomeScreen();
+    case 'omni':
+      return const OmniInboxScreen();
     case 'mail':
       return const MailHomeScreen();
     case 'workspace':
@@ -73,7 +82,7 @@ Widget shellTabScreen(String id) {
     case 'files':
       return const FilesHomeScreen();
     case 'ai':
-      return const AiAssistantScreen();
+      return const AiConsentGate(child: AiAssistantScreen());
     case 'search':
       return const GlobalSearchScreen();
     case 'notifications':
@@ -115,7 +124,7 @@ class _AppShellState extends State<AppShell> {
     final bp = NxBreakpoint.of(context);
     // Only the tab list and invite matter here; a full watch rebuilt every
     // open tab on each AppConfig notify (session refresh, unread, queue…).
-    context.select((AppConfig c) => (c.shellTabs.join(','), c.pendingInvite, c.hasPendingQr, c.navDock));
+    context.select((AppConfig c) => (c.shellTabs.join(','), c.pendingInvite, c.hasPendingQr, c.navDock, c.hasServerOffer));
     final config = context.read<AppConfig>();
     if (config.pendingInvite != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -131,6 +140,13 @@ class _AppShellState extends State<AppShell> {
         if (qr != null) nxPush<bool>(context, QrLoginScanScreen(initial: qr));
       });
     }
+    if (config.hasServerOffer) {
+      // Signed in on a new phone: the account's other servers, to add here too.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final offer = mounted ? config.takeServerOffer() : null;
+        if (offer != null) showServerOfferSheet(context, offer);
+      });
+    }
     final ids = [...config.shellTabs, kMenuTabId];
     if (!ids.contains(_current)) {
       // Reopen the tab used last time if it's still allowed.
@@ -143,6 +159,9 @@ class _AppShellState extends State<AppShell> {
       ..add(_current);
     _prewarm(ids);
     final notifIndex = ids.indexOf('notifications');
+    final omniIndex = ids.indexOf('omni');
+    final chatIndex = ids.indexOf('chat');
+    final campIndex = ids.indexOf('camp');
     final destinations = [
       for (final id in ids)
         if (id == kMenuTabId)
@@ -156,9 +175,11 @@ class _AppShellState extends State<AppShell> {
     if (routeVisible || _shownDock == null) _shownDock = config.navDock;
     final dock = _shownDock!;
     final nav = ListenableBuilder(
-      listenable: UnreadNotifications.instance,
+      listenable: Listenable.merge([UnreadNotifications.instance, OmniUnread.instance, ChatUnread.instance]),
       builder: (context, _) {
         final unread = UnreadNotifications.instance.count;
+        final omniUnread = OmniUnread.instance.count;
+        final chatUnread = ChatUnread.instance.count;
         return NxTabNav(
           destinations: destinations,
           selectedIndex: selected,
@@ -170,7 +191,12 @@ class _AppShellState extends State<AppShell> {
           },
           rail: bp.useRail && dock.vertical,
           docked: bp.useRail,
-          badges: {if (notifIndex >= 0 && unread > 0) notifIndex: unread},
+          badges: {
+            if (notifIndex >= 0 && unread > 0) notifIndex: unread,
+            if (omniIndex >= 0 && omniUnread > 0) omniIndex: omniUnread,
+            if (chatIndex >= 0 && chatUnread > 0) chatIndex: chatUnread,
+            if (campIndex >= 0 && chatUnread > 0) campIndex: chatUnread,
+          },
         );
       },
     );
@@ -350,12 +376,39 @@ class _PendingSyncBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final failed = context.select((AppConfig c) => c.failedFieldActions);
     return ValueListenableBuilder<int>(
       valueListenable: OfflineQueue.pending,
       builder: (context, n, _) {
-        if (n <= 0) return const SizedBox.shrink();
         final cs = Theme.of(context).colorScheme;
-        return Material(
+        if (failed.isNotEmpty) {
+          return Material(
+            key: const ValueKey('shell-field-failed'),
+            color: cs.errorContainer,
+            child: SafeArea(
+              bottom: false,
+              child: ListTile(
+                dense: true,
+                leading: Icon(NxI.warningCircle, color: cs.onErrorContainer),
+                title: Text(tr('เช็กอิน/เช็กเอาต์ส่งไม่สำเร็จ ${failed.length} รายการ'), style: TextStyle(color: cs.onErrorContainer, fontWeight: FontWeight.w600)),
+                trailing: TextButton(key: const ValueKey('shell-field-failed-open'), onPressed: () => showFailedFieldActions(context), child: Text(tr('ดูรายการ'))),
+              ),
+            ),
+          );
+        }
+        return ValueListenableBuilder<bool>(
+          valueListenable: NxNetwork.instance.online,
+          builder: (context, online, _) {
+            if (!online) return _OfflineStrip(pending: n);
+            if (n <= 0) return const SizedBox.shrink();
+            return _pendingBanner(context, cs, n);
+          },
+        );
+      },
+    );
+  }
+
+  Widget _pendingBanner(BuildContext context, ColorScheme cs, int n) => Material(
           color: cs.tertiaryContainer,
           child: SafeArea(
             bottom: false,
@@ -367,7 +420,96 @@ class _PendingSyncBanner extends StatelessWidget {
             ),
           ),
         );
-      },
+}
+
+/// App-wide "no network" strip: one slim line under the status bar, so a list
+/// that doesn't refresh is explained. Saved work is sent when the network is back.
+class _OfflineStrip extends StatelessWidget {
+  const _OfflineStrip({required this.pending});
+  final int pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = cs.onInverseSurface;
+    return Material(
+      key: const ValueKey('shell-offline'),
+      color: cs.inverseSurface,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(children: [
+            Icon(NxI.wifiOff, size: 16, color: fg),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                pending > 0 ? tr('ออฟไลน์ — มี $pending รายการรอส่งเมื่อกลับมาออนไลน์') : tr('ออฟไลน์ — ข้อมูลที่เห็นอาจไม่ใช่ล่าสุด'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: fg, fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
+}
+
+
+/// Check-ins / check-outs the server refused: why, and retry or dismiss each.
+Future<void> showFailedFieldActions(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => Consumer<AppConfig>(
+        builder: (ctx, config, _) {
+          final theme = Theme.of(ctx);
+          final cs = theme.colorScheme;
+          final items = config.failedFieldActions;
+          if (items.isEmpty) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (ctx.mounted) Navigator.of(ctx).maybePop();
+            });
+          }
+          return SafeArea(
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+              Text(tr('ส่งไม่สำเร็จ'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(tr('บันทึกไว้ตอนออฟไลน์ แต่เซิร์ฟเวอร์ไม่รับ — ลองส่งอีกครั้ง หรือเช็กอินใหม่ที่หน้านัดหมาย'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              const SizedBox(height: 12),
+              for (final f in items)
+                Card(
+                  key: ValueKey('shell-field-failed-${f['id']}'),
+                  elevation: 0,
+                  color: cs.surfaceContainerLow,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 8, 6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(
+                        '${tr(f['type'] == 'checkout' ? 'เช็กเอาต์' : 'เช็กอิน')} · ${_failedWhen(f['client_time'] ?? f['queued_at'])}',
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(tr('${f['error'] ?? ''}'), style: theme.textTheme.bodySmall?.copyWith(color: cs.error)),
+                      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                        TextButton(onPressed: () => config.dismissFailedFieldAction(f), child: Text(tr('ลบออก'))),
+                        FilledButton.tonal(onPressed: () => config.retryFailedFieldAction(f), child: Text(tr('ส่งอีกครั้ง'))),
+                      ]),
+                    ]),
+                  ),
+                ),
+            ]),
+          );
+        },
+      ),
+    );
+
+String _failedWhen(Object? iso) {
+  final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+  if (d == null) return '';
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${d.day}/${d.month} ${two(d.hour)}:${two(d.minute)}';
 }

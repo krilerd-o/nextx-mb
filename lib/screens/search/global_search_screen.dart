@@ -77,6 +77,7 @@ const _commands = [
   _Command('รายการลาของฉัน', NxI.calendarCheck, AppRoutes.leaveList, ['ลา', 'leave'], menu: MenuAccess.leave),
   _Command('ปฏิทินกิจกรรม', NxI.calendarBlank, AppRoutes.calendar, ['ปฏิทิน', 'นัด', 'กิจกรรม', 'calendar'], menu: MenuAccess.calendar),
   _Command('รออนุมัติ', NxI.checkCircle, AppRoutes.approvals, ['อนุมัติ', 'approve'], menu: MenuAccess.pendingApprovals),
+  _Command('แคมป์', NxI.hash, AppRoutes.campHome, ['แคมป์', 'camp', 'ช่อง', 'slack', 'เธรด'], menu: MenuAccess.camp),
   _Command('แชท', NxI.chatCircle, AppRoutes.chatHome, ['แชท', 'ข้อความ', 'chat'], menu: MenuAccess.chat),
   _Command('อีเมล', NxI.envelope, AppRoutes.mail, ['เมล', 'อีเมล', 'mail'], menu: MenuAccess.mailbox),
   _Command('ไฟล์', NxI.folder, AppRoutes.files, ['ไฟล์', 'เอกสาร', 'file'], menu: MenuAccess.files),
@@ -120,6 +121,8 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   String _filter = 'all';
   final Map<String, List<SearchHit>> _hits = {};
   int _pending = 0;
+  // Sources that failed for the current query (offline / server error).
+  int _failed = 0;
 
   @override
   void initState() {
@@ -184,7 +187,8 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           if (gen != _gen || !mounted) return;
           setState(() => (_hits[section] ??= []).addAll(hits));
         } catch (_) {
-          // A slow / failing source never blocks the others.
+          // A slow / failing source never blocks the others — but is counted.
+          if (gen == _gen && mounted) setState(() => _failed++);
         } finally {
           if (gen == _gen && mounted) setState(() => _pending--);
         }
@@ -192,6 +196,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     }
 
     _pending = 0;
+    _failed = 0;
     for (final m in globalSearchModulesFor(session)) {
       _pending++;
       add(searchSectionOf(m), () => _entity(api, m, q, cancel));
@@ -364,7 +369,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
             ? null
             : Row(mainAxisSize: MainAxisSize.min, children: [
                 NxSearchCountdown(debounce: _debounce),
-                IconButton(
+                IconButton(tooltip: tr('ล้าง'), 
                   icon: const Icon(NxI.x, size: 18),
                   onPressed: () {
                     _controller.clear();
@@ -471,6 +476,17 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
               Text(tr('ไม่พบ "$_query"'), key: const ValueKey('search-empty'), style: theme.textTheme.titleSmall),
               const SizedBox(height: 4),
               Text(tr('ลองคำสั้นลง ส่วนหนึ่งของชื่อ เบอร์โทร หรือเลขเอกสาร'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
+          ),
+        // Some sources couldn't be searched: say so rather than implying "nothing found".
+        if (_pending == 0 && _failed > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Row(key: const ValueKey('search-partial'), children: [
+              Icon(NxI.warningCircle, size: 16, color: cs.error),
+              const SizedBox(width: 6),
+              Expanded(child: Text(tr('ค้นหาไม่สำเร็จ $_failed แหล่ง — ผลอาจไม่ครบ'), style: theme.textTheme.bodySmall?.copyWith(color: cs.error))),
+              TextButton(onPressed: () => _run(_query), child: Text(tr('ลองใหม่'))),
             ]),
           ),
       ],

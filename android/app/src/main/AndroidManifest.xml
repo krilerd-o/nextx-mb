@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Customer-birthday reminders are scheduled local notifications (kept after reboot). -->
@@ -19,6 +20,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- Google Play photo/video permission policy: the app only picks files through the system
+         photo picker (image_picker) and file picker (file_picker), so broad media access that
+         plugins merge in is removed. minSdk is 29, so legacy storage reads are not needed. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="MOAI NEXT"
@@ -38,6 +46,8 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -74,12 +84,153 @@
                 <data android:scheme="https" android:host="moainext.moai-crm.com" android:pathPrefix="/share/ai"/>
             </intent-filter>
         </activity>
+        <!-- Home-screen widgets (วิดเจ็ตบนหน้าจอ): one picker entry per Home section — widgets/NxWidgets.kt -->
+        <receiver
+            android:name=".widgets.NxTodayWidget"
+            android:label="@string/nx_widget_today_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_today_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxAiWidget"
+            android:label="@string/nx_widget_ai_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_ai_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxWorkWidget"
+            android:label="@string/nx_widget_work_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_work_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxPendingWidget"
+            android:label="@string/nx_widget_pending_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_pending_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxQuickWidget"
+            android:label="@string/nx_widget_quick_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_quick_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxRecentWidget"
+            android:label="@string/nx_widget_recent_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_recent_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxSalesWidget"
+            android:label="@string/nx_widget_sales_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_sales_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxCasesWidget"
+            android:label="@string/nx_widget_cases_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_cases_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxStatsWidget"
+            android:label="@string/nx_widget_stats_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_stats_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxBirthdaysWidget"
+            android:label="@string/nx_widget_birthdays_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_birthdays_info"/>
+        </receiver>
+        <receiver
+            android:name=".widgets.NxUpcomingWidget"
+            android:label="@string/nx_widget_upcoming_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_upcoming_info"/>
+        </receiver>
+        <!-- Refreshes placed widgets (JobScheduler: every 15 min with a network, and on demand). -->
+        <service
+            android:name=".widgets.NxWidgetRefreshJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+        <!-- "กราฟ NEXTX": the 13 Home charts, chosen when added. -->
+        <receiver
+            android:name=".widgets.NxChartWidget"
+            android:label="@string/nx_chart_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nx_widget_chart_info"/>
+        </receiver>
+        <activity
+            android:name=".widgets.NxChartConfigActivity"
+            android:theme="@style/NxChartConfigTheme"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.moai.nextt.mobile.chartconfig">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/>
+            </intent-filter>
+        </activity>
+        <!-- One-tap clock in/out card opened from the ลงเวลา widget. -->
+        <activity
+            android:name=".widgets.NxQuickPunchActivity"
+            android:theme="@style/NxQuickPunchTheme"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.moai.nextt.mobile.quickpunch"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:screenOrientation="unspecified" />
         <!-- ISAAC Notebook: keeps a meeting recording going with the screen off (ongoing notification
              with pause / resume / stop). Started only from the app, while it is visible. -->
         <service
             android:name=".NotebookRecordingService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- Team calls and meeting rooms in the background: ongoing notification with mute / hang up /
+             open (NxOngoingService.kt). Camera only while the camera is on. -->
+        <service
+            android:name=".NxOngoingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -91,6 +242,13 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="high_importance_channel" />
+        <!-- Single-colour status-bar icon + accent for pushes shown while the app is closed. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notify" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -98,6 +256,8 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Google Play services check (Google Maps vs OpenStreetMap). -->
+        <package android:name="com.google.android.gms" />
         <!-- speech_to_text: the system speech recogniser (Android 11+). -->
         <intent>
             <action android:name="android.speech.RecognitionService"/>
@@ -105,6 +265,27 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- url_launcher: links, phone calls, mail and SMS (Android 11+ package visibility). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="http"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL"/>
+            <data android:scheme="tel"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO"/>
+            <data android:scheme="mailto"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO"/>
+            <data android:scheme="smsto"/>
         </intent>
     </queries>
 </manifest>

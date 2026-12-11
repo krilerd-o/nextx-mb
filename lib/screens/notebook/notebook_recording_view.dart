@@ -17,6 +17,7 @@ import '../comm_ai/comm_ai_isaac.dart';
 import 'notebook_note_viewer.dart';
 import 'notebook_sources_pane.dart' show showSourceViewer;
 import 'notebook_widgets.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Opens a `recording` source: the tape, the transcript with time stamps (tap → play from there),
 /// bookmarks and the summary note.
@@ -199,6 +200,7 @@ class _NotebookRecordingSourceScreenState extends State<NotebookRecordingSourceS
           ),
           const SizedBox(width: 8),
           IconButton.filledTonal(
+            style: nxFilledIconStyle(context, tonal: true),
             tooltip: tr('คัดลอกข้อความ'),
             onPressed: () {
               final text = segs.isEmpty ? _s.body : segs.map((x) => '[${recordingClock(x.startMs)}] ${x.text}').join('\n');

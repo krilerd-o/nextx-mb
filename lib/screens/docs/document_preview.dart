@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -49,9 +50,15 @@ class DocumentSource {
     this.refine,
     this.publicLink,
     this.draftWatermark,
+    this.photoCount = 0,
   });
 
   final String title;
+
+  /// Photos in the report (job evidence). A report with hundreds of photos
+  /// takes a while on the server; the loading view says so instead of a
+  /// silent spinner.
+  final int photoCount;
   final String? subtitle;
   final String fileBase;
   List<DocVariant> variants;
@@ -175,6 +182,23 @@ String docFileName(DocumentSource src, DocVariant v) => '${src.fileBase}${v.suff
 
 // ---------------------------------------------------------------- sources
 
+/// Number of evidence photos on a job row (list or JSON text).
+int jobPhotoCount(Map<String, dynamic> row) {
+  var v = row['evidence_photos'];
+  if (v is String && v.trim().startsWith('[')) {
+    try {
+      v = jsonDecode(v);
+    } catch (_) {
+      return 0;
+    }
+  }
+  return v is List ? v.length : 0;
+}
+
+/// Loading line for a report: big photo reports name the count.
+String docLoadingLabel(int photos) =>
+    photos >= 40 ? tr('กำลังสร้างรายงาน ({n} รูป)…').replaceAll('{n}', '$photos') : tr('กำลังสร้างเอกสารตามเทมเพลต…');
+
 DocumentSource jobDocumentSource(Map<String, dynamic> row) {
   final id = strId(row['id']);
   final no = '${row['job_no'] ?? 'job-$id'}';
@@ -189,6 +213,7 @@ DocumentSource jobDocumentSource(Map<String, dynamic> row) {
       DocVariant(id: 'std', label: tr('แบบสำรอง'), birt: false, hidden: true, suffix: '-standard', fetch: (api) => api.getJobStandardPdf(id)),
     ],
     draftWatermark: (_) async => jobDraftWatermark(row),
+    photoCount: jobPhotoCount(row),
     // Reuse the job's signing link: a POST makes a new token and the link
     // the customer already has would stop working.
     publicLink: (api) async {
@@ -732,7 +757,12 @@ class _DocumentPreviewScreenState extends State<DocumentPreviewScreen> with Sing
             child: const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.6)),
           ),
           const SizedBox(height: 16),
-          Text(_loading ? tr('กำลังสร้างเอกสารตามเทมเพลต…') : tr('กำลังแสดงหน้าเอกสาร…'), style: theme.textTheme.bodyMedium),
+          Text(_loading ? docLoadingLabel(widget.source.photoCount) : tr('กำลังแสดงหน้าเอกสาร…'), key: const ValueKey('doc-loading-label'), style: theme.textTheme.bodyMedium),
+          if (_loading && widget.source.photoCount >= 200)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(tr('รูปเยอะ อาจใช้เวลาสักครู่'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            ),
         ]),
       );
     }

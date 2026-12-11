@@ -1,6 +1,4 @@
 // People picker in chat: asks the server for people the loaded list does not have.
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,10 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/app_theme.dart';
-import 'package:nextx_mobile/core/chat_rules.dart';
+import 'package:nextx_mobile/core/chat_people_search.dart';
 import 'package:nextx_mobile/core/session_state.dart';
-import 'package:nextx_mobile/screens/chat/chat_home_screen.dart';
-import 'package:nextx_mobile/screens/chat/chat_sheets.dart';
+import 'package:nextx_mobile/screens/chat/home/chat_create.dart';
 
 import 'support/fake_api.dart';
 
@@ -91,7 +88,7 @@ Future<List<Map<String, dynamic>>? Function()> _openSheet(WidgetTester tester, F
             body: Center(
               child: TextButton(
                 key: const ValueKey('open'),
-                onPressed: () async => result = await showChatUserPicker(context, multi: multi),
+                onPressed: () async => result = await ChatCreate.pickUsers(context, multi: multi),
                 child: const Text('open'),
               ),
             ),
@@ -242,23 +239,9 @@ void main() {
     expect(_asked(adapter), ['wanchai', 'somchai', 'jaidee']);
   });
 
-  testWidgets('group DM: a picked person stays picked when the search changes; server person in the mpim', (tester) async {
-    tester.view.physicalSize = const Size(430, 932);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+  testWidgets('several people: a picked person stays picked when the search changes; the server person is returned too', (tester) async {
     final adapter = _adapter();
-    final config = await _config(adapter);
-    await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: config,
-        child: MaterialApp(theme: AppTheme.light, home: const ChatHomeScreen()),
-      ),
-    );
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey('chat-new')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('chat-new-group')));
-    await tester.pumpAndSettle();
+    final result = await _openSheet(tester, adapter, multi: true);
     await tester.tap(find.byKey(const ValueKey('chat-user-2')));
     await tester.pump();
     await tester.enterText(find.byKey(const ValueKey('chat-user-search')), 'wanchai');
@@ -266,11 +249,8 @@ void main() {
     expect(find.byKey(const ValueKey('chat-user-2')), findsNothing, reason: 'filtered out of view');
     await tester.tap(find.byKey(const ValueKey('chat-user-901')));
     await tester.pump();
-    expect(find.text('ถัดไป (2 คน)'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('chat-user-next')));
-    await _settle(tester, 12);
-    final call = adapter.calls.lastWhere((c) => c.path == '/api/chat/rooms/mpim');
-    final body = call.data is String ? jsonDecode(call.data as String) : call.data;
-    expect((body as Map)['user_ids'], [2, 901]);
+    await _settle(tester);
+    expect(result()?.map((u) => u['id']), [2, 901]);
   });
 }

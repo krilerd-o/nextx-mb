@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:image/image.dart' as img;
 
+import 'geo_address.dart';
+
 /// What goes on a location watermark (bottom-right, like a GPS camera).
 class WatermarkInfo {
   const WatermarkInfo({required this.at, this.lat, this.lng, this.address});
@@ -24,7 +26,7 @@ class WatermarkInfo {
       '${at.day}/${at.month}/${at.year}    ${two(at.hour)}:${two(at.minute)}:${two(at.second)}',
       if (lat != null && lng != null) '$lat,$lng',
       for (final l in (address ?? '').split('\n'))
-        if (l.trim().isNotEmpty) l.trim(),
+        if (geoClean(l).isNotEmpty) geoClean(l),
     ];
   }
 }

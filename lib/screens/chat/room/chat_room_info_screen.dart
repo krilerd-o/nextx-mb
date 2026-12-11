@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../../widgets/nx_cached_future.dart' show NxErrorRetry;
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
-import '../../../core/chat_rules.dart';
+import '../../../core/entity_display.dart';
 import '../../../core/i18n.dart';
-import '../../../core/nx_page_route.dart';
 import '../../../services/api_client.dart';
 import '../../../widgets/nx_skeleton.dart';
 import '../../../widgets/nx_app_header.dart';
@@ -14,29 +13,33 @@ import '../../../widgets/nx_attachments.dart' show openNxImageViewer;
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_media.dart';
-import '../chat_sheets.dart';
+import '../../../core/nx_page_route.dart';
+import '../../../services/chat_presence.dart';
+import '../chat_search_screen.dart';
+import '../home/chat_create.dart';
+import '../home/chat_list_widgets.dart';
 import 'chat_attachments.dart';
-import 'chat_canvas_screen.dart';
 import 'chat_message_bubble.dart';
 
-/// What the room screen should do after details close.
-class ChatInfoResult {
-  const ChatInfoResult({this.jumpTo, this.left = false});
-
-  /// Message to scroll to (a pin was tapped).
-  final String? jumpTo;
-
-  /// I left the channel — close the room too.
-  final bool left;
-}
-
-/// Channel details as tabs: About · Members · Pins · Files · Bookmarks · Integrations · Settings.
-/// DMs show Pins · Files · Settings. Pops a [ChatInfoResult] when the room should react.
+/// Room details: members (add / remove / admin), photos & videos, files,
+/// pins, mute / star / search / leave, edit name & emoji (admins).
+/// Pops `'left'` after leaving the room.
 class ChatRoomInfoScreen extends StatefulWidget {
-  const ChatRoomInfoScreen({super.key, required this.room, this.onChanged, this.initialTab});
+  const ChatRoomInfoScreen({super.key, required this.room, this.onChanged, this.onOpenDm, this.onJumpTo, this.onOpenRoom, this.initialTab = 0});
   final Map<String, dynamic> room;
+
+  /// 0 members · 1 media · 2 files · 3 pins.
+  final int initialTab;
   final void Function(Map<String, dynamic> room)? onChanged;
-  final String? initialTab;
+
+  /// Open a DM room (from a member). Default: pops back with the room.
+  final void Function(Map<String, dynamic> room)? onOpenDm;
+
+  /// Jump to a pinned message in the conversation.
+  final void Function(String messageId)? onJumpTo;
+
+  /// How the in-room search opens a hit (Camp has its own channel screen).
+  final void Function(BuildContext context, Map<String, dynamic> room, String? focusMessageId)? onOpenRoom;
 
   @override
   State<ChatRoomInfoScreen> createState() => _ChatRoomInfoScreenState();
@@ -45,94 +48,106 @@ class ChatRoomInfoScreen extends StatefulWidget {
 class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
   late Map<String, dynamic> _room = {...widget.room};
   late Future<List<Map<String, dynamic>>> _members = _api.getChatRoomMembers(_id);
-  late final Future<List<Map<String, dynamic>>> _files = _api.getChatRoomFiles(_id).catchError((Object _) => <Map<String, dynamic>>[]);
-  late final Future<List<Map<String, dynamic>>> _pins = _api.getChatPins(_id).catchError((Object _) => <Map<String, dynamic>>[]);
-  late Future<List<Map<String, dynamic>>> _bookmarks = _api.getChatBookmarks(_id).catchError((Object _) => <Map<String, dynamic>>[]);
-  var _mediaOnly = true;
+  late Future<List<Map<String, dynamic>>> _files = _api.getChatRoomFiles(_id);
+  late final Future<List<Map<String, dynamic>>> _pins = _api.getChatPins(_id);
+  String? _myRole;
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
   String get _id => '${widget.room['id']}';
   String? get _me => context.read<AppConfig>().session.userId;
-  bool get _direct => chatRoomIsDirect(_room);
-  bool get _admin => _room['my_role'] == 'admin' || '${_room['created_by']}' == _me;
-  bool get _general => _room['is_general'] == true || _room['is_general'] == 1;
+  bool get _v3 => context.read<AppConfig>().serverInfo?.has('chat_v3') ?? false;
+  bool get _isGeneral => _room['is_general'] == true || _room['is_general'] == 1;
+  bool get _admin => _myRole == 'admin' || _myRole == 'owner';
 
-  List<(String, String)> get _tabs => _direct
-      ? const [('pins', 'ปักหมุด'), ('files', 'ไฟล์'), ('settings', 'ตั้งค่า')]
-      : const [
-          ('about', 'เกี่ยวกับ'),
-          ('members', 'สมาชิก'),
-          ('pins', 'ปักหมุด'),
-          ('files', 'ไฟล์'),
-          ('bookmarks', 'บุ๊กมาร์ก'),
-          ('integrations', 'การเชื่อมต่อ'),
-          ('settings', 'ตั้งค่า'),
-        ];
-
-  void _snack(String t) => chatSnack(context, t);
-
-  void _set(Map<String, dynamic> patch) {
-    setState(() => _room = {..._room, ...patch});
-    widget.onChanged?.call(_room);
+  @override
+  void initState() {
+    super.initState();
+    _members
+        .then((list) {
+          final mine = list.where((m) => '${m['user_id']}' == _me).firstOrNull;
+          if (mounted) setState(() => _myRole = mine?['role']?.toString());
+        })
+        .catchError((Object _) {});
   }
 
-  Future<void> _toggle(String key) async {
-    final next = !(_room[key] == true);
-    try {
-      if (key == 'muted') {
-        await _api.setChatRoomPrefs(_id, muted: next);
-      } else {
-        await _api.setChatRoomStarred(_id, next);
-      }
-      _set({key: next});
-      _snack(key == 'muted' ? (next ? 'ปิดเสียงแจ้งเตือนแล้ว (ยกเว้นเมื่อมีคน @ถึงคุณ)' : 'เปิดเสียงแจ้งเตือนแล้ว') : (next ? 'ติดดาวแล้ว' : 'เลิกติดดาวแล้ว'));
-    } catch (e) {
-      _snack(formatApiError(e));
-    }
+  void _reloadMembers() {
+    setState(() => _members = _api.getChatRoomMembers(_id));
+    _members
+        .then((list) {
+          final mine = list.where((m) => '${m['user_id']}' == _me).firstOrNull;
+          if (mounted) setState(() => _myRole = mine?['role']?.toString());
+        })
+        .catchError((Object _) {});
   }
 
-  Future<void> _notifyLevel() async {
-    final level = await showChatNotifyLevelSheet(context, '${_room['notify_level'] ?? 'all'}');
-    if (level == null) return;
-    try {
-      await _api.setChatRoomPrefs(_id, notifyLevel: level);
-      _set({'notify_level': level});
-    } catch (e) {
-      _snack(formatApiError(e));
-    }
-  }
-
-  Future<void> _editField(String key, String label, {int lines = 1}) async {
-    final c = TextEditingController(text: '${_room[key] ?? ''}');
-    final text = await showDialog<String>(
+  Future<void> _leave() async {
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(tr('แก้ไข$label')),
-        content: TextField(key: ValueKey('chat-info-edit-$key'), controller: c, autofocus: true, minLines: lines, maxLines: lines == 1 ? 1 : 6),
+        title: Text(tr('ออกจาก "${chatRoomTitle(_room)}"?')),
+        content: Text(tr('จะไม่ได้รับข้อความจากห้องนี้อีก จนกว่าจะมีคนเชิญกลับเข้ามา')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ยกเลิก'))),
-          FilledButton(key: const ValueKey('chat-info-edit-save'), onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(tr('บันทึก'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
+          FilledButton(key: const ValueKey('room-info-leave-confirm'), onPressed: () => Navigator.pop(ctx, true), child: Text(tr('ออกจากห้อง'))),
         ],
       ),
     );
-    if (text == null || (key == 'name' && text.isEmpty)) return;
+    if (ok != true || !mounted) return;
     try {
-      final out = await _api.updateChatRoom(_id, name: key == 'name' ? text : null, topic: key == 'topic' ? text : null, description: key == 'description' ? text : null);
-      _set({key: text, ...out});
+      await _api.leaveChatRoom(_id);
+      if (!mounted) return;
+      _snack('ออกจากห้องแล้ว');
+      Navigator.of(context).pop('left');
     } catch (e) {
       _snack(formatApiError(e));
     }
   }
 
-  Future<void> _addMember(List<Map<String, dynamic>> current) async {
-    final picked = await showChatUserPicker(context, multi: true, exclude: current.map((m) => '${m['user_id']}').toSet(), title: 'เพิ่มสมาชิก');
-    if (picked.isEmpty) return;
+  Future<void> _edit() async {
+    final name = TextEditingController(text: '${_room['name'] ?? chatRoomTitle(_room)}');
+    final desc = TextEditingController(text: '${_room['description'] ?? ''}');
+    final emoji = TextEditingController(text: '${_room['icon_emoji'] ?? ''}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('แก้ไขห้อง')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const ValueKey('room-edit-name'),
+                controller: name,
+                decoration: InputDecoration(labelText: tr('ชื่อห้อง')),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: desc,
+                maxLines: 3,
+                minLines: 1,
+                decoration: InputDecoration(labelText: tr('คำอธิบาย')),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: emoji,
+                decoration: InputDecoration(labelText: tr('ไอคอน (อีโมจิ)'), hintText: '🚀'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
+          FilledButton(key: const ValueKey('room-edit-save'), onPressed: () => Navigator.pop(ctx, true), child: Text(tr('บันทึก'))),
+        ],
+      ),
+    );
+    if (ok != true || name.text.trim().isEmpty || !mounted) return;
     try {
-      for (final u in picked) {
-        await _api.addChatRoomMember(_id, '${u['id']}');
-      }
-      setState(() => _members = _api.getChatRoomMembers(_id));
-      _snack('เพิ่มสมาชิกแล้ว');
+      final patch = {'name': name.text.trim(), 'description': desc.text.trim(), 'icon_emoji': emoji.text.trim().isEmpty ? null : emoji.text.trim()};
+      final updated = await _api.updateChatRoom(_id, patch);
+      setState(() => _room = {..._room, ...patch, ...updated, 'display_name': patch['name']});
+      widget.onChanged?.call(_room);
+      _snack('บันทึกแล้ว');
     } catch (e) {
       _snack(formatApiError(e));
     }
@@ -140,448 +155,391 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
 
   Future<void> _memberMenu(Map<String, dynamic> m) async {
     final uid = '${m['user_id']}';
+    if (uid == _me) return;
     final isAdmin = m['role'] == 'admin' || m['role'] == 'owner';
-    final pick = await showChatSheet<String>(context, (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
-          ChatSheetTitle(chatSenderName(m)),
-          ChatSheetTile(
-            key: const ValueKey('chat-member-role'),
-            icon: NxI.shieldCheck,
-            label: isAdmin ? 'ยกเลิกสิทธิ์ผู้ดูแล' : 'ตั้งเป็นผู้ดูแลห้อง',
-            onTap: () => Navigator.pop(ctx, 'role'),
+    final canManage = _admin && !chatRoomIsDm(_room) && !_isGeneral;
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      useRootNavigator: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: NxAvatar(label: chatSenderName(m), size: 40),
+              title: Text(chatSenderName(m), style: Theme.of(ctx).textTheme.titleMedium),
+              subtitle: Text('${m['email1'] ?? ''}'),
+            ),
+            const Divider(height: 1),
+            ListTile(key: const ValueKey('member-dm'), leading: const Icon(NxI.chatCircle), title: Text(tr('ส่งข้อความส่วนตัว')), onTap: () => Navigator.pop(ctx, 'dm')),
+            if (canManage)
+              ListTile(
+                key: const ValueKey('member-role'),
+                leading: Icon(isAdmin ? NxI.user : NxI.shieldCheck),
+                title: Text(tr(isAdmin ? 'ยกเลิกผู้ดูแลห้อง' : 'ตั้งเป็นผู้ดูแลห้อง')),
+                onTap: () => Navigator.pop(ctx, 'role'),
+              ),
+            if (canManage && _v3)
+              ListTile(
+                key: const ValueKey('member-remove'),
+                leading: Icon(NxI.signOut, color: Theme.of(ctx).colorScheme.error),
+                title: Text(tr('นำออกจากห้อง'), style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    try {
+      switch (pick) {
+        case 'dm':
+          final room = await ChatCreate.dmWith(context, {'id': m['user_id'], 'first_name': m['first_name'], 'last_name': m['last_name'], 'email1': m['email1']});
+          if (room == null || !mounted) return;
+          if (widget.onOpenDm != null) {
+            widget.onOpenDm!(room);
+          } else {
+            Navigator.of(context).pop(room);
+          }
+        case 'role':
+          await _api.setChatMemberRole(_id, uid, admin: !isAdmin);
+          _reloadMembers();
+          _snack(isAdmin ? 'ยกเลิกผู้ดูแลแล้ว' : 'ตั้งเป็นผู้ดูแลแล้ว');
+        case 'remove':
+          await _api.removeChatRoomMember(_id, uid);
+          _reloadMembers();
+          _snack('นำออกจากห้องแล้ว');
+      }
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
+  void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(t))));
+
+  Future<void> _toggle(String key) async {
+    final next = !(_room[key] == true);
+    try {
+      if (key == 'muted') {
+        await _api.setChatRoomMuted(_id, next);
+      } else {
+        await _api.setChatRoomStarred(_id, next);
+      }
+      setState(() => _room = {..._room, key: next});
+      widget.onChanged?.call(_room);
+      _snack(key == 'muted' ? (next ? 'ปิดเสียงแจ้งเตือนแล้ว (ยกเว้นเมื่อมีคน @ถึงคุณ)' : 'เปิดเสียงแจ้งเตือนแล้ว') : (next ? 'ติดดาวแล้ว' : 'เลิกติดดาวแล้ว'));
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
+  Future<void> _addMember(List<Map<String, dynamic>> current) async {
+    List<Map<String, dynamic>> users;
+    try {
+      users = await _api.getUsers(limit: 200);
+    } catch (e) {
+      _snack(formatApiError(e));
+      return;
+    }
+    if (!mounted) return;
+    final inRoom = current.map((m) => '${m['user_id']}').toSet();
+    final pick = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * 0.7,
+          child: ListView(
+            children: [
+              for (final u in users.where((u) => !inRoom.contains('${u['id']}')))
+                ListTile(
+                  leading: NxAvatar(label: userDisplayName(u), size: 34),
+                  title: Text(userDisplayName(u)),
+                  subtitle: Text(userEmail(u) ?? ''),
+                  onTap: () => Navigator.pop(ctx, u),
+                ),
+            ],
           ),
-          ChatSheetTile(
-            key: const ValueKey('chat-member-remove'),
-            icon: NxI.userCircle,
-            label: 'นำออกจากแชนแนล',
-            color: Theme.of(ctx).colorScheme.error,
-            onTap: () => Navigator.pop(ctx, 'remove'),
-          ),
-        ]));
+        ),
+      ),
+    );
     if (pick == null) return;
     try {
-      if (pick == 'role') {
-        await _api.setChatMemberRole(_id, uid, isAdmin ? 'member' : 'admin');
-      } else {
-        await _api.removeChatRoomMember(_id, uid);
-      }
-      setState(() => _members = _api.getChatRoomMembers(_id));
+      await _api.addChatRoomMember(_id, '${pick['id']}');
+      _reloadMembers();
+      _snack('เพิ่มสมาชิกแล้ว');
     } catch (e) {
       _snack(formatApiError(e));
     }
   }
-
-  Future<void> _addBookmark() async {
-    final url = TextEditingController(), title = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr('เพิ่มบุ๊กมาร์ก')),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(key: const ValueKey('chat-bookmark-url'), controller: url, autofocus: true, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'URL')),
-          TextField(key: const ValueKey('chat-bookmark-title'), controller: title, decoration: InputDecoration(labelText: tr('ชื่อ (ไม่บังคับ)'))),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
-          FilledButton(key: const ValueKey('chat-bookmark-save'), onPressed: () => Navigator.pop(ctx, true), child: Text(tr('เพิ่ม'))),
-        ],
-      ),
-    );
-    if (ok != true || url.text.trim().isEmpty) return;
-    var link = url.text.trim();
-    if (!link.startsWith('http')) link = 'https://$link';
-    try {
-      await _api.addChatBookmark(_id, url: link, title: title.text);
-      setState(() => _bookmarks = _api.getChatBookmarks(_id));
-    } catch (e) {
-      _snack(formatApiError(e));
-    }
-  }
-
-  Future<void> _archive(bool archived) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr(archived ? 'เก็บแชนแนลนี้ถาวร?' : 'นำแชนแนลกลับมาใช้?')),
-        content: Text(tr(archived ? 'สมาชิกยังอ่านข้อความเดิมได้ แต่จะส่งข้อความใหม่ไม่ได้' : 'สมาชิกจะส่งข้อความได้อีกครั้ง')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
-          FilledButton(key: const ValueKey('chat-archive-confirm'), onPressed: () => Navigator.pop(ctx, true), child: Text(tr(archived ? 'เก็บถาวร' : 'นำกลับมา'))),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      final out = await _api.setChatRoomArchived(_id, archived: archived);
-      _set({...out, 'archived_at': archived ? (out['archived_at'] ?? DateTime.now().toIso8601String()) : null});
-    } catch (e) {
-      _snack(formatApiError(e));
-    }
-  }
-
-  Future<void> _leave() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr('ออกจาก ${chatRoomTitle(_room)}?')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
-          FilledButton(key: const ValueKey('chat-leave-confirm'), onPressed: () => Navigator.pop(ctx, true), child: Text(tr('ออก'))),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await _api.leaveChatRoom(_id);
-      if (mounted) Navigator.pop(context, const ChatInfoResult(left: true));
-    } catch (e) {
-      _snack(formatApiError(e));
-    }
-  }
-
-  // ---- tabs ---------------------------------------------------------------
-
-  Widget _about() {
-    final theme = Theme.of(context);
-    Widget field(String key, String label, IconData icon, {int lines = 1}) {
-      final v = '${_room[key] ?? ''}'.trim();
-      return ListTile(
-        key: ValueKey('chat-info-$key'),
-        minTileHeight: 56,
-        leading: Icon(icon),
-        title: Text(tr(label), style: theme.textTheme.labelMedium),
-        subtitle: Text(v.isEmpty || v == 'null' ? tr('ยังไม่ได้ตั้ง') : v, style: theme.textTheme.bodyLarge),
-        trailing: _admin ? const Icon(NxI.pencilSimple, size: 18) : null,
-        onTap: _admin ? () => _editField(key, label, lines: lines) : null,
-      );
-    }
-
-    return ListView(children: [
-      field('name', 'ชื่อ', NxI.hash),
-      field('topic', 'หัวข้อ', NxI.megaphone),
-      field('description', 'คำอธิบาย', NxI.info, lines: 3),
-      ListTile(
-        minTileHeight: 56,
-        leading: Icon(_room['visibility'] == 'public' ? NxI.globe : NxI.lock),
-        title: Text(tr(_room['visibility'] == 'public' ? 'แชนแนลสาธารณะ' : 'แชนแนลส่วนตัว')),
-        subtitle: Text(tr(_room['visibility'] == 'public' ? 'ทุกคนในบริษัทค้นหาและเข้าร่วมได้' : 'เฉพาะสมาชิกที่ได้รับเชิญ')),
-      ),
-      ListTile(
-        key: const ValueKey('chat-info-canvas'),
-        minTileHeight: 56,
-        leading: const Icon(NxI.notePencil),
-        title: Text(tr('แคนวาส')),
-        subtitle: Text(tr('บันทึกที่ทุกคนในแชนแนลแก้ไขได้')),
-        trailing: const Icon(NxI.caretRight),
-        onTap: () => nxPush<void>(context, ChatCanvasScreen(roomId: _id, roomName: chatRoomTitle(_room))),
-      ),
-    ]);
-  }
-
-  Widget _membersTab() {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _members,
-      builder: (context, snap) {
-        if (!snap.hasData) {
-          return const NxSkeletonRows(key: ValueKey('room-members-skeleton'), count: 6, style: NxSkelRowStyle.flat, leadingSize: 40, trailing: NxSkelTrailing.none);
-        }
-        final cs = Theme.of(context).colorScheme;
-        final list = snap.data!;
-        return ListView(children: [
-          if (!_general)
-            ListTile(
-              key: const ValueKey('chat-info-add-member'),
-              minTileHeight: 56,
-              leading: CircleAvatar(backgroundColor: cs.primaryContainer, child: Icon(NxI.userPlus, color: cs.onPrimaryContainer)),
-              title: Text(tr('เพิ่มสมาชิก')),
-              onTap: () => _addMember(list),
-            ),
-          for (final m in list)
-            ListTile(
-              key: ValueKey('chat-member-${m['user_id']}'),
-              leading: NxAvatar(label: chatSenderName(m), size: 36),
-              title: Text(chatSenderName(m)),
-              subtitle: (m['role']?.toString() ?? '') == 'admin' || (m['role']?.toString() ?? '') == 'owner' ? Text(tr('ผู้ดูแลห้อง')) : null,
-              trailing: _admin && '${m['user_id']}' != _me && !_general ? const Icon(NxI.dotsThreeVertical) : null,
-              onTap: _admin && '${m['user_id']}' != _me && !_general ? () => _memberMenu(m) : null,
-            ),
-        ]);
-      },
-    );
-  }
-
-  Widget _pinsTab() {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _pins,
-      builder: (context, snap) {
-        if (!snap.hasData) return const NxSkeletonRows(count: 4, style: NxSkelRowStyle.flat, leading: NxSkelLeading.icon, leadingSize: 36, trailing: NxSkelTrailing.none);
-        final list = snap.data!;
-        if (list.isEmpty) return const ChatEmptyState(icon: NxI.pushPin, title: 'ยังไม่มีข้อความที่ปักหมุด', body: 'กดค้างที่ข้อความแล้วเลือก "ปักหมุด"');
-        return ListView(children: [
-          for (final p in list)
-            ListTile(
-              key: ValueKey('chat-info-pin-${p['message_id']}'),
-              minTileHeight: 56,
-              leading: const Icon(NxI.pushPin),
-              title: Text(chatPlainText(asStringKeyedMap(p['message'])?['body']?.toString()), maxLines: 3, overflow: TextOverflow.ellipsis),
-              subtitle: Text(chatSenderName(asStringKeyedMap(p['message']) ?? const {})),
-              onTap: () => Navigator.pop(context, ChatInfoResult(jumpTo: p['message_id']?.toString())),
-            ),
-        ]);
-      },
-    );
-  }
-
-  Widget _filesTab() {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _files,
-      builder: (context, snap) {
-        if (!snap.hasData) {
-          return const SingleChildScrollView(
-            physics: NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.all(4),
-            child: NxSkeletonGrid(key: ValueKey('room-media-skeleton'), cols: 3, count: 12, square: true, gap: 4, radius: 4),
-          );
-        }
-        String kind(Map<String, dynamic> f) => chatAttachmentKind(f['mime_type']?.toString(), f['file_name']?.toString());
-        final media = snap.data!.where((f) => kind(f) == 'image' || kind(f) == 'video').toList();
-        final docs = snap.data!.where((f) => kind(f) == 'file' || kind(f) == 'audio').toList();
-        final toggle = Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: SegmentedButton<bool>(
-            segments: [
-              ButtonSegment(value: true, icon: const Icon(NxI.images, size: 18), label: Text(tr('รูปและวิดีโอ'))),
-              ButtonSegment(value: false, icon: const Icon(NxI.file, size: 18), label: Text(tr('ไฟล์'))),
-            ],
-            selected: {_mediaOnly},
-            onSelectionChanged: (v) => setState(() => _mediaOnly = v.first),
-          ),
-        );
-        if (_mediaOnly) {
-          if (media.isEmpty) return Column(children: [toggle, Expanded(child: Center(child: Text(tr('ยังไม่มีรูปหรือวิดีโอ'))))]);
-          final images = media.where((f) => kind(f) == 'image').toList();
-          final urls = [for (final f in images) _api.chatFileUrl(f['file_path']?.toString())];
-          return Column(children: [
-            toggle,
-            Expanded(
-              child: GridView.builder(
-                padding: const EdgeInsets.all(4),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 4, crossAxisSpacing: 4),
-                itemCount: media.length,
-                itemBuilder: (_, i) {
-                  final f = media[i];
-                  final video = kind(f) == 'video';
-                  final url = _api.chatFileUrl(f['file_path']?.toString());
-                  return GestureDetector(
-                    onTap: () => video ? openNxVideoPlayer(context, url, name: f['file_name']?.toString()) : openNxImageViewer(context, urls, images.indexOf(f)),
-                    child: video
-                        ? Container(color: Colors.black87, child: const Center(child: Icon(NxI.play, color: Colors.white)))
-                        : ChatNetworkImage(urls: _api.chatFileUrls(f['file_path']?.toString())),
-                  );
-                },
-              ),
-            ),
-          ]);
-        }
-        return Column(children: [
-          toggle,
-          Expanded(
-            child: docs.isEmpty
-                ? Center(child: Text(tr('ยังไม่มีไฟล์')))
-                : ListView(padding: const EdgeInsets.all(12), children: [
-                    for (final f in docs)
-                      Padding(padding: const EdgeInsets.only(bottom: 8), child: Align(alignment: Alignment.centerLeft, child: ChatFileCard(attachment: f, mine: false))),
-                  ]),
-          ),
-        ]);
-      },
-    );
-  }
-
-  Widget _bookmarksTab() {
-    final cs = Theme.of(context).colorScheme;
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _bookmarks,
-      builder: (context, snap) {
-        if (!snap.hasData) return const NxSkeletonRows(count: 4, style: NxSkelRowStyle.flat, leading: NxSkelLeading.icon, leadingSize: 36, trailing: NxSkelTrailing.none);
-        final list = snap.data!;
-        return ListView(children: [
-          ListTile(
-            key: const ValueKey('chat-bookmark-add'),
-            minTileHeight: 56,
-            leading: CircleAvatar(backgroundColor: cs.primaryContainer, child: Icon(NxI.plus, color: cs.onPrimaryContainer)),
-            title: Text(tr('เพิ่มบุ๊กมาร์ก')),
-            subtitle: Text(tr('ลิงก์ที่ใช้บ่อยของแชนแนลนี้')),
-            onTap: _addBookmark,
-          ),
-          for (final b in list)
-            ListTile(
-              key: ValueKey('chat-bookmark-${b['id']}'),
-              leading: const Icon(NxI.link),
-              title: Text('${b['title'] ?? b['url']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text('${b['url'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () {
-                final uri = Uri.tryParse('${b['url']}');
-                if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
-              },
-              trailing: IconButton(
-                tooltip: tr('ลบ'),
-                icon: const Icon(NxI.trash, size: 20),
-                onPressed: () async {
-                  try {
-                    await _api.deleteChatBookmark(_id, '${b['id']}');
-                    setState(() => _bookmarks = _api.getChatBookmarks(_id));
-                  } catch (e) {
-                    _snack(formatApiError(e));
-                  }
-                },
-              ),
-            ),
-        ]);
-      },
-    );
-  }
-
-  Widget _integrationsTab() {
-    final cs = Theme.of(context).colorScheme;
-    final slack = '${_room['slack_channel_id'] ?? ''}';
-    final linked = slack.isNotEmpty && slack != 'null';
-    return ListView(children: [
-      ListTile(
-        key: const ValueKey('chat-info-slack'),
-        minTileHeight: 64,
-        leading: CircleAvatar(backgroundColor: linked ? const Color(0xFF16A34A).withValues(alpha: 0.15) : cs.surfaceContainerHighest, child: Icon(NxI.arrowsLeftRight, color: linked ? const Color(0xFF16A34A) : cs.onSurfaceVariant)),
-        title: const Text('Slack'),
-        subtitle: Text(tr(linked ? 'ซิงก์ข้อความกับ Slack อยู่ ($slack)' : 'ไม่ได้เชื่อมกับ Slack — ตั้งค่าได้บนเว็บ')),
-      ),
-    ]);
-  }
-
-  Widget _settingsTab() {
-    final cs = Theme.of(context).colorScheme;
-    final archived = chatRoomArchived(_room);
-    final level = '${_room['notify_level'] ?? 'all'}';
-    return ListView(children: [
-      ListTile(
-        key: const ValueKey('chat-info-notify'),
-        minTileHeight: 56,
-        leading: const Icon(NxI.bellRinging),
-        title: Text(tr('การแจ้งเตือน')),
-        subtitle: Text(tr(chatNotifyLevels.firstWhere((l) => l.key == level, orElse: () => chatNotifyLevels.first).label)),
-        trailing: const Icon(NxI.caretRight),
-        onTap: _notifyLevel,
-      ),
-      SwitchListTile(
-        key: const ValueKey('chat-info-mute'),
-        secondary: const Icon(NxI.bellSlash),
-        title: Text(tr('ปิดเสียง')),
-        value: _room['muted'] == true,
-        onChanged: (_) => _toggle('muted'),
-      ),
-      SwitchListTile(
-        key: const ValueKey('chat-info-star'),
-        secondary: const Icon(NxI.star),
-        title: Text(tr('ติดดาว')),
-        value: _room['starred'] == true,
-        onChanged: (_) => _toggle('starred'),
-      ),
-      if (!_direct && !_general && _admin)
-        ListTile(
-          key: const ValueKey('chat-info-archive'),
-          minTileHeight: 56,
-          leading: Icon(archived ? NxI.archiveRestore : NxI.archive),
-          title: Text(tr(archived ? 'นำแชนแนลกลับมาใช้' : 'เก็บแชนแนลถาวร')),
-          onTap: () => _archive(!archived),
-        ),
-      if (!_direct && !_general)
-        ListTile(
-          key: const ValueKey('chat-info-leave'),
-          minTileHeight: 56,
-          leading: Icon(NxI.signOut, color: cs.error),
-          title: Text(tr('ออกจากแชนแนล'), style: TextStyle(color: cs.error)),
-          onTap: _leave,
-        ),
-    ]);
-  }
-
-  Widget _tabBody(String key) => switch (key) {
-        'about' => _about(),
-        'members' => _membersTab(),
-        'pins' => _pinsTab(),
-        'files' => _filesTab(),
-        'bookmarks' => _bookmarksTab(),
-        'integrations' => _integrationsTab(),
-        _ => _settingsTab(),
-      };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final tabs = _tabs;
-    final start = widget.initialTab == null ? 0 : tabs.indexWhere((t) => t.$1 == widget.initialTab).clamp(0, tabs.length - 1);
-    final topic = '${_room['topic'] ?? _room['description'] ?? ''}'.trim();
+    final dm = chatRoomIsDm(_room);
+    final canLeave = _v3 && !dm && !_isGeneral;
     return DefaultTabController(
-      length: tabs.length,
-      initialIndex: start,
+      length: 4,
+      initialIndex: widget.initialTab.clamp(0, 3),
       child: Scaffold(
-        appBar: NxAppHeader(title: tr(_direct ? 'ข้อมูลแชท' : 'ข้อมูลแชนแนล')),
-        // Tablets: a readable column instead of rows stretched across the screen.
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: NestedScrollView(
+        appBar: NxAppHeader(
+          title: tr(dm ? 'ข้อมูลแชท' : 'ข้อมูลห้อง'),
+          actions: [if (_admin && !dm) IconButton(key: const ValueKey('room-info-edit'), tooltip: tr('แก้ไขห้อง'), icon: const Icon(NxI.pencilSimple), onPressed: _edit)],
+        ),
+        body: NestedScrollView(
           headerSliverBuilder: (_, _) => [
             SliverToBoxAdapter(
-              child: Column(children: [
-                const SizedBox(height: 12),
-                ChatRoomAvatar(room: _room, size: 68),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text(chatRoomTitle(_room), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700), textAlign: TextAlign.center),
-                ),
-                if (topic.isNotEmpty && topic != 'null')
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
-                    child: Text(topic, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
+              child: Column(
+                children: [
+                  const SizedBox(height: 16),
+                  ChatRoomAvatar(room: _room, size: 76),
+                  const SizedBox(height: 10),
+                  Text(
+                    chatRoomTitle(_room),
+                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                    textAlign: TextAlign.center,
                   ),
-                const SizedBox(height: 10),
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  _RoundAction(
-                    key: const ValueKey('room-info-mute'),
-                    icon: _room['muted'] == true ? NxI.bellSlash : NxI.bell,
-                    label: _room['muted'] == true ? 'เปิดเสียง' : 'ปิดเสียง',
-                    onTap: () => _toggle('muted'),
-                  ),
-                  const SizedBox(width: 18),
-                  _RoundAction(
-                    key: const ValueKey('room-info-star'),
-                    icon: _room['starred'] == true ? NxI.starFill : NxI.star,
-                    label: _room['starred'] == true ? 'เลิกติดดาว' : 'ติดดาว',
-                    onTap: () => _toggle('starred'),
-                  ),
-                  if (!_direct) ...[
-                    const SizedBox(width: 18),
-                    _RoundAction(
-                      key: const ValueKey('room-info-canvas'),
-                      icon: NxI.notePencil,
-                      label: 'แคนวาส',
-                      onTap: () => nxPush<void>(context, ChatCanvasScreen(roomId: _id, roomName: chatRoomTitle(_room))),
+                  if ((_room['description']?.toString() ?? '').isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+                      child: Text(
+                        _room['description'].toString(),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: cs.onSurfaceVariant),
+                      ),
                     ),
-                  ],
-                ]),
-                const SizedBox(height: 8),
-                TabBar(
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  tabs: [for (final t in tabs) Tab(key: ValueKey('chat-info-tab-${t.$1}'), text: tr(t.$2))],
-                ),
-              ]),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _RoundAction(
+                        key: const ValueKey('room-info-mute'),
+                        icon: _room['muted'] == true ? NxI.bellSlash : NxI.bell,
+                        label: _room['muted'] == true ? 'เปิดเสียง' : 'ปิดเสียง',
+                        onTap: () => _toggle('muted'),
+                      ),
+                      const SizedBox(width: 8),
+                      _RoundAction(
+                        key: const ValueKey('room-info-star'),
+                        icon: _room['starred'] == true ? NxI.starFill : NxI.star,
+                        label: _room['starred'] == true ? 'เลิกติดดาว' : 'ติดดาว',
+                        onTap: () => _toggle('starred'),
+                      ),
+                      const SizedBox(width: 8),
+                      _RoundAction(
+                        key: const ValueKey('room-info-search'),
+                        icon: NxI.magnifyingGlass,
+                        label: 'ค้นหา',
+                        onTap: () => nxPush<void>(context, ChatSearchScreen(rooms: [_room], roomId: _id, onOpenRoom: widget.onOpenRoom)),
+                      ),
+                      if (canLeave) ...[const SizedBox(width: 8), _RoundAction(key: const ValueKey('room-info-leave'), icon: NxI.signOut, label: 'ออกจากห้อง', danger: true, onTap: _leave)],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TabBar(
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.center,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 20),
+                    tabs: [
+                      Tab(text: tr('สมาชิก')),
+                      Tab(text: tr('รูปและวิดีโอ')),
+                      Tab(text: tr('ไฟล์')),
+                      Tab(text: tr('ปักหมุด')),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
-          body: TabBarView(children: [for (final t in tabs) _tabBody(t.$1)]),
-            ),
+          body: TabBarView(
+            children: [
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: _members,
+                builder: (context, snap) {
+                  if (snap.hasError) {
+                    return NxErrorRetry(key: const ValueKey('room-members-error'), error: snap.error!, onRetry: () => setState(() => _members = _api.getChatRoomMembers(_id)));
+                  }
+                  if (!snap.hasData) {
+                    return const NxSkeletonRows(key: ValueKey('room-members-skeleton'), count: 6, style: NxSkelRowStyle.flat, leadingSize: 40, trailing: NxSkelTrailing.none);
+                  }
+                  final list = snap.data!;
+                  return ListView(
+                    children: [
+                      if (!dm && _room['is_general'] != true)
+                        ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: cs.primaryContainer,
+                            child: Icon(NxI.userPlus, color: cs.onPrimaryContainer),
+                          ),
+                          title: Text(tr('เพิ่มสมาชิก')),
+                          onTap: () async {
+                            await _addMember(list);
+                          },
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                        child: Text(tr('${list.length} สมาชิก'), style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant)),
+                      ),
+                      for (final m in list)
+                        ListenableBuilder(
+                          listenable: ChatPresence.instance,
+                          builder: (context, _) {
+                            final uid = '${m['user_id']}';
+                            final admin = (m['role']?.toString() ?? '') == 'admin' || (m['role']?.toString() ?? '') == 'owner';
+                            final online = ChatPresence.instance.isOnline(uid);
+                            final status = ChatPresence.instance.label(uid);
+                            return ListTile(
+                              key: ValueKey('room-member-$uid'),
+                              leading: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  NxAvatar(label: chatSenderName(m), size: 38),
+                                  if (online)
+                                    Positioned(
+                                      right: 0,
+                                      bottom: 0,
+                                      child: Container(
+                                        width: 11,
+                                        height: 11,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF22C55E),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: cs.surface, width: 2),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              title: Text('${chatSenderName(m)}${uid == _me ? ' ${tr('(คุณ)')}' : ''}'),
+                              subtitle: status == null ? null : Text(status, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              trailing: admin
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(8)),
+                                      child: Text(
+                                        tr('ผู้ดูแล'),
+                                        style: TextStyle(color: cs.onPrimaryContainer, fontSize: 11, fontWeight: FontWeight.w600),
+                                      ),
+                                    )
+                                  : null,
+                              onTap: uid == _me ? null : () => _memberMenu(m),
+                            );
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: _files,
+                builder: (context, snap) {
+                  if (snap.hasError) {
+                    return NxErrorRetry(error: snap.error!, onRetry: () => setState(() => _files = _api.getChatRoomFiles(_id)));
+                  }
+                  if (!snap.hasData) {
+                    return const SingleChildScrollView(
+                      physics: NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.all(4),
+                      child: NxSkeletonGrid(key: ValueKey('room-media-skeleton'), cols: 3, count: 12, square: true, gap: 4, radius: 4),
+                    );
+                  }
+                  final media = snap.data!.where((f) {
+                    final k = chatAttachmentKind(f['mime_type']?.toString(), f['file_name']?.toString());
+                    return k == 'image' || k == 'video';
+                  }).toList();
+                  if (media.isEmpty) return Center(child: Text(tr('ยังไม่มีรูปหรือวิดีโอ')));
+                  final images = media.where((f) => chatAttachmentKind(f['mime_type']?.toString(), f['file_name']?.toString()) == 'image').toList();
+                  final urls = [for (final f in images) _api.chatFileUrl(f['file_path']?.toString())];
+                  return GridView.builder(
+                    padding: const EdgeInsets.all(4),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 4, crossAxisSpacing: 4),
+                    itemCount: media.length,
+                    itemBuilder: (_, i) {
+                      final f = media[i];
+                      final video = chatAttachmentKind(f['mime_type']?.toString(), f['file_name']?.toString()) == 'video';
+                      final url = _api.chatFileUrl(f['file_path']?.toString());
+                      return GestureDetector(
+                        onTap: () => video ? openNxVideoPlayer(context, url, name: f['file_name']?.toString()) : openNxImageViewer(context, urls, images.indexOf(f)),
+                        child: video
+                            ? Container(
+                                color: Colors.black87,
+                                child: const Center(child: Icon(NxI.play, color: Colors.white)),
+                              )
+                            : ChatNetworkImage(urls: _api.chatFileUrls(f['file_path']?.toString())),
+                      );
+                    },
+                  );
+                },
+              ),
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: _files,
+                builder: (context, snap) {
+                  if (snap.hasError) {
+                    return NxErrorRetry(error: snap.error!, onRetry: () => setState(() => _files = _api.getChatRoomFiles(_id)));
+                  }
+                  if (!snap.hasData) {
+                    return const NxSkeletonRows(
+                      key: ValueKey('room-files-skeleton'),
+                      count: 6,
+                      style: NxSkelRowStyle.flat,
+                      leading: NxSkelLeading.icon,
+                      leadingSize: 40,
+                      trailing: NxSkelTrailing.none,
+                    );
+                  }
+                  final docs = snap.data!.where((f) {
+                    final k = chatAttachmentKind(f['mime_type']?.toString(), f['file_name']?.toString());
+                    return k == 'file' || k == 'audio';
+                  }).toList();
+                  if (docs.isEmpty) return Center(child: Text(tr('ยังไม่มีไฟล์')));
+                  return ListView(
+                    padding: const EdgeInsets.all(12),
+                    children: [
+                      for (final f in docs)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: ChatFileCard(attachment: f, mine: false),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: _pins,
+                builder: (context, snap) {
+                  if (snap.hasError) return Center(child: Text(tr('ยังไม่มีข้อความที่ปักหมุด')));
+                  if (!snap.hasData) return const NxSkeletonRows(count: 4, style: NxSkelRowStyle.flat, leadingSize: 36, trailing: NxSkelTrailing.none);
+                  final pins = snap.data!;
+                  if (pins.isEmpty) return Center(child: Text(tr('ยังไม่มีข้อความที่ปักหมุด')));
+                  return ListView(
+                    padding: const EdgeInsets.all(8),
+                    children: [
+                      for (final p in pins)
+                        Card(
+                          child: ListTile(
+                            key: ValueKey('room-pin-${p['message_id']}'),
+                            leading: Icon(NxI.pushPin, color: cs.primary),
+                            title: Text(chatPlainText(asStringKeyedMap(p['message'])?['body']?.toString()), maxLines: 3, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(chatSenderName(asStringKeyedMap(p['message']) ?? const <String, dynamic>{})),
+                            onTap: widget.onJumpTo == null
+                                ? null
+                                : () {
+                                    Navigator.of(context).pop();
+                                    widget.onJumpTo!('${p['message_id']}');
+                                  },
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
           ),
         ),
       ),
@@ -590,10 +548,11 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
 }
 
 class _RoundAction extends StatelessWidget {
-  const _RoundAction({super.key, required this.icon, required this.label, required this.onTap});
+  const _RoundAction({super.key, required this.icon, required this.label, required this.onTap, this.danger = false});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
@@ -601,23 +560,28 @@ class _RoundAction extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: Column(children: [
-          // A card-coloured circle with a hairline (light: white on the page; dark: the raised variant).
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.dark ? cs.surfaceContainerHighest : cs.surface,
-              shape: BoxShape.circle,
-              border: Border.all(color: cs.outlineVariant),
-            ),
-            child: Icon(icon, color: cs.onSurface),
+      child: SizedBox(
+        width: 76,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: danger ? cs.errorContainer : cs.surfaceContainerHighest,
+                child: Icon(icon, color: danger ? cs.onErrorContainer : cs.onSurface),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                tr(label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(color: danger ? cs.error : null),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(tr(label), style: Theme.of(context).textTheme.labelMedium),
-        ]),
+        ),
       ),
     );
   }

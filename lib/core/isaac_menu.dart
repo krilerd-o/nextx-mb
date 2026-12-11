@@ -27,6 +27,9 @@ class IsaacMenu {
   static const socialWatch = IsaacMenuItem('isaac-social-watch', '/isaac-social-watch', 'AI Social Watch', 'เร็วๆ นี้');
 
   static const all = [assistant, notebook, minuteMeeting, minuteAuto, agent, socialWatch];
+
+  /// Show the "coming soon" AI Agent / AI Social Watch items (off in the store app).
+  static bool showComingSoon = false;
 }
 
 /// What the web reads before drawing the ISAAC AI group:
@@ -70,8 +73,9 @@ class IsaacAccess {
         if (!aiChat) return false;
         if (pluginLoaded && _menus['assistant'] == false) return false;
         if (session.isSuperadmin) return true;
-        // Package lists may leave it out — ai_chat already passed (like the web).
-        return true;
+        // Package lists may leave it out — ai_chat already passed (like the web) — but the role must allow
+        // it (the server answers 403 otherwise).
+        return session.roleAllows(const ['ai-assistant']);
       case 'isaac-notebook':
       case 'ai-minute-auto':
         if (!pluginLoaded || !pluginEnabled) return false;
@@ -80,13 +84,19 @@ class IsaacAccess {
             ? (hasMenus ? _menus['notebook'] != false : plugin?['menu_bot'] != false)
             : (hasMenus ? _menus['minute_auto'] != false : plugin?['menu_minute_auto'] != false);
         if (!on) return false;
-        if (session.isSuperadmin || plugin?['audience'] != 'menu_permission') return true;
+        if (session.isSuperadmin) return true;
+        // Notebook data lives behind the role menu (isaac-notebook or the assistant) on the server.
+        if (item.key == 'isaac-notebook' && !session.roleAllows(const ['isaac-notebook', 'ai-assistant'])) return false;
+        if (plugin?['audience'] != 'menu_permission') return true;
         return session.canAccess(item.key);
       case 'ai-minute-meeting':
         // A NEXTX menu of its own (Package + Role), not the ISAAC plugin.
         return session.isSuperadmin || session.canAccess(item.key);
       case 'isaac-ai-agent':
       case 'isaac-social-watch':
+        // "Coming soon" teasers: a menu item that opens nothing reads as broken in a
+        // store app, so they stay out until the products ship.
+        if (!IsaacMenu.showComingSoon) return false;
         if (!pluginLoaded) return false;
         if (item.key == 'isaac-ai-agent' && _menus['agent'] == false) return false;
         if (item.key == 'isaac-social-watch' && _menus['social_watch'] == false) return false;
@@ -162,6 +172,9 @@ class IsaacAccessCache {
   }
 
   static void clear() => _cache.clear();
+
+  /// Tests: pretend [access] was just loaded for [businessId].
+  static void debugPut(String businessId, IsaacAccess access) => _cache[businessId] = (at: DateTime.now(), access: access);
 }
 
 /// Minute Auto route from plugin `minute_auto` (web `AiMinuteAutoPage.jsx`).

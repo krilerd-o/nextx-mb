@@ -604,7 +604,7 @@ class _NxThaiAddressSetState extends State<NxThaiAddressSet> {
               onPressed: widget.enabled && !_locating ? _pickOnMap : null,
               icon: _locating ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(NxI.mapPin, size: 18),
               label: Text(tr(_locating ? 'กำลังหาที่อยู่…' : 'ปักหมุดบนแผนที่'), maxLines: 1, overflow: TextOverflow.ellipsis),
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), shape: const StadiumBorder()),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44),),
             ),
           ),
           if (f.postal != null && !_plain) ...[
@@ -615,7 +615,7 @@ class _NxThaiAddressSetState extends State<NxThaiAddressSet> {
                 onPressed: widget.enabled ? () => _zipFocus.requestFocus() : null,
                 icon: const Icon(NxI.magnifyingGlass, size: 18),
                 label: Text(tr('ค้นจากรหัส ปณ.'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), shape: const StadiumBorder()),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44),),
               ),
             ),
           ],

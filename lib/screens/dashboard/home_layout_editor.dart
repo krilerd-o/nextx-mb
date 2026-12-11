@@ -155,7 +155,7 @@ class _HomeLayoutEditorScreenState extends State<HomeLayoutEditorScreen> {
                 child: OutlinedButton.icon(
                   key: const ValueKey('home-editor-add'),
                   onPressed: _add,
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: const StadiumBorder()),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52),),
                   icon: const Icon(NxI.plus, size: 18),
                   label: Text(tr('เพิ่มวิดเจ็ต')),
                 ),
@@ -199,7 +199,7 @@ class _HomeLayoutEditorScreenState extends State<HomeLayoutEditorScreen> {
                   child: OutlinedButton(
                     key: const ValueKey('home-editor-reset'),
                     onPressed: () => setState(() => _split(HomeLayout.defaultEntries())),
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50),),
                     child: Text(tr('ค่าเริ่มต้น')),
                   ),
                 ),
@@ -212,7 +212,7 @@ class _HomeLayoutEditorScreenState extends State<HomeLayoutEditorScreen> {
                       await HomeLayout.instance.saveEntries(context.read<AppConfig>().businessScope, _merged());
                       if (context.mounted) Navigator.pop(context, true);
                     },
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50),),
                     child: Text(tr('บันทึก')),
                   ),
                 ),
@@ -416,7 +416,7 @@ class _ChartOptionsState extends State<_ChartOptions> {
       FilledButton(
         key: const ValueKey('opt-apply'),
         onPressed: () => Navigator.pop(context, _e),
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50),),
         child: Text(tr('ใช้ค่านี้')),
       ),
     ]);

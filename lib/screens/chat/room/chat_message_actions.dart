@@ -1,19 +1,15 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
-import '../../../core/chat_rules.dart';
 import '../../../core/i18n.dart';
 import '../../../services/api_client.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_emoji_picker.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
+import 'chat_rich.dart' show ChatRecordCard, ChatRecordRef, chatModuleLook;
 
 const chatQuickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -27,54 +23,22 @@ class ChatReact extends ChatAction {
   final String emoji;
 }
 
-enum ChatActionKind { reply, thread, copy, copyLink, share, forward, pin, unpin, save, unsave, remind, markUnread, edit, delete }
+enum ChatActionKind { reply, thread, copy, copyLink, forward, pin, unpin, save, remind, edit, delete }
 
 class ChatSimpleAction extends ChatAction {
   const ChatSimpleAction(this.kind);
   final ChatActionKind kind;
 }
 
-const _frequentKey = 'chat_frequent_emoji_v1';
-
-/// Emoji I react with most (falls back to the quick set).
-Future<List<String>> chatFrequentEmoji() async {
-  try {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_frequentKey);
-    if (raw == null) return chatQuickReactions;
-    final counts = {for (final e in (jsonDecode(raw) as Map).entries) '${e.key}': int.tryParse('${e.value}') ?? 0};
-    final top = chatTopEmoji(counts, max: 6);
-    return [...top, ...chatQuickReactions.where((e) => !top.contains(e))].take(6).toList();
-  } catch (_) {
-    return chatQuickReactions;
-  }
-}
-
-/// Counts one reaction toward the "frequent" row.
-Future<void> chatRecordEmoji(String emoji) async {
-  try {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_frequentKey);
-    final counts = raw == null ? <String, int>{} : {for (final e in (jsonDecode(raw) as Map).entries) '${e.key}': int.tryParse('${e.value}') ?? 0};
-    await p.setString(_frequentKey, jsonEncode(chatBumpEmoji(counts, emoji)));
-  } catch (_) {}
-}
-
-/// Long-press sheet: frequent reactions (+ all emoji), reply, thread, copy, link, share, forward,
-/// pin, save, remind, mark unread, edit, delete.
+/// Long-press sheet: quick reactions (+ all emoji), reply, thread, copy, forward, pin, save, edit, delete.
 Future<ChatAction?> showChatMessageActions(
   BuildContext context, {
   required bool mine,
   required bool pinned,
   required bool hasText,
   bool canThread = true,
-  bool saved = false,
-  bool canLink = false,
-  bool canMarkUnread = false,
-  List<String>? reactions,
+  bool canRemind = false,
 }) {
-  HapticFeedback.selectionClick();
-  final quick = reactions ?? chatQuickReactions;
   return showNxBlurPanel<ChatAction>(
     context: context,
     builder: (ctx) {
@@ -92,7 +56,7 @@ Future<ChatAction?> showChatMessageActions(
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              for (final e in quick)
+              for (final e in chatQuickReactions)
                 InkResponse(
                   key: ValueKey('chat-react-$e'),
                   radius: 24,
@@ -115,12 +79,10 @@ Future<ChatAction?> showChatMessageActions(
           if (canThread) item(ChatActionKind.thread, NxI.thread, 'ตอบในเธรด'),
           item(ChatActionKind.forward, NxI.forward, 'ส่งต่อ'),
           if (hasText) item(ChatActionKind.copy, NxI.copySimple, 'คัดลอกข้อความ'),
-          if (canLink) item(ChatActionKind.copyLink, NxI.link, 'คัดลอกลิงก์ข้อความ'),
-          if (hasText) item(ChatActionKind.share, NxI.shareNetwork, 'แชร์ออกไปแอปอื่น'),
+          item(ChatActionKind.copyLink, NxI.link, 'คัดลอกลิงก์ข้อความ'),
           item(pinned ? ChatActionKind.unpin : ChatActionKind.pin, NxI.pushPin, pinned ? 'เลิกปักหมุด' : 'ปักหมุด'),
-          item(saved ? ChatActionKind.unsave : ChatActionKind.save, NxI.bookmark, saved ? 'เอาออกจากดูภายหลัง' : 'บันทึกไว้ดูภายหลัง'),
-          item(ChatActionKind.remind, NxI.clockCountdown, 'เตือนฉันเกี่ยวกับข้อความนี้'),
-          if (canMarkUnread) item(ChatActionKind.markUnread, NxI.envelope, 'ทำเครื่องหมายยังไม่อ่านจากตรงนี้'),
+          item(ChatActionKind.save, NxI.bookmark, 'บันทึกไว้ดูภายหลัง'),
+          if (canRemind) item(ChatActionKind.remind, NxI.bell, 'เตือนฉันทีหลัง'),
           if (mine && hasText) item(ChatActionKind.edit, NxI.pencilSimple, 'แก้ไข'),
           if (mine) item(ChatActionKind.delete, NxI.trash, 'ลบข้อความ', color: cs.error),
         ]),
@@ -144,10 +106,47 @@ Future<int?> showChatForwardSheet(
   );
 }
 
+/// Share a CRM record into chat rooms: it shows up there as a record card
+/// (same "/" command format the web uses). Returns how many rooms got it.
+Future<int?> showChatShareRecordSheet(BuildContext context, {required String module, required String id, String? title}) {
+  final look = chatModuleLook(module);
+  final name = (title ?? '').trim().isEmpty ? '${look.label} #$id' : title!.trim().replaceAll(RegExp(r'[\n.]+'), ' ');
+  return showModalBottomSheet<int>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useRootNavigator: true,
+    builder: (ctx) => _ForwardSheet(
+      fromRoomId: '',
+      message: const {},
+      heading: 'แชร์เข้าแชท',
+      action: 'แชร์',
+      preview: ChatRecordCard(record: ChatRecordRef(module, id, headline: '📌 ${look.label}', title: name)),
+      submit: (api, rooms, note) async {
+        final body = chatShareRecordBody(module, id, name);
+        for (final r in rooms) {
+          if (note.trim().isNotEmpty) await api.postChatMessage(r, note.trim());
+          await api.postChatMessage(r, body);
+        }
+        return rooms.length;
+      },
+    ),
+  );
+}
+
+/// "📌 ผู้มุ่งหวัง: Siam Plus. กดดูรายละเอียด: [lead:5]": the web turns the token
+/// into a link and the app into a record card.
+String chatShareRecordBody(String module, String id, String title) =>
+    '📌 ${tr(chatModuleLook(module).label)}: $title. ${tr('กดดูรายละเอียด')}: [$module:$id]';
+
 class _ForwardSheet extends StatefulWidget {
-  const _ForwardSheet({required this.fromRoomId, required this.message});
+  const _ForwardSheet({required this.fromRoomId, required this.message, this.heading = 'ส่งต่อข้อความ', this.action = 'ส่งต่อ', this.preview, this.submit});
   final String fromRoomId;
   final Map<String, dynamic> message;
+  final String heading;
+  final String action;
+  final Widget? preview;
+  final Future<int> Function(ApiClient api, List<String> rooms, String note)? submit;
 
   @override
   State<_ForwardSheet> createState() => _ForwardSheetState();
@@ -169,6 +168,11 @@ class _ForwardSheetState extends State<_ForwardSheet> {
   Future<void> _send() async {
     setState(() => _busy = true);
     try {
+      if (widget.submit != null) {
+        final n = await widget.submit!(context.read<AppConfig>().apiClient, _picked.toList(), _note.text);
+        if (mounted) Navigator.pop(context, n);
+        return;
+      }
       final out = await context.read<AppConfig>().apiClient.forwardChatMessage(
             widget.fromRoomId,
             '${widget.message['id']}',
@@ -197,11 +201,13 @@ class _ForwardSheetState extends State<_ForwardSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Row(children: [
-                Expanded(child: Text(tr('ส่งต่อข้อความ'), style: Theme.of(context).textTheme.titleMedium)),
+                Expanded(child: Text(tr(widget.heading), style: Theme.of(context).textTheme.titleMedium)),
                 if (_picked.isNotEmpty) Text(tr('เลือก ${_picked.length} ห้อง'), style: TextStyle(color: cs.primary)),
               ]),
             ),
-            if (preview.isNotEmpty)
+            if (widget.preview != null)
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Align(alignment: Alignment.centerLeft, child: widget.preview!))
+            else if (preview.isNotEmpty)
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 16),
                 padding: const EdgeInsets.all(10),
@@ -254,7 +260,7 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                 FilledButton(
                   key: const ValueKey('chat-forward-send'),
                   onPressed: _picked.isEmpty || _busy ? null : _send,
-                  child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr('ส่งต่อ')),
+                  child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr(widget.action)),
                 ),
               ]),
             ),

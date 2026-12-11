@@ -33,6 +33,16 @@ Future<AppConfig> _pump(WidgetTester tester, Widget screen, FakeNextxAdapter ada
 final _now = DateTime.now().toUtc();
 String _ago(Duration d) => _now.subtract(d).toIso8601String();
 
+/// The chat's day chip is by Bangkok date: the oldest message (29 minutes ago) is on "yesterday"
+/// between 00:00 and 00:29 Bangkok time.
+String _bangkokDayLabel(Duration ago) {
+  DateTime bkk(DateTime t) {
+    final b = t.toUtc().add(const Duration(hours: 7));
+    return DateTime(b.year, b.month, b.day);
+  }
+  return bkk(_now.subtract(ago)) == bkk(_now) ? 'วันนี้' : 'เมื่อวาน';
+}
+
 final _rooms = [
   {
     'id': 1,
@@ -155,7 +165,7 @@ void main() {
       expect(enc.ids..sort(), [2, 9]);
       expect(chatPlainText('<p>a</p>@[2:Bo] <b>x</b>'), 'a\n@Bo x');
       expect(chatPlainText('ขอบคุณ @[3:[QA] Google Tester] ok'), 'ขอบคุณ @[QA] Google Tester ok');
-      expect(chatMarkdownToHtml('**b** _i_ `c` <x>'), '<b>b</b> <i>i</i> <code>c</code> &lt;x&gt;');
+      expect(chatMarkdownToHtml('**b** _i_ `c` <x>'), '<b>b</b> <i>i</i> <b>c</b> &lt;x&gt;');
       expect(chatLinks('ดู https://moai.co.th/a. ด้วย'), ['https://moai.co.th/a']);
       expect(chatAttachmentKind('audio/webm'), 'audio');
       expect(chatAttachmentKind(null, 'clip.MOV'), 'video');
@@ -182,6 +192,10 @@ void main() {
     final api = _roomApi();
     await _pump(tester, const ChatRoomScreen(room: {'id': 1, 'room_type': 'dm', 'display_name': '[QA] Second'}), api);
     expect(find.text('[QA] Second'), findsWidgets);
+    // Opening the room clears its bell rows (team chat links: /camp, /community-chat).
+    final readByLink = [for (final c in api.calls.where((c) => c.path == '/api/notifications/read-by-link')) c.data as Map];
+    expect([for (final d in readByLink) d['link_path']], ['/camp', '/community-chat']);
+    expect(readByLink.every((d) => d['link_id'] == '1'), isTrue);
     expect(find.byKey(const ValueKey('chat-reply-quote')), findsOneWidget);
     expect(find.byKey(const ValueKey('chat-forwarded')), findsOneWidget);
     expect(find.byKey(const ValueKey('chat-voice-play')), findsOneWidget);
@@ -253,7 +267,7 @@ void main() {
     expect(list.reverse, isTrue);
     expect(list.childrenDelegate, isA<SliverChildBuilderDelegate>());
     double y(Finder f) => tester.getTopLeft(f).dy;
-    final day = find.text('วันนี้');
+    final day = find.text(_bangkokDayLabel(const Duration(minutes: 29)));
     final first = find.textContaining('สำคัญ', findRichText: true).first;
     final forwarded = find.byKey(const ValueKey('chat-forwarded'));
     final call = find.byKey(const ValueKey('chat-call-log-5'));

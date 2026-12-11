@@ -298,16 +298,17 @@ void main() {
       'mention_record': ({'url': '/modules/deal/view/3?section=comments&comment=9'}, '/crm/deal/3?tab=comments&comment=9'),
       'work_comment': ({'url': '/workspace/NSMO-250'}, '/workspace/NSMO-250'),
       'case_comment': ({'url': '/modules/case/view/31?section=comments'}, '/crm/case/31?tab=comments'),
-      'chat_message': ({'url': '/camp?room=5&mid=9', 'id': '5', 'notification_id': '880'}, '/chat/5?mid=9'),
-      'chat_mention': ({'url': '/community-chat?room=6&mid=1', 'id': '6', 'notification_id': '881'}, '/chat/6?mid=1'),
-      'chat_invite': ({'url': '/camp?room=7', 'id': '7'}, '/chat/7'),
-      'call_missed': ({'url': '/camp?room=5', 'id': '5'}, '/chat/5'),
+      'chat_message': ({'url': '/camp?room=5&mid=9', 'id': '5', 'notification_id': '880'}, '/camp/5?mid=9'),
+      'chat_mention': ({'url': '/community-chat?room=6&mid=1', 'id': '6', 'notification_id': '881'}, '/chat/6'),
+      'chat_invite': ({'url': '/camp?room=7', 'id': '7'}, '/camp/7'),
+      'call_missed': ({'url': '/camp?room=5', 'id': '5'}, '/camp/5'),
       'ai_job': ({'url': '/ai?c=abc'}, '/ai?c=abc'),
       'ai_notebook': ({'url': '/ai/notebook/3', 'id': '3', 'extra': '17'}, '/notebook/3?recording=17'),
       'comm_ai_summary': ({'url': '/comm-ai/history?call=55'}, '/comm-ai/calls/55'),
       'comm_ai_admin': ({'url': '/settings/comm-ai'}, AppRoutes.commAiSettings),
       'mail_connection': ({'url': '/mailbox'}, AppRoutes.mail),
-      'report_failed': ({'url': '/analytics-reports/report/3', 'id': '3', 'notification_id': '880'}, '/notifications?id=880'),
+      // A failed scheduled report opens that report (Reports hub), where it can be run again.
+      'report_failed': ({'url': '/analytics-reports/report/3', 'id': '3', 'notification_id': '880'}, '/reports/saved/3'),
       'system_notice': ({'url': '/', 'notification_id': '900'}, '/notifications?id=900'),
       'announcement': ({'url': '/announcements/77', 'id': '77', 'notification_id': '901'}, '/announcements/77?n=901'),
       'app_update': (
@@ -452,8 +453,8 @@ void main() {
       expect(PushNavigation.instance.pendingBusinessId, isNull);
     });
 
-    test('iOS shows a push with a notification part itself: no second banner', () {
-      expect(shouldShowLocalForeground(ios: true, hasNotification: true), isFalse);
+    test('the app draws every foreground banner itself (iOS presentation alert is off)', () {
+      expect(shouldShowLocalForeground(ios: true, hasNotification: true), isTrue);
       expect(shouldShowLocalForeground(ios: true, hasNotification: false), isTrue);
       expect(shouldShowLocalForeground(ios: false, hasNotification: true), isTrue);
     });
@@ -467,12 +468,12 @@ void main() {
       expect(shown, 1);
       await onForegroundPush({'event': 'work_assigned', 'badge': '7'}, hasNotification: true, ios: true, currentBusinessId: '1', show: show);
       expect(unread.count, 7);
-      expect(shown, 1, reason: 'iOS shows it itself');
+      expect(shown, 2, reason: 'iOS: the app shows it (one banner)');
       await onForegroundPush({'event': 'chat_message', 'business_id': '99'}, hasNotification: true, ios: false, currentBusinessId: '1', show: show);
       expect(unread.count, 7, reason: 'another Space');
       await onForegroundPush({'type': 'call_incoming', 'call_id': 'c1'}, hasNotification: false, ios: false, currentBusinessId: '1', show: show);
       expect(unread.count, 7);
-      expect(shown, 2);
+      expect(shown, 3);
       unread.clear();
     });
   });

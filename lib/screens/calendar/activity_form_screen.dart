@@ -419,7 +419,7 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
             if (_lat != null && _lng != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: NxMapView(me: LatLng(_lat!, _lng!), dest: LatLng(_lat!, _lng!), height: 150),
+                child: NxMapView(me: LatLng(_lat!, _lng!), dest: LatLng(_lat!, _lng!), height: 150, lite: true),
               ),
             _Row(
               icon: NxI.crosshair,

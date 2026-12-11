@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -6,6 +8,8 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
 import '../../core/navigation/app_routes.dart';
+import '../../core/nx_page_route.dart';
+import '../../core/scan_payload.dart';
 import '../../core/server_profile.dart';
 import '../../services/api_client.dart';
 import '../../widgets/nx_hero_cta.dart';
@@ -13,13 +17,15 @@ import '../../widgets/fields/nx_field_chrome.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_sliding_segmented.dart';
 import '../../widgets/nx_step_header.dart';
+import '../../widgets/scan_result_sheet.dart';
+import 'qr_login_scan_screen.dart';
 import '../../core/i18n.dart';
 
 /// "เชื่อมต่อระบบ" — any NEXTX server, verified via /api/health signature.
 ///
-/// Two ways in: "กรอกด้วยตนเอง" (type the address) or "สแกน" (the team's QR of
-/// the server address — the scanned text goes into the box, is checked, and
-/// only a real MOAI NEXT server continues).
+/// Two ways in: "กรอกด้วยตนเอง" (type the address) or "สแกน": the team's QR of
+/// the server address (checked; only a real MOAI NEXT server continues), or
+/// the web profile's sign-in QR (server + one-time code → straight into the app).
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key});
 
@@ -67,55 +73,51 @@ class _ServerScreenState extends State<ServerScreen> {
     });
   }
 
-  /// The QR's text goes into the box as-is; a real MOAI NEXT server continues to sign in.
+  /// Any QR works here: the web profile's sign-in QR signs straight in (its
+  /// server comes with it), an invite link joins that server, a MOAI NEXT
+  /// address connects; any other link or text is shown (open / copy).
   Future<void> _onScanned(String raw) async {
     final text = raw.trim();
     if (_busy || _scanLocked || text.isEmpty) return;
     HapticFeedback.mediumImpact();
-    setState(() {
-      _scanLocked = true;
-      _url.text = text;
-    });
-    final ok = await _connect(text, true);
-    if (!ok && mounted) setState(() => _scanLocked = false);
-  }
-
-  Future<void> _notServerDialog(String text, String? reason) async {
-    final clear = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        key: const ValueKey('server-scan-invalid'),
-        icon: const Icon(NxI.warning, size: 32),
-        title: Text(tr('QR นี้ไม่ใช่ระบบ MOAI NEXT')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(tr(reason ?? 'ตรวจสอบแล้ว ที่อยู่นี้ไม่ใช่เซิร์ฟเวอร์ MOAI NEXT'), textAlign: TextAlign.center),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Theme.of(ctx).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
-              child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: Theme.of(ctx).textTheme.bodySmall),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ปิด'))),
-          FilledButton(key: const ValueKey('server-scan-clear'), onPressed: () => Navigator.pop(ctx, true), child: Text(tr('ล้างช่องแล้วสแกนใหม่'))),
-        ],
-      ),
-    );
-    if (!mounted) return;
-    if (clear == true) {
-      setState(() {
-        _url.clear();
-        _error = null;
-      });
+    setState(() => _scanLocked = true);
+    final payload = classifyScan(text);
+    var done = false;
+    switch (payload) {
+      case ScanQrLogin(:final link):
+        setState(() => _url.text = serverLabel(link.server));
+        unawaited(_camera?.stop());
+        // Same screen as "สแกน" on the login page: redeem → success → into the app.
+        done = await nxPush<bool>(context, QrLoginScanScreen(initial: link)) == true;
+        if (!done && mounted) unawaited(_camera?.start());
+      case ScanInvite(:final invite, :final server):
+        setState(() => _url.text = serverLabel(server));
+        final config = context.read<AppConfig>();
+        config.stashInvite(invite);
+        done = await _connect(server, true);
+        if (!done) config.clearPendingInvite();
+      case ScanWebLink(:final uri, :final origin):
+        setState(() => _url.text = serverLabel(origin));
+        done = await _connect(origin, true, (msg) => _showScanResult(text, uri, msg));
+      case ScanText():
+        await _showScanResult(text, null, null);
     }
+    if (!done && mounted) setState(() => _scanLocked = false);
   }
 
-  Future<bool> _connect([String? value, bool? fromScanArg]) async {
+  /// Not a server: show the link / text (open, copy, or scan again).
+  Future<void> _showScanResult(String raw, Uri? link, String? reason) async {
+    final note = reason == null || reason == 'เซิร์ฟเวอร์นี้ไม่ใช่ระบบ MOAI NEXT' ? null : reason;
+    await showScanResultSheet(context, raw: raw, link: link, note: note);
+    if (!mounted) return;
+    setState(() {
+      _url.clear();
+      _error = null;
+    });
+  }
+
+  /// [onNotServer] (scan): what to show when the address is not MOAI NEXT.
+  Future<bool> _connect([String? value, bool? fromScanArg, Future<void> Function(String? reason)? onNotServer]) async {
     final fromScan = fromScanArg ?? false;
     final input = (value ?? _url.text).trim();
     if (input.isEmpty) {
@@ -133,7 +135,7 @@ class _ServerScreenState extends State<ServerScreen> {
         _busy = false;
         _error = fromScan ? null : result.message;
       });
-      if (fromScan) await _notServerDialog(input, result.message);
+      if (fromScan) await (onNotServer ?? (reason) => _showScanResult(input, null, reason))(result.message);
       return false;
     }
     await context.read<AppConfig>().selectServer(result.url);
@@ -184,7 +186,7 @@ class _ServerScreenState extends State<ServerScreen> {
                       textAlign: TextAlign.center, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   Text(
-                    tr('ใส่ที่อยู่เซิร์ฟเวอร์ MOAI NEXT ของธุรกิจคุณ\nหรือสแกน QR ที่ทีมของคุณให้มา'),
+                    tr('ใส่ที่อยู่เซิร์ฟเวอร์ MOAI NEXT ของธุรกิจคุณ\nหรือสแกน QR ที่ทีมให้มา / QR จากหน้าโปรไฟล์บนเว็บ'),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.5),
                   ),
@@ -244,7 +246,7 @@ class _ServerScreenState extends State<ServerScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      tr('สแกน QR ที่อยู่ระบบที่ทีมของคุณให้มา'),
+                      tr('สแกน QR ที่อยู่ระบบที่ทีมให้มา หรือ QR เข้าสู่ระบบจากหน้าโปรไฟล์บนเว็บ (เข้าได้ทันที ไม่ต้องใส่รหัสผ่าน)'),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                     ),

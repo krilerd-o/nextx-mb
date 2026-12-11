@@ -81,7 +81,7 @@ Future<void> openNxFile(String url) async {
 }
 
 class NxAttachmentStrip extends StatelessWidget {
-  const NxAttachmentStrip({super.key, required this.items, this.onRemove, this.thumb = 84, this.onOpenFile, this.onFileActions});
+  const NxAttachmentStrip({super.key, required this.items, this.onRemove, this.thumb = 84, this.onOpenFile, this.onFileActions, this.columns});
   final List<Map<String, dynamic>> items;
 
   /// Tap on a file card (default: video player / preview browser).
@@ -94,8 +94,23 @@ class NxAttachmentStrip extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>>? onRemove;
   final double thumb;
 
+  /// Square grid with this many images per row (fills the width), e.g. a
+  /// record's ไฟล์ view; null: fixed-size thumbnails that wrap.
+  final int? columns;
+
   @override
   Widget build(BuildContext context) {
+    final cols = columns;
+    if (cols != null) {
+      return LayoutBuilder(builder: (context, box) {
+        final side = ((box.maxWidth - 4.0 * (cols - 1)) / cols).floorToDouble();
+        return _build(context, side, spacing: 4, radius: 6);
+      });
+    }
+    return _build(context, thumb);
+  }
+
+  Widget _build(BuildContext context, double thumb, {double spacing = 8, double radius = 12}) {
     final api = context.read<AppConfig>().apiClient;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -109,8 +124,8 @@ class NxAttachmentStrip extends StatelessWidget {
       children: [
         if (images.isNotEmpty)
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: spacing,
+            runSpacing: spacing,
             children: [
               for (var i = 0; i < images.length; i++)
                 Stack(
@@ -123,7 +138,7 @@ class NxAttachmentStrip extends StatelessWidget {
                       child: Hero(
                         tag: 'nx-att-${urls[i]}-$i',
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(radius),
                           child: Image(
                             image: ResizeImage(CachedNetworkImageProvider(urls[i]), width: (thumb * 3).round()),
                             width: thumb,
@@ -241,13 +256,28 @@ class NxAttachmentStrip extends StatelessWidget {
 /// Full-screen photo viewer. [onDelete] (optional) adds a trash button: it gets
 /// the index of the shown photo in [urls] and returns true once the photo was
 /// deleted (it asks for confirmation itself); the photo then leaves the viewer.
-Future<void> openNxImageViewer(BuildContext context, List<String> urls, int initial, {List<String>? names, Future<bool> Function(int index)? onDelete}) {
+/// Who sent the photos and when (chat), plus an optional jump back to the message.
+class NxImageCaption {
+  const NxImageCaption({required this.sender, this.when = '', this.onJump});
+  final String sender;
+  final String when;
+  final VoidCallback? onJump;
+}
+
+Future<void> openNxImageViewer(
+  BuildContext context,
+  List<String> urls,
+  int initial, {
+  List<String>? names,
+  Future<bool> Function(int index)? onDelete,
+  NxImageCaption? caption,
+}) {
   return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
       opaque: false,
       transitionDuration: const Duration(milliseconds: 320),
       reverseTransitionDuration: const Duration(milliseconds: 260),
-      pageBuilder: (context, _, _) => _NxImageViewer(urls: urls, initial: initial, names: names, onDelete: onDelete),
+      pageBuilder: (context, _, _) => _NxImageViewer(urls: urls, initial: initial, names: names, onDelete: onDelete, caption: caption),
       transitionsBuilder: (context, a, _, child) => FadeTransition(
         opacity: CurvedAnimation(parent: a, curve: Curves.easeOut),
         child: child,
@@ -257,7 +287,8 @@ Future<void> openNxImageViewer(BuildContext context, List<String> urls, int init
 }
 
 class _NxImageViewer extends StatefulWidget {
-  const _NxImageViewer({required this.urls, required this.initial, this.names, this.onDelete});
+  const _NxImageViewer({required this.urls, required this.initial, this.names, this.onDelete, this.caption});
+  final NxImageCaption? caption;
   final List<String> urls;
   final int initial;
   final List<String>? names;
@@ -339,6 +370,7 @@ class _NxImageViewerState extends State<_NxImageViewer> {
   @override
   Widget build(BuildContext context) {
     final name = _names != null && _i < _names.length ? _names[_i] : '';
+    final cap = widget.caption;
     // Drag down to close: the photo follows the finger and the black fades.
     final fade = (1 - (_dragY.abs() / 400)).clamp(0.0, 1.0);
     return Scaffold(
@@ -347,14 +379,51 @@ class _NxImageViewerState extends State<_NxImageViewer> {
         backgroundColor: Colors.black.withValues(alpha: fade),
         foregroundColor: Colors.white,
         elevation: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (name.isNotEmpty) Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
-            if (_urls.length > 1) Text('${_i + 1} / ${_urls.length}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
-          ],
-        ),
+        titleSpacing: cap == null ? null : 0,
+        title: cap == null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (name.isNotEmpty) Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
+                  if (_urls.length > 1) Text('${_i + 1} / ${_urls.length}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                ],
+              )
+            : Row(
+                key: const ValueKey('image-caption'),
+                children: [
+                  CircleAvatar(
+                    radius: 16,
+                    backgroundColor: Colors.white24,
+                    child: Text(cap.sender.isEmpty ? '?' : cap.sender.characters.first, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(cap.sender, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)),
+                        Text(
+                          [if (cap.when.isNotEmpty) cap.when, if (_urls.length > 1) '${_i + 1}/${_urls.length}'].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: Colors.white70),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
         actions: [
+          if (cap?.onJump != null)
+            IconButton(
+              key: const ValueKey('image-jump'),
+              tooltip: tr('ไปที่ข้อความ'),
+              icon: const Icon(NxI.messageJump),
+              onPressed: () {
+                Navigator.of(context).maybePop();
+                cap!.onJump!();
+              },
+            ),
           IconButton(key: const ValueKey('image-download'), tooltip: tr('ดาวน์โหลด'), icon: const Icon(NxI.downloadSimple), onPressed: () => nxSaveMedia(context, _urls[_i], video: false)),
           IconButton(tooltip: tr('เปิดในเบราว์เซอร์'), icon: const Icon(NxI.arrowSquareOut), onPressed: () => openNxFile(_urls[_i])),
           IconButton(tooltip: tr('แชร์'), icon: const Icon(NxI.shareNetwork), onPressed: () => Share.share(_urls[_i])),
@@ -404,7 +473,7 @@ class _NxImageViewerState extends State<_NxImageViewer> {
                 child: Hero(
                   tag: 'nx-att-${_urls[i]}-${_orig[i]}',
                   child: Image(
-                    image: CachedNetworkImageProvider(_urls[i]),
+                    image: _viewerImage(_urls[i]),
                     fit: BoxFit.contain,
                     loadingBuilder: (c, child, p) => p == null ? child : const Center(child: CircularProgressIndicator(color: Colors.white)),
                     errorBuilder: (_, _, _) => const Icon(NxI.image, color: Colors.white54, size: 48),
@@ -415,6 +484,44 @@ class _NxImageViewerState extends State<_NxImageViewer> {
           ),
         ),
       ),
+      bottomNavigationBar: cap != null && _urls.length > 1
+          ? SafeArea(
+              child: SizedBox(
+                key: const ValueKey('image-strip'),
+                height: 64,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  itemCount: _urls.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
+                  itemBuilder: (context, i) => GestureDetector(
+                    onTap: () => _page.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 150),
+                      opacity: i == _i ? 1 : 0.55,
+                      child: Container(
+                        width: 48,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: i == _i ? Colors.white : Colors.transparent, width: 2),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: Image(image: _viewerImage(_urls[i]), fit: BoxFit.cover, errorBuilder: (_, _, _) => const ColoredBox(color: Colors.white12)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
     );
   }
 }
+
+/// Screenshot tools swap the viewer's network images for local ones.
+@visibleForTesting
+ImageProvider Function(String url)? debugNxViewerImage;
+
+ImageProvider _viewerImage(String url) => debugNxViewerImage?.call(url) ?? CachedNetworkImageProvider(url);

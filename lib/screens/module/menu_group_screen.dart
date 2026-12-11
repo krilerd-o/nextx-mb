@@ -126,15 +126,15 @@ class MenuItemTile extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: item.id == 'approvals'
+      trailing: menuItemCounter(item.id) != null
           ? ListenableBuilder(
-              listenable: PendingApprovals.instance,
+              listenable: menuItemCounter(item.id)!.listenable,
               builder: (context, _) {
-                final n = PendingApprovals.instance.count;
+                final n = menuItemCounter(item.id)!.count();
                 return Row(mainAxisSize: MainAxisSize.min, children: [
                   if (n > 0)
                     Container(
-                      key: const ValueKey('approvals-badge'),
+                      key: ValueKey(item.id == 'approvals' ? 'approvals-badge' : '${item.id}-badge'),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(color: cs.error, borderRadius: BorderRadius.circular(99)),
                       child: Text(n > 99 ? '99+' : '$n', style: theme.textTheme.labelMedium?.copyWith(color: cs.onError, fontWeight: FontWeight.w800)),

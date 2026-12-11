@@ -4,6 +4,9 @@ import '../../widgets/nx_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../screens/crm/deal_pipeline_screen.dart';
+import '../../screens/reports/reports_hub_screen.dart';
+import '../../screens/reports/saved_report_screen.dart';
 import '../../screens/ai/assistant/ai_assistant_screen.dart';
 import '../../screens/ai/assistant/ai_shared_chat_screen.dart';
 import '../../screens/ai/isaac_coming_soon_screen.dart';
@@ -17,18 +20,27 @@ import '../../screens/commerce/commerce_home_screen.dart';
 import '../../screens/app_shell.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/calendar/calendar_home_screen.dart';
-import '../../screens/chat/chat_shell_screen.dart';
+import '../../screens/camp/camp_home_screen.dart';
+import '../../screens/chat/chat_home_screen.dart';
+import '../../screens/omni/omni_channels_screen.dart';
+import '../../screens/omni/omni_conversation_screen.dart';
+import '../../screens/omni/omni_inbox_screen.dart';
+import '../omni/omni.dart';
 import '../../screens/crm/crm_home_screen.dart';
 import '../../screens/fsm/fsm_home_screen.dart';
 import '../../screens/crm/field_gallery_screen.dart';
 import '../../screens/hub/business_hub_screen.dart';
 import '../../screens/hr/attendance_screen.dart';
 import '../../screens/hr/attendance_report_screen.dart';
+import '../../screens/hr/points_screen.dart';
 import '../../screens/hr/leave_screen.dart';
 import '../../screens/jobs/my_jobs_screen.dart';
 import '../../screens/module/module_hub_screen.dart';
 import '../../screens/module/menu_group_screen.dart';
 import '../../screens/crm/call_log_screen.dart';
+import '../../screens/lead_register/lead_form_detail_screen.dart';
+import '../../screens/lead_register/lead_form_fill_screen.dart';
+import '../../screens/lead_register/lead_register_home_screen.dart';
 import '../../screens/comm_ai/call_summary_screen.dart';
 import '../../screens/comm_ai/comm_ai_history_screen.dart';
 import '../../screens/comm_ai/comm_ai_insights_screen.dart';
@@ -47,6 +59,7 @@ import '../../screens/mail/mail_home_screen.dart';
 import '../../screens/search/global_search_screen.dart';
 import '../app_alice.dart';
 import '../app_config.dart';
+import '../menu_access.dart';
 import '../push_navigation.dart';
 import 'app_routes.dart';
 import 'onboarding_redirect.dart';
@@ -66,12 +79,17 @@ import '../../screens/settings/diagnostics_screen.dart';
 import 'notification_deep_link.dart';
 import '../qr_login.dart';
 import 'route_access.dart';
+import '../../widgets/ai_consent_gate.dart';
 import '../i18n.dart';
 import '../../screens/profile/profile_hub_screen.dart';
 import '../../screens/doc_form/doc_form_launcher.dart';
+import '../../screens/review/review_queue_screen.dart';
 
 GoRouter createAppRouter(AppConfig config) {
-  return GoRouter(
+  // The redirect below pushes a tapped notification; GoRouter.of(context) throws inside a redirect
+  // (go_router: "throws when it is called during redirects"), so keep our own reference.
+  late final GoRouter router;
+  return router = GoRouter(
     navigatorKey: appAliceNavigatorKey ?? GlobalKey<NavigatorState>(),
     refreshListenable: Listenable.merge([config, PushNavigation.instance]),
     initialLocation: AppRoutes.splash,
@@ -131,8 +149,9 @@ GoRouter createAppRouter(AppConfig config) {
         // A tapped notification opens ON TOP of the app (home stays below),
         // so back returns into the app instead of closing it.
         final target = accessRedirectFor(config.session, pending) ?? pending;
-        final router = GoRouter.of(context);
         WidgetsBinding.instance.addPostFrameCallback((_) => router.push(target));
+        // A refresh that keeps the same route schedules no frame → make sure the push runs now.
+        WidgetsBinding.instance.scheduleFrame();
         final current = accessRedirectFor(config.session, loc);
         if (loc == AppRoutes.splash) return AppRoutes.mainShell;
         return current;
@@ -237,6 +256,15 @@ GoRouter createAppRouter(AppConfig config) {
         path: AppRoutes.attendance,
         builder: (_, _) => const AttendanceScreen(),
       ),
+      // Home-screen widget (iOS) → clock in / out at once.
+      GoRoute(
+        path: AppRoutes.quickPunch,
+        builder: (_, state) => AttendanceScreen(quickPunch: state.uri.queryParameters['quick'] == '1'),
+      ),
+      GoRoute(
+        path: AppRoutes.hrPoints,
+        builder: (_, _) => const HrPointsScreen(),
+      ),
       GoRoute(
         path: AppRoutes.leaveList,
         builder: (_, state) {
@@ -262,7 +290,46 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: AppRoutes.callLog,
-        builder: (_, _) => const CallLogScreen(),
+        // `?id=` (a call from a link) opens that call; `?tab=target|report|team`.
+        builder: (_, state) {
+          final id = state.uri.queryParameters['id'];
+          if (id != null && id.isNotEmpty) return CallLogByIdLoader(id: id);
+          final tab = const {'target': 1, 'targets': 1, 'report': 2, 'reports': 2, 'team': 3}[state.uri.queryParameters['tab'] ?? ''] ?? 0;
+          return CallLogScreen(initialTab: tab);
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.reports,
+        builder: (_, state) => ReportsHubScreen(initialTab: state.uri.queryParameters['tab'] == 'saved' ? 1 : 0),
+      ),
+      GoRoute(
+        path: '/reports/saved/:id',
+        builder: (_, state) => SavedReportScreen(id: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: AppRoutes.dealPipeline,
+        builder: (_, _) => const DealPipelineScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.serviceReview,
+        builder: (_, state) => ReviewQueueScreen(initialView: state.uri.queryParameters['view']),
+      ),
+      GoRoute(
+        path: AppRoutes.leadRegister,
+        builder: (_, _) => const LeadRegisterHomeScreen(),
+      ),
+      // Web link /lead-register/:id (notifications) and /lead-register/:id/fill[?kiosk=1&lead=ID]
+      GoRoute(
+        path: '${AppRoutes.leadRegister}/:id',
+        builder: (_, state) => LeadFormDetailScreen(formId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0),
+      ),
+      GoRoute(
+        path: '${AppRoutes.leadRegister}/:id/fill',
+        builder: (_, state) => LeadFormFillScreen(
+          formId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+          kiosk: state.uri.queryParameters['kiosk'] == '1',
+          leadId: int.tryParse(state.uri.queryParameters['lead'] ?? ''),
+        ),
       ),
       GoRoute(
         path: AppRoutes.commAi,
@@ -304,13 +371,33 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: AppRoutes.chatHome,
-        builder: (_, _) => const ChatShellScreen(),
+        builder: (_, _) => const ChatHomeScreen(),
       ),
+      GoRoute(
+        path: AppRoutes.campHome,
+        builder: (_, _) => const CampHomeScreen(),
+      ),
+      // Omni Chat (customer chats). /omni-chat/channels before /omni-chat/:id.
+      GoRoute(
+        path: AppRoutes.omniChat,
+        builder: (_, state) => OmniInboxScreen(key: ValueKey('omni-${state.uri.queryParameters['ch'] ?? ''}'), initialChannelId: state.uri.queryParameters['ch']),
+      ),
+      GoRoute(path: AppRoutes.omniChannels, builder: (_, _) => const OmniChannelsScreen()),
+      GoRoute(
+        path: '${AppRoutes.omniChat}/:id',
+        builder: (_, state) => OmniConversationScreen(
+          key: ValueKey('omni-conv-${state.pathParameters['id']}-${state.uri.queryParameters['m'] ?? ''}'),
+          conversationId: state.pathParameters['id'] ?? '',
+          focusMessageId: state.uri.queryParameters['m'],
+        ),
+      ),
+      // Web links (/social-platform?ch=&cv=, AI tools ?channel=&conversation=).
+      GoRoute(path: '/social-platform', redirect: (_, state) => omniRouteFromWeb(state.uri)),
       GoRoute(
         path: AppRoutes.aiChat,
         builder: (_, state) {
           final q = state.uri.queryParameters;
-          return AiAssistantScreen(contextModule: q['ctx_module'], contextId: q['ctx_id'], contextTitle: q['ctx_title'], initialPrompt: q['prompt'] ?? q['share_text'], initialChatId: q['chat'], initialCommand: q['cmd']);
+          return AiConsentGate(child: AiAssistantScreen(contextModule: q['ctx_module'], contextId: q['ctx_id'], contextTitle: q['ctx_title'], initialPrompt: q['prompt'] ?? q['share_text'], initialChatId: q['chat'] ?? q['c'], initialCommand: q['cmd']));
         },
       ),
       GoRoute(
@@ -320,26 +407,30 @@ GoRouter createAppRouter(AppConfig config) {
       // ISAAC AI (same routes as the web menu group).
       // ISAAC Notebook is native now; old ISAAC / web links land on it.
       GoRoute(path: AppRoutes.isaacNotebook, redirect: (_, _) => AppRoutes.notebook),
-      GoRoute(path: AppRoutes.notebook, builder: (_, _) => const NotebookHomeScreen()),
+      GoRoute(path: AppRoutes.notebook, builder: (_, _) => const AiConsentGate(child: NotebookHomeScreen())),
       GoRoute(
         path: '/notebook/:id',
         // ?recording=<rid>[&note=<nid>]: a finished recording's summary note opens after load.
-        builder: (_, state) => NotebookScreen(
-          key: ValueKey(state.uri.toString()),
-          id: state.pathParameters['id'] ?? '',
-          openRecordingId: state.uri.queryParameters['recording'],
-          openNoteId: state.uri.queryParameters['note'],
+        builder: (_, state) => AiConsentGate(
+          child: NotebookScreen(
+            key: ValueKey(state.uri.toString()),
+            id: state.pathParameters['id'] ?? '',
+            openRecordingId: state.uri.queryParameters['recording'],
+            openNoteId: state.uri.queryParameters['note'],
+          ),
         ),
       ),
       GoRoute(
         path: '/notebook/:id/source/:sid',
-        builder: (_, state) => NotebookSourceDeepLink(id: state.pathParameters['id'] ?? '', sourceId: state.pathParameters['sid'] ?? ''),
+        builder: (_, state) => AiConsentGate(child: NotebookSourceDeepLink(id: state.pathParameters['id'] ?? '', sourceId: state.pathParameters['sid'] ?? '')),
       ),
       GoRoute(path: '/ai/notebook', redirect: (_, _) => AppRoutes.notebook),
       GoRoute(path: '/ai/notebook/:id', redirect: (_, state) => notebookWebRedirect(state.pathParameters['id'] ?? '', state.uri.queryParameters)),
-      GoRoute(path: AppRoutes.aiMinuteAuto, builder: (_, _) => const IsaacEmbedScreen(menu: 'minute_auto')),
-      GoRoute(path: AppRoutes.aiMinutes, builder: (_, state) => MinutesHomeScreen(key: ValueKey(state.uri.toString()), initialAction: state.uri.queryParameters['do'])),
-      GoRoute(path: '/ai-minutes/:id', builder: (_, state) => MinuteDetailScreen(key: ValueKey(state.pathParameters['id']), meetingId: state.pathParameters['id'] ?? '')),
+      GoRoute(path: AppRoutes.aiMinuteAuto, builder: (_, _) => const AiConsentGate(child: IsaacEmbedScreen(menu: 'minute_auto'))),
+      // AI features ask for consent first (App Store 5.1.2(i)); a meeting join link (/m/:code) does not —
+      // its lobby already says what the room transcribes / records.
+      GoRoute(path: AppRoutes.aiMinutes, builder: (_, state) => AiConsentGate(child: MinutesHomeScreen(key: ValueKey(state.uri.toString()), initialAction: state.uri.queryParameters['do']))),
+      GoRoute(path: '/ai-minutes/:id', builder: (_, state) => AiConsentGate(child: MinuteDetailScreen(key: ValueKey(state.pathParameters['id']), meetingId: state.pathParameters['id'] ?? ''))),
       GoRoute(path: '/m/:code', builder: (_, state) => MinutesHomeScreen(key: ValueKey(state.uri.toString()), initialAction: 'join:${state.pathParameters['code'] ?? ''}')),
       GoRoute(path: AppRoutes.isaacAgent, builder: (_, _) => const IsaacComingSoonScreen(product: 'agent')),
       GoRoute(path: AppRoutes.isaacSocialWatch, builder: (_, _) => const IsaacComingSoonScreen(product: 'social_watch')),
@@ -456,10 +547,14 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: '/chat/:roomId',
-        builder: (_, state) => ChatByIdLoader(
+        builder: (_, state) => ChatByIdLoader(roomId: state.pathParameters['roomId'] ?? ''),
+      ),
+      GoRoute(
+        path: '/camp/:roomId',
+        builder: (context, state) => ChatByIdLoader(
           roomId: state.pathParameters['roomId'] ?? '',
-          messageId: state.uri.queryParameters['mid'],
-          threadRootId: state.uri.queryParameters['thread'],
+          camp: MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.camp),
+          focusMessageId: state.uri.queryParameters['mid'],
         ),
       ),
     ],
@@ -494,6 +589,13 @@ class _RouteNotFoundScreen extends StatelessWidget {
               FilledButton(
                 onPressed: () => context.go(AppRoutes.mainShell),
                 child: Text(tr('กลับหน้าหลัก')),
+              ),
+              const SizedBox(height: 8),
+              // Most stray links come from a notification: its text is still readable there.
+              TextButton(
+                key: const ValueKey('route-not-found-notifications'),
+                onPressed: () => context.go(AppRoutes.notifications),
+                child: Text(tr('ดูการแจ้งเตือน')),
               ),
             ],
           ),

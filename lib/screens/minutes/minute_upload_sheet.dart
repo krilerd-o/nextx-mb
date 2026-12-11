@@ -6,6 +6,7 @@ import '../../services/minutes/minute_uploader.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import 'minutes_widgets.dart';
+import '../../services/api_exceptions.dart';
 
 /// A file chosen to upload (tests inject one instead of the system picker).
 class PickedMedia {
@@ -101,7 +102,7 @@ class _UploadPanelState extends State<_UploadPanel> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = e.toString().replaceFirst(RegExp(r'^[A-Za-z]+Exception\(?[0-9, ]*\)?:? ?'), '');
+        _error = formatApiError(e);
       });
     }
   }

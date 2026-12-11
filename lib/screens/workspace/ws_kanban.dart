@@ -6,10 +6,12 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/i18n.dart';
+import '../../core/board_branding.dart';
 import '../../core/workspace_models.dart';
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_chrome.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_action_snack.dart';
 import 'ws_detail_parts.dart' show confirmWsStatus;
 
 /// Result of a drop: item moved to [statusId], column order after the drop.
@@ -362,24 +364,12 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
     final count = next[target]?.length ?? 0;
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(SnackBar(
+    messenger?.showSnackBar(nxActionSnackBar(
       key: const ValueKey('ws-move-snack'),
-      behavior: SnackBarBehavior.floating,
-      duration: const Duration(seconds: 5),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(tr('ย้ายไปยัง ${s?.label ?? ''} แล้ว'), style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text(tr('$count งาน'), style: const TextStyle(fontSize: 12)),
-        ],
-      ),
-      // Actions make snackbars persist by default; these must time out.
-      persist: false,
-      action: SnackBarAction(
-        label: tr('เลิกทำ'),
-        onPressed: () => _undo(moved, from, before[from] ?? const []),
-      ),
+      text: tr('ย้ายไปยัง ${s?.label ?? ''} แล้ว'),
+      subtitle: tr('$count งาน'),
+      actionLabel: 'เลิกทำ',
+      onAction: () => _undo(moved, from, before[from] ?? const []),
     ));
   }
 
@@ -681,7 +671,7 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
                       ),
                     if (i < visible.length) _draggableCard(context, visible[i], s),
                   ],
-                  if (widget.onQuickAdd != null) _QuickAdd(onSubmit: (t) => widget.onQuickAdd!(s.id, t)),
+                  if (widget.onQuickAdd != null) WsQuickAdd(onSubmit: (t) => widget.onQuickAdd!(s.id, t)),
                 ],
               ),
             ),
@@ -699,6 +689,7 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
       epic: widget.epics['${item['epic_id']}'],
       boardCode: widget.boardCode,
       selected: widget.selected.contains(id),
+      statusColor: s.color,
       onTap: () => widget.selected.isNotEmpty ? widget.onToggleSelect?.call(item) : widget.onOpen(item),
     );
     return Padding(
@@ -717,7 +708,7 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
         onDragEnd: (d) {
           if (!d.wasAccepted && _dragging != null) _endDrag();
         },
-        feedback: _LiftedCard(width: WsKanban.columnWidth - 16, pointerDx: () => _pointer?.dx, child: card),
+        feedback: WsLiftedCard(width: WsKanban.columnWidth - 16, pointerDx: () => _pointer?.dx, child: card),
         childWhenDragging: const SizedBox.shrink(),
         child: Listener(
           onPointerDown: (e) => _pointer = e.position,
@@ -741,17 +732,17 @@ class WsKanbanState extends State<WsKanban> with SingleTickerProviderStateMixin 
 }
 
 /// Card under the finger: slightly bigger, shadowed and tilted by drag direction.
-class _LiftedCard extends StatefulWidget {
-  const _LiftedCard({required this.width, required this.child, required this.pointerDx});
+class WsLiftedCard extends StatefulWidget {
+  const WsLiftedCard({super.key, required this.width, required this.child, required this.pointerDx});
   final double width;
   final Widget child;
   final double? Function() pointerDx;
 
   @override
-  State<_LiftedCard> createState() => _LiftedCardState();
+  State<WsLiftedCard> createState() => WsLiftedCardState();
 }
 
-class _LiftedCardState extends State<_LiftedCard> with SingleTickerProviderStateMixin {
+class WsLiftedCardState extends State<WsLiftedCard> with SingleTickerProviderStateMixin {
   late final Ticker _t = createTicker((_) {
     final x = widget.pointerDx();
     if (x == null) return;
@@ -806,7 +797,11 @@ class WsTaskCard extends StatelessWidget {
     this.selected = false,
     this.onTap,
     this.dense = false,
+    this.statusColor,
   });
+
+  /// Thin stripe on the left in the status colour (Kanban / grouped list).
+  final Color? statusColor;
 
   final Map<String, dynamic> item;
   final Map<String, String> users;
@@ -828,6 +823,43 @@ class WsTaskCard extends StatelessWidget {
     final est = wsInt(item['original_estimate_minutes']) ?? 0;
     final labels = [for (final l in (item['labels'] is List ? item['labels'] as List : const [])) '$l'];
     final done = '${item['is_completed']}' == '1';
+    final files = item['attachments'] is List ? (item['attachments'] as List).length : 0;
+    final dark = theme.brightness == Brightness.dark;
+    // Soft card with a status stripe and a slight press effect (same look as the board cards).
+    return WsPressScale(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: dark || selected
+              ? null
+              : [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(children: [
+            _card(context, theme, cs, type, pr, due, assignee, spent, est, labels, done, files),
+            if (statusColor != null)
+              Positioned(left: 0, top: 0, bottom: 0, width: 4, child: ColoredBox(key: const ValueKey('ws-card-stripe'), color: statusColor!)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme cs,
+    ({String label, IconData icon, Color color}) type,
+    ({String label, IconData icon, Color color}) pr,
+    int? due,
+    String? assignee,
+    int spent,
+    int est,
+    List<String> labels,
+    bool done,
+    int files,
+  ) {
     return Material(
       color: selected ? cs.primaryContainer : cs.surface,
       borderRadius: BorderRadius.circular(16),
@@ -835,10 +867,13 @@ class WsTaskCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Container(
-          padding: EdgeInsets.fromLTRB(12, dense ? 8 : 10, 12, dense ? 8 : 10),
+          padding: EdgeInsets.fromLTRB(statusColor == null ? 12 : 14, dense ? 8 : 10, 12, dense ? 8 : 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: selected ? cs.primary : cs.outlineVariant.withValues(alpha: 0.5), width: selected ? 1.6 : 0.6),
+            border: Border.all(
+              color: selected ? cs.primary : cs.outlineVariant.withValues(alpha: theme.brightness == Brightness.dark ? 0.5 : 0.3),
+              width: selected ? 1.6 : 0.6,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -873,7 +908,7 @@ class WsTaskCard extends StatelessWidget {
                   ],
                 ),
               ],
-              if (!dense && (due != null || est > 0 || spent > 0 || assignee != null)) ...[
+              if (!dense && (due != null || est > 0 || spent > 0 || files > 0 || assignee != null)) ...[
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -886,6 +921,10 @@ class WsTaskCard extends StatelessWidget {
                     if (est > 0 || spent > 0) ...[
                       const SizedBox(width: 8),
                       _Meta(icon: NxI.timer, text: est > 0 ? '${formatMinutes(spent)}/${formatMinutes(est)}' : formatMinutes(spent), color: cs.onSurfaceVariant),
+                    ],
+                    if (files > 0) ...[
+                      const SizedBox(width: 8),
+                      _Meta(key: ValueKey('ws-card-files-${item['id']}'), icon: NxI.paperclip, text: '$files', color: cs.onSurfaceVariant),
                     ],
                     const Spacer(),
                     if (assignee != null)
@@ -947,7 +986,7 @@ class _Tag extends StatelessWidget {
 }
 
 class _Meta extends StatelessWidget {
-  const _Meta({required this.icon, required this.text, required this.color});
+  const _Meta({super.key, required this.icon, required this.text, required this.color});
   final IconData icon;
   final String text;
   final Color color;
@@ -964,15 +1003,16 @@ class _Meta extends StatelessWidget {
 }
 
 /// "+ เพิ่มงาน" at the bottom of a column: type a title, Enter to create.
-class _QuickAdd extends StatefulWidget {
-  const _QuickAdd({required this.onSubmit});
+class WsQuickAdd extends StatefulWidget {
+  const WsQuickAdd({super.key, required this.onSubmit, this.label = 'เพิ่มงาน'});
+  final String label;
   final Future<void> Function(String title) onSubmit;
 
   @override
-  State<_QuickAdd> createState() => _QuickAddState();
+  State<WsQuickAdd> createState() => WsQuickAddState();
 }
 
-class _QuickAddState extends State<_QuickAdd> {
+class WsQuickAddState extends State<WsQuickAdd> {
   bool _open = false;
   bool _busy = false;
   final _c = TextEditingController();
@@ -1003,7 +1043,7 @@ class _QuickAddState extends State<_QuickAdd> {
       return TextButton.icon(
         onPressed: () => setState(() => _open = true),
         icon: const Icon(NxI.plus, size: 18),
-        label: Text(tr('เพิ่มงาน')),
+        label: Text(tr(widget.label)),
         style: TextButton.styleFrom(alignment: Alignment.centerLeft, foregroundColor: cs.onSurfaceVariant),
       );
     }
@@ -1022,7 +1062,7 @@ class _QuickAddState extends State<_QuickAdd> {
           border: InputBorder.none,
           suffixIcon: _busy
               ? const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)))
-              : IconButton(icon: const Icon(NxI.x, size: 16), onPressed: () => setState(() => _open = false)),
+              : IconButton(tooltip: tr('ปิด'), icon: const Icon(NxI.x, size: 16), onPressed: () => setState(() => _open = false)),
         ),
       ),
     );

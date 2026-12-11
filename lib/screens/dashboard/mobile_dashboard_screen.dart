@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../../core/device_widgets/device_widget_sync.dart';
 import '../../core/nx_number.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ import '../../core/nx_breakpoint.dart';
 import '../../services/api_client.dart';
 import '../../services/unread_service.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_action_snack.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../core/thai_time.dart';
 import '../../core/workspace_models.dart';
@@ -37,6 +39,8 @@ import 'home_edit_mode.dart';
 import 'home_hero.dart';
 import 'home_isaac.dart';
 import 'home_isaac_shortcuts.dart';
+import '../reports/reports_hub_screen.dart' show reportsHubVisible;
+import 'home_ongoing_card.dart';
 import 'home_widgets.dart';
 import 'widget_gallery_sheet.dart';
 import '../hr/attendance_punch_sheet.dart';
@@ -86,8 +90,13 @@ String thaiLongDate(DateTime d) => L10n.isEn
     ? '${tr(_thaiDays[d.weekday - 1])}, ${d.day} ${tr(_thaiMonths[d.month - 1])} ${d.year}'
     : 'วัน${_thaiDays[d.weekday - 1]}ที่ ${d.day} ${_thaiMonths[d.month - 1]} ${uiYear(d.year)}';
 
-String _hhmm(dynamic raw) {
-  final d = parseThai(raw?.toString() ?? '');
+String _hhmm(dynamic raw) => _fmtHhmm(parseThai(raw?.toString() ?? ''));
+
+/// Activity `date_start` / `date_end`: Bangkok wall clock as stored (see
+/// [isWallClockField]) — no +7 shift, or 13:00 showed as 20:00.
+String _wallHhmm(dynamic raw) => _fmtHhmm(parseWall(raw));
+
+String _fmtHhmm(DateTime? d) {
   if (d == null) return '';
   return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 }
@@ -141,9 +150,26 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
     _pastHero.value = o > meet - 16;
   }
 
+  /// Greeting / date follow Thai time without a rebuild from elsewhere: re-checked at each minute boundary.
+  Timer? _greetClock;
+  String _greetKey = '';
+
+  void _armGreetClock() {
+    final t = thaiNow();
+    final wait = Duration(seconds: 60 - t.second, milliseconds: -t.millisecond).inMilliseconds.clamp(200, 60000);
+    _greetClock = Timer(Duration(milliseconds: wait), () {
+      if (!mounted) return;
+      final n = thaiNow();
+      final key = '${greetingFor(n)}|${thaiShortDate(n)}';
+      if (key != _greetKey) setState(() => _greetKey = key);
+      _armGreetClock();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _armGreetClock();
     _scroll.addListener(_onScroll);
     _restoreCache();
     _load();
@@ -248,23 +274,22 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
     if (i < 0) return;
     final removed = _draft[i];
     setState(() => _draft = [..._draft]..removeAt(i));
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(tr('ซ่อน "${tr(HomeWidgetInfo.of(id).title)}" แล้ว')),
-        action: SnackBarAction(
-          label: tr('เลิกทำ'),
-          onPressed: () {
-            if (!mounted || !_editing || _draft.any((e) => e.id == id)) return;
-            setState(
-              () =>
-                  _draft = [..._draft]
-                    ..insert(i.clamp(0, _draft.length), removed),
-            );
-          },
-        ),
-      ),
+    // 6 s countdown, works while editing and after "เสร็จ" (then it is saved back).
+    showNxActionSnack(
+      context,
+      key: const ValueKey('home-hide-undo'),
+      text: tr('ซ่อน "${tr(HomeWidgetInfo.of(id).title)}" แล้ว'),
+      onAction: () {
+        if (!mounted) return;
+        if (_editing) {
+          if (_draft.any((e) => e.id == id)) return;
+          setState(() => _draft = [..._draft]..insert(i.clamp(0, _draft.length), removed));
+          return;
+        }
+        final saved = HomeLayout.instance.entries;
+        if (saved.any((e) => e.id == id)) return;
+        HomeLayout.instance.saveEntries(context.read<AppConfig>().businessScope, [...saved]..insert(i.clamp(0, saved.length), removed));
+      },
     );
   }
 
@@ -341,6 +366,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
 
   @override
   void dispose() {
+    _greetClock?.cancel();
     HomeLayout.instance.removeListener(_onLayout);
     _scroll.removeListener(_onScroll);
     _pastHero.dispose();
@@ -581,6 +607,16 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
     });
     _saveCache();
     _loadStats(refresh: refresh);
+    // Home-screen widgets: fresh data for the ones placed on the phone (never awaited; ≤ once a minute).
+    unawaited(DeviceWidgetSync.instance.afterHomeLoaded(
+      api: api,
+      baseUrl: config.apiBaseUrl,
+      userId: session.userId,
+      businessId: session.businessId,
+      recentScope: config.businessScope,
+      allowedCharts: [for (final c in HomeLayout.charts) if (homeWidgetAllowed(session, c.id)) c.id],
+      force: refresh,
+    ));
   }
 
   /// New records per day for the last 7 days (Thai days), per stat module.
@@ -738,7 +774,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
     if (next.isNotEmpty) {
       final a = next.first;
       parts.add(
-        'นัดถัดไป "${a['subject'] ?? 'กิจกรรม'}" เวลา ${_hhmm(a['date_start'])}',
+        'นัดถัดไป "${a['subject'] ?? 'กิจกรรม'}" เวลา ${_wallHhmm(a['date_start'])}',
       );
     }
     if (parts.isEmpty)
@@ -779,7 +815,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
       final where = '${a['location'] ?? ''}';
       final who = '${a['account_name'] ?? ''}';
       out.add(IsaacFact(
-        'นัดหมาย ${_hhmm(a['date_start'])}: ${a['subject'] ?? entityTitle(a, module: 'activity')}'
+        'นัดหมาย ${_wallHhmm(a['date_start'])}: ${a['subject'] ?? entityTitle(a, module: 'activity')}'
         '${where.isEmpty ? '' : ' @ $where'}${who.isEmpty ? '' : ' · $who'}',
         route: a['id'] == null ? null : AppRoutes.activity('${a['id']}'),
       ));
@@ -814,7 +850,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
     final stats = _summary?['stats'] is Map
         ? Map<String, dynamic>.from(_summary!['stats'] as Map)
         : const <String, dynamic>{};
-    final aiAllowed = MenuAccess.allow(session, MenuAccess.ai);
+    final aiAllowed = MenuAccess.allow(session, MenuAccess.ai) && session.roleAllows(const ['ai-assistant']);
 
     final quick = <_QuickAction>[
       if (MenuAccess.allow(session, MenuAccess.attendance))
@@ -834,9 +870,15 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
         const _QuickAction(NxI.calendarBlank, 'ปฏิทิน', AppRoutes.calendar),
       if (MenuAccess.allow(session, MenuAccess.job))
         const _QuickAction(NxI.wrench, 'งานบริการ', AppRoutes.jobs),
+      // Reports hub: sales / service dashboards and saved reports (same menus as the web).
+      if (reportsHubVisible(session))
+        const _QuickAction(NxI.chartBar, 'รายงาน', AppRoutes.reports),
       if (MenuAccess.allow(session, MenuAccess.mailbox))
         const _QuickAction(NxI.envelope, 'เมล', AppRoutes.mail),
       if (aiAllowed) const _QuickAction(NxI.robot, 'AI', AppRoutes.aiChat),
+      // AI Minute Meeting: straight to "บันทึก / อัปโหลด / เปิดห้อง".
+      if (session.isSuperadmin || session.canAccess('ai-minute-meeting'))
+        const _QuickAction(NxI.microphone, 'ประชุม', '${AppRoutes.aiMinutes}?do=commands'),
     ];
 
     final statTiles = [
@@ -957,7 +999,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
                         a['subject']?.toString() ??
                         entityTitle(a, module: 'activity'),
                     subtitle: [
-                      _hhmm(a['date_start']),
+                      _wallHhmm(a['date_start']),
                       a['location']?.toString() ?? '',
                     ].where((e) => e.isNotEmpty).join(' · '),
                     onTap: a['id'] == null
@@ -1058,6 +1100,8 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
                   style: theme.textTheme.bodySmall?.copyWith(color: cs.error),
                 ),
               ),
+            // Call / meeting room / recording / upload running now, and open rooms to join.
+            HomeOngoingCard(revision: _revision),
             if (_whatsNew > 0) ...[
               const SizedBox(height: 12),
               _WhatsNewCard(
@@ -1359,7 +1403,6 @@ class _TodayCard extends StatelessWidget {
               style: FilledButton.styleFrom(
                 backgroundColor: cs.onSurface,
                 foregroundColor: cs.surface,
-                shape: const StadiumBorder(),
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 minimumSize: const Size(0, 40),
               ),
@@ -1391,7 +1434,7 @@ class _TodayCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      tr('นัดถัดไป · ${_hhmm(n['date_start'])}'),
+                      tr('นัดถัดไป · ${_wallHhmm(n['date_start'])}'),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),

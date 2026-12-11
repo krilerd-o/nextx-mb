@@ -47,8 +47,15 @@ void main() {
       ),
     ));
     await tester.pump();
-    expect(find.byKey(const ValueKey('comment-edit-11')), findsOneWidget);
+    // แก้ไข sits in the comment's ⋯ menu.
+    await tester.tap(find.byKey(const ValueKey('comment-more-12')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('comment-edit-12')), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('comment-more-11')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('comment-edit-11')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('comment-edit-11')));
     await tester.pumpAndSettle();

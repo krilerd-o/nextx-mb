@@ -35,6 +35,32 @@ class NxTabNav extends StatelessWidget {
   static const double inset = 8;
   static const double dot = 42;
 
+  /// The floating card: nearly solid with a layered, accent-tinted shadow and a
+  /// lit top edge, so it sits above the content instead of sinking into it.
+  static Widget card(BuildContext context, {required EdgeInsetsGeometry padding, required Widget child}) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return NxGlass(
+      radius: 28,
+      sigma: 24,
+      fillAlpha: dark ? 0.9 : 0.94,
+      sheen: true,
+      tint: dark ? cs.surfaceContainerHigh : cs.surface,
+      shadows: dark
+          ? [
+              BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 30, spreadRadius: -2, offset: const Offset(0, 14)),
+              BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 6, offset: const Offset(0, 2)),
+            ]
+          : [
+              BoxShadow(color: cs.primary.withValues(alpha: 0.16), blurRadius: 32, spreadRadius: -4, offset: const Offset(0, 16)),
+              BoxShadow(color: Colors.black.withValues(alpha: 0.10), blurRadius: 12, offset: const Offset(0, 4)),
+              BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 1.5, offset: const Offset(0, 1)),
+            ],
+      padding: padding,
+      child: child,
+    );
+  }
+
   final List<NxTabDestination> destinations;
   final int selectedIndex;
   final ValueChanged<int>? onSelect;
@@ -78,8 +104,8 @@ class NxTabBarCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return NxGlass(
-      radius: 26,
+    return NxTabNav.card(
+      context,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: NxTabNav.inset),
       child: SizedBox(
         height: NxTabNav.barHeight - NxTabNav.inset * 2,
@@ -154,8 +180,8 @@ class _RailCard extends StatelessWidget {
     final n = nav.destinations.length;
     return SizedBox(
       width: NxTabNav.railWidth,
-      child: NxGlass(
-        radius: 26,
+      child: NxTabNav.card(
+        context,
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -199,15 +225,29 @@ class _Item extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final d = NxMotion.duration(context, 360);
+    final lit = Color.lerp(cs.primary, Colors.white, 0.18)!;
     final circle = AnimatedContainer(
       duration: d,
       curve: NxMotion.settleCurve,
       width: NxTabNav.dot,
       height: NxTabNav.dot,
+      transform: Matrix4.translationValues(0, selected ? -2 : 0, 0),
+      transformAlignment: Alignment.center,
       decoration: BoxDecoration(
-        color: selected ? cs.primary : cs.primary.withValues(alpha: 0),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: selected ? [lit, cs.primary] : [lit.withValues(alpha: 0), cs.primary.withValues(alpha: 0)],
+        ),
         shape: BoxShape.circle,
-        boxShadow: selected ? [BoxShadow(color: cs.primary.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))] : null,
+        boxShadow: [
+          BoxShadow(
+            color: cs.primary.withValues(alpha: selected ? 0.45 : 0),
+            blurRadius: 16,
+            spreadRadius: -2,
+            offset: const Offset(0, 7),
+          ),
+        ],
       ),
       alignment: Alignment.center,
       child: AnimatedSwitcher(
@@ -216,7 +256,7 @@ class _Item extends StatelessWidget {
           selected ? dest.selectedIcon : dest.icon,
           key: ValueKey(selected),
           size: 20,
-          color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+          color: selected ? cs.onPrimary : cs.onSurface.withValues(alpha: 0.62),
         ),
       ),
     );

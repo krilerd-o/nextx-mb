@@ -10,6 +10,7 @@ import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 num _n(Object? v) => num.tryParse('${v ?? ''}') ?? 0;
 String _qty(Object? v) {
@@ -295,13 +296,14 @@ class _AddPartFormState extends State<_AddPartForm> {
                   ),
                 ]),
               ),
-              IconButton(icon: const Icon(NxI.x, size: 18), onPressed: () => setState(() => _product = null)),
+              IconButton(tooltip: tr('ล้าง'), icon: const Icon(NxI.x, size: 18), onPressed: () => setState(() => _product = null)),
             ]),
           ),
         const SizedBox(height: 16),
         Row(children: [
           Expanded(child: Text(tr('จำนวน'), style: theme.textTheme.titleSmall)),
-          IconButton.filledTonal(
+          IconButton.filledTonal(tooltip: tr('ลดจำนวน'), 
+            style: nxFilledIconStyle(context, tonal: true),
             key: const ValueKey('job-part-minus'),
             onPressed: _qtyValue > 1 ? () => setState(() => _qtyValue -= 1) : null,
             icon: const Icon(NxI.minus, size: 18),
@@ -310,7 +312,8 @@ class _AddPartFormState extends State<_AddPartForm> {
             width: 56,
             child: Text(_qty(_qtyValue), key: const ValueKey('job-part-qty'), textAlign: TextAlign.center, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           ),
-          IconButton.filledTonal(
+          IconButton.filledTonal(tooltip: tr('เพิ่มจำนวน'), 
+            style: nxFilledIconStyle(context, tonal: true),
             key: const ValueKey('job-part-plus'),
             onPressed: () => setState(() => _qtyValue += 1),
             icon: const Icon(NxI.plus, size: 18),

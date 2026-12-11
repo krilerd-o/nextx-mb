@@ -32,6 +32,7 @@ import '../journey/quotation_journey.dart' show showSubmitApprovalSheet;
 import 'barcode_scan_sheet.dart';
 import 'doc_form_shell.dart';
 import 'doc_pickers.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 const _steps = [
   DocStepInfo('ลูกค้า', NxI.buildings),
@@ -1231,7 +1232,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
               child: IconButton.filledTonal(
                 key: const ValueKey('qt-scan'),
                 tooltip: tr('สแกนบาร์โค้ด'),
-                style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                style: nxFilledIconStyle(context, tonal: true, style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
                 onPressed: _scanToLine,
                 icon: const Icon(NxI.scanLine),
               ),
@@ -1982,7 +1983,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
             constraints: const BoxConstraints(minHeight: 50),
             child: OutlinedButton(
               key: const ValueKey('docform-back'),
-              style: OutlinedButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 16)),
+              style: OutlinedButton.styleFrom( padding: const EdgeInsets.symmetric(horizontal: 16)),
               onPressed: busy ? null : () => setState(() => _go(_step - 1)),
               child: Icon(NxI.arrowLeft, size: 18, semanticLabel: tr('ย้อนกลับ')),
             ),
@@ -1994,7 +1995,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
           constraints: const BoxConstraints(minHeight: 50),
           child: FilledButton.icon(
             key: const ValueKey('docform-next'),
-            style: FilledButton.styleFrom(shape: const StadiumBorder()),
+            style: FilledButton.styleFrom(),
             onPressed: busy ? null : _next,
             icon: const Icon(NxI.arrowRight, size: 18),
             label: Text(tr('ถัดไป · ${_steps[_step + 1].title}'), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -2019,7 +2020,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
             constraints: const BoxConstraints(minHeight: 44),
             child: OutlinedButton.icon(
               key: const ValueKey('docform-approval'),
-              style: OutlinedButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 10)),
+              style: OutlinedButton.styleFrom( padding: const EdgeInsets.symmetric(horizontal: 10)),
               onPressed: off ? null : () => _finish(then: 'approval'),
               icon: _busy == 'approval' ? spin() : const Icon(NxI.shieldCheck, size: 16),
               label: fit('$verb + ขออนุมัติ'),
@@ -2031,7 +2032,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
             constraints: const BoxConstraints(minHeight: 44),
             child: OutlinedButton.icon(
               key: const ValueKey('docform-email'),
-              style: OutlinedButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 10)),
+              style: OutlinedButton.styleFrom( padding: const EdgeInsets.symmetric(horizontal: 10)),
               onPressed: off ? null : () => _finish(then: 'email'),
               icon: _busy == 'email' ? spin() : const Icon(NxI.paperPlaneTilt, size: 16),
               label: fit('$verb + ส่งอีเมล'),
@@ -2045,7 +2046,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
           constraints: const BoxConstraints(minHeight: 50),
           child: FilledButton.icon(
             key: const ValueKey('docform-save'),
-            style: FilledButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 12)),
+            style: FilledButton.styleFrom( padding: const EdgeInsets.symmetric(horizontal: 12)),
             onPressed: off ? null : () => _finish(),
             icon: _busy == 'save' ? spin() : const Icon(NxI.checkCircle, size: 18),
             label: fit(saveLabel),

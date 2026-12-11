@@ -1,0 +1,379 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/board_branding.dart';
+import '../../core/i18n.dart';
+import '../../core/thai_time.dart';
+import '../../core/workspace_models.dart';
+import '../../widgets/app_bottom_sheet.dart';
+import '../../widgets/nx_avatar.dart';
+import '../../widgets/nx_filter_parts.dart';
+import '../../widgets/nx_icons.dart';
+import '../../widgets/nx_list_toolbar.dart';
+
+/// Filter keys of งานทุกบอร์ด (All Space) — the same fields as the web's UI 3.0
+/// filter, sent to the server (`GET /api/workspace/items`), so they really filter
+/// every board instead of the few hundred rows already on the phone.
+abstract final class WsF {
+  static const done = 'done'; // '' (default: not done) | with_done | only_done
+  static const due = 'due'; // overdue | today | week | none
+  static const board = 'board';
+  static const status = 'wsstatus'; // status label (the same name on many boards)
+  static const type = 'type';
+  static const assignee = 'assignee'; // user ids, 'none' = unassigned
+  static const priority = 'priority';
+  static const scope = 'scope'; // mine
+}
+
+/// Sort choices (key → label); the first is the default.
+const kWsAllSpaceSorts = <NxSortOption>[
+  NxSortOption('updated', 'แก้ไขล่าสุด'),
+  NxSortOption('due', 'ครบกำหนดก่อน'),
+  NxSortOption('priority', 'ความสำคัญสูงก่อน'),
+  NxSortOption('created', 'สร้างล่าสุด'),
+];
+
+/// Statuses of all boards merged by their shown name.
+class WsStatusChoice {
+  WsStatusChoice(this.label, this.color, {this.done = false});
+  final String label;
+  final Color color;
+  final bool done;
+  final Set<String> ids = {};
+}
+
+/// What the sheet offers: boards, statuses (by name), people.
+class WsAllSpaceFilterData {
+  const WsAllSpaceFilterData({this.boards = const [], this.statuses = const [], this.users = const [], this.me = '', this.resolve});
+  final List<Map<String, dynamic>> boards;
+  final List<WsStatusChoice> statuses;
+  final List<Map<String, dynamic>> users;
+  final String me;
+  final String Function(String)? resolve;
+
+  /// Merges `board-meta` statuses (board id → rows) by label, open ones first.
+  static List<WsStatusChoice> mergeStatuses(Map<String, List<Map<String, dynamic>>> byBoard) {
+    final out = <String, WsStatusChoice>{};
+    final seq = <String, int>{};
+    for (final rows in byBoard.values) {
+      for (final r in rows) {
+        final st = WsStatus(r);
+        final label = st.label.trim();
+        if (label.isEmpty) continue;
+        final c = out.putIfAbsent(label.toLowerCase(), () => WsStatusChoice(label, st.color, done: st.isDone));
+        c.ids.add('${r['id']}');
+        final n = int.tryParse('${r['sequence'] ?? ''}') ?? 99;
+        seq[label.toLowerCase()] = (seq[label.toLowerCase()] ?? n) < n ? seq[label.toLowerCase()]! : n;
+      }
+    }
+    final list = out.entries.toList()
+      ..sort((a, b) {
+        if (a.value.done != b.value.done) return a.value.done ? 1 : -1;
+        final s = (seq[a.key] ?? 99).compareTo(seq[b.key] ?? 99);
+        return s != 0 ? s : a.value.label.compareTo(b.value.label);
+      });
+    return [for (final e in list) e.value];
+  }
+
+  String userName(String id) {
+    if (id == 'none') return tr('ไม่มีผู้รับผิดชอบ');
+    final u = users.where((u) => '${u['id']}' == id).firstOrNull;
+    if (u == null) return id == me ? tr('ฉัน') : '#$id';
+    return wsUserName(u);
+  }
+}
+
+String wsUserName(Map<String, dynamic> u) {
+  final n = [u['first_name'], u['last_name']].where((e) => e != null && '$e'.trim().isNotEmpty).join(' ').trim();
+  return n.isNotEmpty ? n : '${u['user_name'] ?? u['email'] ?? '#${u['id']}'}';
+}
+
+String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// The query as the web's `/api/workspace/items` params.
+Map<String, String> wsAllSpaceParams(NxListQuery q, {required String me, List<WsStatusChoice> statuses = const [], int limit = 300, DateTime? today}) {
+  final p = <String, String>{'limit': '$limit', 'fields': 'lite'};
+  final text = q.q.trim();
+  if (text.isNotEmpty) p['q'] = text;
+  switch (q.single(WsF.done)) {
+    case 'with_done':
+      break;
+    case 'only_done':
+      p['progress'] = 'done';
+    default:
+      p['exclude_done'] = '1';
+  }
+  final boards = q.values(WsF.board);
+  if (boards.isNotEmpty) p['board_ids'] = boards.join(',');
+  final labels = q.values(WsF.status).map((e) => e.toLowerCase()).toSet();
+  if (labels.isNotEmpty) {
+    final ids = {for (final s in statuses) if (labels.contains(s.label.toLowerCase())) ...s.ids};
+    // A status no board has any more → nothing can match.
+    p['status_ids'] = ids.isEmpty ? '0' : ids.join(',');
+  }
+  final types = q.values(WsF.type);
+  if (types.isNotEmpty) p['type'] = types.join(',');
+  final people = {...q.values(WsF.assignee), if (q.has(WsF.scope, 'mine') && me.isNotEmpty) me};
+  if (people.isNotEmpty) p['assignee_ids'] = people.join(',');
+  final pr = q.values(WsF.priority);
+  if (pr.isNotEmpty) p['priorities'] = pr.join(',');
+  switch (q.single(WsF.due)) {
+    case 'overdue':
+      p['overdue'] = '1';
+    case 'today':
+      final t = _ymd(today ?? thaiNow());
+      p['due_from'] = t;
+      p['due_to'] = t;
+    case 'week':
+      p['due_soon'] = '1';
+    case 'none':
+      p['due_empty'] = '1';
+  }
+  switch (q.sort ?? kWsAllSpaceSorts.first.key) {
+    case 'due':
+      p['sort_column'] = 'due_date';
+      p['sort_dir'] = 'asc';
+    case 'created':
+      p['sort_column'] = 'created_at';
+      p['sort_dir'] = 'desc';
+    default:
+      // Priority is ordered on the phone (the server sorts it as text).
+      p['sort_column'] = 'updated_at';
+      p['sort_dir'] = 'desc';
+  }
+  return p;
+}
+
+/// Opens the filter sheet; returns the new query or null.
+Future<NxListQuery?> showWsAllSpaceFilter(
+  BuildContext context, {
+  required NxListQuery query,
+  required WsAllSpaceFilterData data,
+  required Future<int?> Function(NxListQuery q) count,
+}) {
+  return showNxSnapSheet<NxListQuery>(
+    context: context,
+    title: 'ตัวกรอง',
+    snaps: const [0.72, 0.92],
+    builder: (ctx, controller) => _WsFilterSheet(query: query, data: data, count: count, controller: controller),
+  );
+}
+
+class _WsFilterSheet extends StatefulWidget {
+  const _WsFilterSheet({required this.query, required this.data, required this.count, required this.controller});
+  final NxListQuery query;
+  final WsAllSpaceFilterData data;
+  final Future<int?> Function(NxListQuery q) count;
+  final ScrollController controller;
+
+  @override
+  State<_WsFilterSheet> createState() => _WsFilterSheetState();
+}
+
+class _WsFilterSheetState extends State<_WsFilterSheet> {
+  late NxListQuery _q = widget.query;
+  int? _count;
+  bool _counting = false;
+  Timer? _t;
+  int _gen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _recount();
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  void _set(NxListQuery q) {
+    HapticFeedback.selectionClick();
+    setState(() => _q = q);
+    _t?.cancel();
+    _t = Timer(const Duration(milliseconds: 300), _recount);
+  }
+
+  Future<void> _recount() async {
+    final g = ++_gen;
+    setState(() => _counting = true);
+    int? n;
+    try {
+      n = await widget.count(_q);
+    } catch (_) {
+      n = null;
+    }
+    if (!mounted || g != _gen) return;
+    setState(() {
+      _count = n;
+      _counting = false;
+    });
+  }
+
+  NxListQuery _with(String key, Set<String> values) {
+    final next = {..._q.filters};
+    if (values.isEmpty) {
+      next.remove(key);
+    } else {
+      next[key] = values;
+    }
+    return _q.copyWith(filters: next);
+  }
+
+  void _single(String key, String? v) => _set(_with(key, v == null || _q.has(key, v) ? {} : {v}));
+
+  // ── field pickers
+  Future<void> _pick({required String key, required String title, required List<NxPickOption> options}) async {
+    final picked = await showNxOptionPicker(context, title: title, options: options, selected: _q.values(key));
+    if (picked != null) _set(_with(key, picked.$1));
+  }
+
+  List<NxPickOption> get _boardOpts => [
+        for (final b in widget.data.boards)
+          if (b['archived'] != true && b['archived'] != 1)
+            NxPickOption(
+              '${b['id']}',
+              '${b['name'] ?? b['code'] ?? b['id']}',
+              leading: widget.data.resolve == null
+                  ? null
+                  : ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: 30, height: 30, child: WsBoardVisual(board: b, resolve: widget.data.resolve!))),
+            ),
+      ];
+
+  List<NxPickOption> get _statusOpts => [
+        for (final s in widget.data.statuses)
+          NxPickOption(s.label, s.label, leading: Container(width: 12, height: 12, decoration: BoxDecoration(color: s.color, shape: BoxShape.circle))),
+      ];
+
+  List<NxPickOption> get _typeOpts => [
+        for (final t in kWsTypes)
+          if (t != 'checklist') NxPickOption(t, wsTypeStyle(t).label, leading: Icon(wsTypeStyle(t).icon, size: 20, color: wsTypeStyle(t).color)),
+      ];
+
+  List<NxPickOption> get _priorityOpts => [
+        for (final p in kWsPriorities) NxPickOption(p, wsPriorityStyle(p).label, leading: Icon(wsPriorityStyle(p).icon, size: 20, color: wsPriorityStyle(p).color)),
+      ];
+
+  List<NxPickOption> get _peopleOpts {
+    final me = widget.data.me;
+    final users = [...widget.data.users]..sort((a, b) {
+        if ('${a['id']}' == me) return -1;
+        if ('${b['id']}' == me) return 1;
+        return wsUserName(a).toLowerCase().compareTo(wsUserName(b).toLowerCase());
+      });
+    return [
+      NxPickOption('none', 'ไม่มีผู้รับผิดชอบ', leading: const NxRoundIcon(icon: NxI.userCircle)),
+      for (final u in users)
+        NxPickOption(
+          '${u['id']}',
+          '${u['id']}' == me ? '${wsUserName(u)} (${tr('ฉัน')})' : wsUserName(u),
+          leading: NxAvatar(label: wsUserName(u), size: 30, imageUrl: nxUserPhotos['${u['id']}']),
+          raw: true,
+        ),
+    ];
+  }
+
+  String _summary(String key, String Function(String v) label) => nxFilterSummary(_q.values(key), label);
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.data;
+    final boardName = {for (final b in d.boards) '${b['id']}': '${b['name'] ?? b['code'] ?? ''}'};
+    final doneMode = _q.single(WsF.done) ?? '';
+    final sort = _q.sort ?? kWsAllSpaceSorts.first.key;
+
+    Widget section(String title, Widget child) => NxFilterSection(title: title, child: child);
+
+    Widget field(String key, IconData icon, String title, List<NxPickOption> Function() opts, String Function(String) label) => NxFilterFieldRow(
+          key: ValueKey('wsf-field-$key'),
+          icon: icon,
+          title: title,
+          summary: _summary(key, label),
+          active: _q.values(key).isNotEmpty,
+          onTap: () => _pick(key: key, title: title, options: opts()),
+          onClear: () => _set(_with(key, {})),
+        );
+
+    const dueChoices = [
+      ('overdue', 'เลยกำหนด', NxI.warningCircle, Color(0xFFDC2626)),
+      ('today', 'วันนี้', NxI.sun, Color(0xFFD97706)),
+      ('week', '7 วันข้างหน้า', NxI.calendarBlank, Color(0xFF2563EB)),
+      ('none', 'ไม่กำหนดส่ง', NxI.circleMinus, Color(0xFF64748B)),
+    ];
+    final active = _q.activeFilterCount + (sort != kWsAllSpaceSorts.first.key ? 1 : 0);
+
+    return Column(children: [
+      Expanded(
+        child: ListView(
+          controller: widget.controller,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          children: [
+            section(
+              'แสดงงาน',
+              SegmentedButton<String>(
+                key: const ValueKey('wsf-done'),
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact),
+                segments: [
+                  ButtonSegment(value: '', label: Text(tr('ยังไม่เสร็จ'))),
+                  ButtonSegment(value: 'with_done', label: Text(tr('ทั้งหมด'))),
+                  ButtonSegment(value: 'only_done', label: Text(tr('เสร็จแล้ว'))),
+                ],
+                selected: {doneMode},
+                onSelectionChanged: (s) => _set(_with(WsF.done, s.first.isEmpty ? {} : {s.first})),
+              ),
+            ),
+            section(
+              'ครบกำหนด',
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final (v, label, icon, color) in dueChoices)
+                  NxPillChoice(
+                    key: ValueKey('wsf-due-$v'),
+                    label: label,
+                    icon: icon,
+                    color: color,
+                    on: _q.has(WsF.due, v),
+                    onTap: () => _single(WsF.due, v),
+                  ),
+              ]),
+            ),
+            section(
+              'กรองตาม',
+              NxFilterFieldCard(children: [
+                field(WsF.assignee, NxI.user, 'ผู้รับผิดชอบ', () => _peopleOpts, d.userName),
+                field(WsF.board, NxI.kanban, 'บอร์ด', () => _boardOpts, (v) => boardName[v] ?? '#$v'),
+                field(WsF.status, NxI.chartPie, 'สถานะ', () => _statusOpts, (v) => v),
+                field(WsF.type, NxI.squaresFour, 'ประเภท', () => _typeOpts, (v) => tr(wsTypeStyle(v).label)),
+                field(WsF.priority, NxI.flag, 'ความสำคัญ', () => _priorityOpts, (v) => tr(wsPriorityStyle(v).label)),
+              ]),
+            ),
+            section(
+              'เรียงตาม',
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final s in kWsAllSpaceSorts)
+                  NxPillChoice(
+                    key: ValueKey('wsf-sort-${s.key}'),
+                    label: s.label,
+                    on: sort == s.key,
+                    onTap: () => _set(_q.copyWith(sort: s.key)),
+                  ),
+              ]),
+            ),
+          ],
+        ),
+      ),
+      NxFilterFooter(
+        onClear: active == 0 ? null : () => _set(NxListQuery(q: _q.q)),
+        onApply: () => Navigator.of(context).pop(_q),
+        count: _count,
+        counting: _counting,
+        unit: 'งาน',
+      ),
+    ]);
+  }
+}
+

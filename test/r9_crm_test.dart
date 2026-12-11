@@ -63,7 +63,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(PendingEntityDeletes.instance.isPending('lead', '9'), isTrue);
     expect(find.text('เลิกทำ'), findsOneWidget);
-    await tester.tap(find.byType(SnackBarAction), warnIfMissed: true);
+    await tester.tap(find.byKey(const ValueKey('nx-snack-action')), warnIfMissed: true);
     await tester.pumpAndSettle();
     expect(find.text('เลิกทำ'), findsNothing);
     expect(deleted, 0);

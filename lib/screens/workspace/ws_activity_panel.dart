@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+
+import '../../widgets/comments/nx_comment_composer.dart' show NxCommentComposer;
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
@@ -15,7 +17,6 @@ import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_html_view.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_skeleton.dart';
-import '../../widgets/comments/nx_comment_composer.dart';
 import '../../widgets/comments/nx_comment_thread.dart';
 import '../../widgets/comments/nx_comments_controller.dart';
 import 'ws_detail_parts.dart';
@@ -242,12 +243,13 @@ class WsActivityPanelState extends State<WsActivityPanel> {
       description: stripHtmlPreview('${log['work_description'] ?? ''}', maxLen: 100000),
       remaining: wsInt(log['time_remaining_minutes']),
       startedAt: '${log['started_at'] ?? log['created_at'] ?? ''}',
+      hasComment: log['comment_id'] != null,
     );
     if (r == null) return;
     try {
       await _api.updateWorklog(widget.boardId, widget.itemId, '${log['id']}',
-          minutes: r.minutes, description: r.description, remainingMinutes: r.remaining, startedAt: r.startedAt);
-      await Future.wait([loadWorklogs(), _loadHistory()]);
+          minutes: r.minutes, description: r.description, remainingMinutes: r.remaining, startedAt: r.startedAt, updateComment: r.updateComment);
+      await Future.wait([loadWorklogs(), _loadHistory(), if (r.updateComment) _loadComments()]);
       widget.onWorklogChanged?.call();
     } catch (e) {
       _snack(formatApiError(e));
@@ -308,13 +310,14 @@ class WsActivityPanelState extends State<WsActivityPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NxCommentComposer(controller: _comments$, enabled: _live),
+        // Same composer as every record page: [+] [field … @] [send].
+        NxCommentComposer(controller: _comments$, enabled: _live, hint: 'เขียนคอมเมนต์… พิมพ์ @ เพื่อกล่าวถึง'),
         const SizedBox(height: 14),
         NxCommentThreadView(
           comments: list,
           controller: _comments$,
           nameOf: widget.lookups.user,
-          emptyHint: 'เขียนจากช่องด้านบน — พิมพ์ @ เพื่อกล่าวถึง แนบรูป ไฟล์ หรือลิงก์ได้',
+          emptyHint: 'ยังไม่มีคอมเมนต์',
         ),
       ],
     );
@@ -354,7 +357,7 @@ class WsActivityPanelState extends State<WsActivityPanel> {
             Chip(avatar: const Icon(NxI.timer, size: 16), label: Text(tr('รวม ${formatMinutes(total)}'))),
             for (final e in perUser.entries)
               Chip(
-                avatar: NxAvatar(label: widget.lookups.user(e.key), size: 20),
+                avatar: NxAvatar(label: widget.lookups.user(e.key), size: 20, imageUrl: nxUserPhotos[e.key]),
                 label: Text('${widget.lookups.user(e.key)} · ${formatMinutes(e.value)}'),
               ),
           ],

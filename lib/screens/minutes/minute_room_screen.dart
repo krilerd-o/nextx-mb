@@ -16,12 +16,24 @@ import '../../services/minutes/minute_room_session.dart';
 import '../../widgets/nx_icons.dart';
 import 'minute_workspace.dart';
 import 'minutes_widgets.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Tests inject the session (no LiveKit server here).
 @visibleForTesting
 MinuteRoomSession Function(Map<String, dynamic> join, String code)? debugRoomSession;
 
-Future<void> openMinuteRoomScreen(BuildContext context, {required Map<String, dynamic> join, required String code, required String title, bool micOn = false, bool camOn = false}) {
+Future<void> openMinuteRoomScreen(BuildContext context, {required Map<String, dynamic> join, required String code, required String title, bool micOn = false, bool camOn = false}) async {
+  final nav = Navigator.of(context, rootNavigator: true);
+  final api = context.read<AppConfig>().apiClient;
+  final bid = context.read<AppConfig>().session.businessId;
+  // Already in this room (minimised): just show it again.
+  final cur = MinuteRoomSession.active.value;
+  if (cur != null && !cur.closed && cur.roomCode == code) return reopenMinuteRoom(nav, cur);
+  // In another room: leave it first (one room at a time).
+  if (cur != null && !cur.closed) {
+    unawaited(ApiClient.inBusiness(cur.businessId, () => api.leaveMinuteRoom(cur.roomCode, cur.ticket)).then((_) {}, onError: (_) {}));
+    await cur.close();
+  }
   final s =
       debugRoomSession?.call(join, code) ??
       MinuteRoomSession(
@@ -34,10 +46,27 @@ Future<void> openMinuteRoomScreen(BuildContext context, {required Map<String, dy
         stage: join['stage'] is Map ? Map<String, dynamic>.from(join['stage'] as Map) : null,
         boardMode: '${join['board'] ?? 'all'}',
       );
-  return Navigator.of(context, rootNavigator: true).push(
+  s
+    ..title = title
+    ..businessId = bid
+    ..url = '${join['livekit_url'] ?? ''}'
+    ..token = '${join['token'] ?? ''}';
+  MinuteRoomSession.active.value = s;
+  await nav.push(
     MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => MinuteRoomScreen(session: s, url: '${join['livekit_url'] ?? ''}', token: '${join['token'] ?? ''}', title: title, micOn: micOn, camOn: camOn),
+      builder: (_) => MinuteRoomScreen(session: s, url: s.url, token: s.token, title: title, micOn: micOn, camOn: camOn),
+    ),
+  );
+}
+
+/// Back to a minimised room (bubble tap, "กลับเข้าห้อง").
+Future<void> reopenMinuteRoom(NavigatorState nav, MinuteRoomSession s) {
+  if (s.closed || s.screenOpen) return Future<void>.value();
+  return nav.push(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => MinuteRoomScreen(session: s, url: s.url, token: s.token, title: s.title),
     ),
   );
 }
@@ -63,7 +92,7 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
   final _reactions = <(String, String, int)>[];
   StreamSubscription<(String, String)>? _rx;
   int _rxId = 0;
-  final _started = DateTime.now();
+  DateTime get _started => s.startedAt ?? DateTime.now();
   Timer? _tick;
 
   @override
@@ -76,7 +105,8 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
       Timer(const Duration(seconds: 3), () => mounted ? setState(() => _reactions.removeWhere((x) => x.$3 == id)) : null);
     });
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
-    unawaited(s.start(url: widget.url, token: widget.token, micOn: widget.micOn, camOn: widget.camOn));
+    s.screenShown();
+    if (!s.started) unawaited(s.start(url: widget.url, token: widget.token, micOn: widget.micOn, camOn: widget.camOn));
   }
 
   @override
@@ -84,31 +114,57 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
     _tick?.cancel();
     _rx?.cancel();
     s.removeListener(_changed);
-    unawaited(s.leave().whenComplete(s.dispose));
+    // Closing the screen only minimises: the room keeps going in the floating bubble.
+    if (!s.disposed) s.screenHidden();
+    if (s.closed && s.screens == 0) s.dispose();
     super.dispose();
   }
 
-  void _changed() => mounted ? setState(() {}) : null;
+  bool _popped = false;
+  void _changed() {
+    if (!mounted) return;
+    if (s.closed && !_popped) {
+      // Removed by the host / left from the bubble / signed out.
+      _popped = true;
+      final reason = s.closedReason;
+      final nav = Navigator.of(context);
+      if (nav.canPop()) nav.pop();
+      if (reason == 'removed') ScaffoldMessenger.maybeOf(nav.context)?.showSnackBar(SnackBar(content: Text(tr('ผู้จัดนำคุณออกจากห้องประชุม'))));
+      return;
+    }
+    setState(() {});
+  }
+
+  /// Back / caret-down: keep the meeting, show the bubble.
+  void _minimise() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).maybePop();
+  }
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
 
   Future<void> _leave({bool end = false}) async {
     if (end) {
       try {
-        await _api.endMinuteRoom(s.meetingId);
+        await ApiClient.inBusiness(s.businessId, () => _api.endMinuteRoom(s.meetingId));
       } catch (e) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is ApiEnvelopeException ? e.message : tr('จบการประชุมไม่สำเร็จ'))));
         return;
       }
     } else {
-      unawaited(_api.leaveMinuteRoom(s.roomCode, s.ticket).then((_) {}, onError: (_) {}));
+      unawaited(ApiClient.inBusiness(s.businessId, () => _api.leaveMinuteRoom(s.roomCode, s.ticket)).then((_) {}, onError: (_) {}));
     }
     if (!mounted) return;
     final nav = Navigator.of(context);
-    nav.pop();
-    if (end && s.meetingId.isNotEmpty) {
-      ScaffoldMessenger.maybeOf(nav.context)?.showSnackBar(SnackBar(content: Text(tr('จบการประชุมแล้ว — ไอแซคกำลังทำบันทึกการประชุม'))));
-      GoRouter.maybeOf(nav.context)?.push(AppRoutes.aiMinute(s.meetingId));
+    final messenger = ScaffoldMessenger.maybeOf(nav.context);
+    final router = GoRouter.maybeOf(nav.context);
+    final meetingId = s.meetingId;
+    _popped = true;
+    await s.close();
+    if (nav.canPop()) nav.pop();
+    if (end && meetingId.isNotEmpty) {
+      messenger?.showSnackBar(SnackBar(content: Text(tr('จบการประชุมแล้ว — ไอแซคกำลังทำบันทึกการประชุม'))));
+      router?.push(AppRoutes.aiMinute(meetingId));
     }
   }
 
@@ -190,9 +246,10 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
     child: Row(
       children: [
         IconButton(
+          key: const ValueKey('room-minimise'),
           tooltip: tr('ย่อ'),
           icon: const Icon(NxI.caretDown, color: Colors.white70),
-          onPressed: _confirmLeave,
+          onPressed: _minimise,
         ),
         Expanded(
           child: Column(
@@ -428,7 +485,9 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                               await s.media.sendData({'type': 'stop_share', 'identity': who.identity}, topic: 'share');
                               try {
                                 await _api.stopMinuteShare(s.meetingId, who.identity);
-                              } catch (_) {}
+                              } catch (e) {
+                                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr('หยุดแชร์ไม่สำเร็จ')} — ${tr(formatApiError(e))}')));
+                              }
                             }, bg: kMinuteRecord),
                         ],
                       ),
@@ -569,11 +628,11 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton.filled(
+        IconButton.filled(tooltip: tr(label), 
           key: key,
           onPressed: onTap,
           icon: Icon(icon),
-          style: IconButton.styleFrom(backgroundColor: bg ?? (active ? Colors.white24 : Colors.white), foregroundColor: active ? Colors.white : Colors.black87, minimumSize: const Size(50, 50)),
+          style: nxFilledIconStyle(context, tonal: false, style: IconButton.styleFrom(backgroundColor: bg ?? (active ? Colors.white24 : Colors.white), foregroundColor: active ? Colors.white : Colors.black87, minimumSize: const Size(50, 50))),
         ),
         const SizedBox(height: 3),
         Text(
@@ -697,7 +756,26 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                       for (final m in msgs)
                         Align(
                           alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
-                          child: Container(
+                          child: GestureDetector(
+                            key: ValueKey('room-chat-msg-${m.id ?? m.at.millisecondsSinceEpoch}'),
+                            // Host / co-host: long-press a saved message to remove it.
+                            onLongPress: s.isHost && s.serverChat && m.id != null
+                                ? () async {
+                                    final ok = await showDialog<bool>(
+                                      context: ctx,
+                                      builder: (d) => AlertDialog(
+                                        title: Text(tr('ลบข้อความนี้?')),
+                                        content: Text(m.text, maxLines: 4, overflow: TextOverflow.ellipsis),
+                                        actions: [
+                                          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('ยกเลิก'))),
+                                          FilledButton(key: const ValueKey('room-chat-delete-ok'), onPressed: () => Navigator.pop(d, true), child: Text(tr('ลบ'))),
+                                        ],
+                                      ),
+                                    );
+                                    if (ok == true) await s.deleteChat(m.id!);
+                                  }
+                                : null,
+                            child: Container(
                             margin: const EdgeInsets.only(bottom: 6),
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                             decoration: BoxDecoration(
@@ -711,6 +789,7 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                                 Text(m.text),
                               ],
                             ),
+                          ),
                           ),
                         ),
                     ],
@@ -730,11 +809,17 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                           decoration: InputDecoration(hintText: tr('พิมพ์ข้อความ…'), isDense: true, border: const OutlineInputBorder()),
                         ),
                       ),
-                      IconButton(
+                      IconButton(tooltip: tr('ส่ง'), 
                         icon: const Icon(NxI.paperPlaneTilt),
-                        onPressed: () {
-                          s.sendChat(c.text);
+                        onPressed: () async {
+                          final text = c.text;
                           c.clear();
+                          final messenger = ScaffoldMessenger.maybeOf(ctx);
+                          if (!await s.sendChat(text)) {
+                            // Refused (chat turned off / too fast / offline): say why, keep the text.
+                            c.text = text;
+                            messenger?.showSnackBar(SnackBar(content: Text(tr(s.error ?? 'ส่งข้อความไม่สำเร็จ'))));
+                          }
                         },
                       ),
                     ],
@@ -751,9 +836,12 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
 
   Future<void> _people() async {
     List<Map<String, dynamic>> list = const [];
+    Object? error;
     try {
       list = await _api.getMinuteRoomParticipants(s.meetingId);
-    } catch (_) {}
+    } catch (e) {
+      error = e;
+    }
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
@@ -763,8 +851,23 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
           Future<void> refresh() async {
             try {
               final l = await _api.getMinuteRoomParticipants(s.meetingId);
-              set(() => list = l);
-            } catch (_) {}
+              set(() {
+                list = l;
+                error = null;
+              });
+            } catch (e) {
+              set(() => error = e);
+            }
+          }
+
+          Future<void> admit(Map<String, dynamic> p, {bool allow = true}) async {
+            try {
+              await _api.admitMinuteGuest(s.meetingId, '${p['identity']}', allow: allow);
+              s.admitted('${p['identity']}');
+            } catch (e) {
+              set(() => error = e);
+            }
+            await refresh();
           }
 
           final waiting = list.where((p) => p['state'] == 'waiting').toList();
@@ -775,6 +878,13 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
+                  if (error != null)
+                    ListTile(
+                      key: const ValueKey('room-people-error'),
+                      leading: Icon(NxI.warning, color: Theme.of(ctx).colorScheme.error),
+                      title: Text(tr(formatApiError(error!))),
+                      trailing: TextButton(onPressed: refresh, child: Text(tr('ลองใหม่'))),
+                    ),
                   if (s.isHost && waiting.isNotEmpty) ...[
                     MinuteSectionTitle('รอเข้าห้อง (${waiting.length})', icon: NxI.userPlus),
                     for (final p in waiting)
@@ -789,19 +899,11 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                             IconButton(
                               tooltip: tr('ไม่รับ'),
                               icon: const Icon(NxI.x),
-                              onPressed: () async {
-                                await _api.admitMinuteGuest(s.meetingId, '${p['identity']}', allow: false);
-                                s.admitted('${p['identity']}');
-                                await refresh();
-                              },
+                              onPressed: () => admit(p, allow: false),
                             ),
                             FilledButton(
                               key: ValueKey('room-admit-${p['identity']}'),
-                              onPressed: () async {
-                                await _api.admitMinuteGuest(s.meetingId, '${p['identity']}');
-                                s.admitted('${p['identity']}');
-                                await refresh();
-                              },
+                              onPressed: () => admit(p),
                               child: Text(tr('รับเข้า')),
                             ),
                           ],

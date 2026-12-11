@@ -12,6 +12,7 @@ import '../nx_overlay_panel.dart';
 import 'nx_comment_format.dart';
 import 'nx_comments_controller.dart';
 import 'nx_link_preview.dart';
+import '../../widgets/nx_icon_button_style.dart';
 
 /// Max files in one comment (the server keeps 20) and per-file size (web: 500 MB).
 const kCommentMaxFiles = 10;
@@ -104,7 +105,17 @@ class NxMentionField extends StatelessWidget {
           maxLines: 6,
           keyboardType: TextInputType.multiline,
           textCapitalization: TextCapitalization.sentences,
-          decoration: decoration ?? InputDecoration(hintText: tr(hint), border: InputBorder.none, isDense: true, filled: false),
+          decoration: decoration ??
+              InputDecoration(
+                hintText: tr(hint),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                isDense: true,
+                filled: false,
+                contentPadding: EdgeInsets.zero,
+              ),
         );
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -196,11 +207,14 @@ class _Suggestions extends StatelessWidget {
 /// [sticky]: sits at the bottom of the screen (a Scaffold's bottom bar) and
 /// rises with the keyboard.
 class NxCommentComposer extends StatelessWidget {
-  const NxCommentComposer({super.key, required this.controller, this.sticky = false, this.enabled = true, this.hint = 'เขียนคอมเม้นท์…'});
+  const NxCommentComposer({super.key, required this.controller, this.sticky = false, this.enabled = true, this.hint = 'เขียนคอมเม้นท์…', this.showSend = true});
   final NxCommentsController controller;
   final bool sticky;
   final bool enabled;
   final String hint;
+
+  /// False inside a form that posts the comment with its own save button (time log).
+  final bool showSend;
 
   Future<void> _attach(BuildContext context) async {
     final source = await showNxBlurPanel<String>(
@@ -256,34 +270,39 @@ class NxCommentComposer extends StatelessWidget {
                   Icon(NxI.warningCircle, size: 16, color: cs.error),
                   const SizedBox(width: 6),
                   Expanded(child: Text(tr(c.error!), style: theme.textTheme.bodySmall?.copyWith(color: cs.error))),
-                  IconButton(visualDensity: VisualDensity.compact, icon: const Icon(NxI.x, size: 14), onPressed: c.clearError),
+                  IconButton(tooltip: tr('ปิด'), visualDensity: VisualDensity.compact, icon: const Icon(NxI.x, size: 14), onPressed: c.clearError),
                 ]),
               ),
             if (reply != null)
+              // One line: ↩ ตอบกลับ name: text   ✕
               Container(
                 key: ValueKey('${p}comment-reply-bar'),
-                margin: const EdgeInsets.fromLTRB(4, 2, 0, 6),
-                padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
+                margin: const EdgeInsets.fromLTRB(6, 0, 0, 6),
+                padding: const EdgeInsets.only(left: 10),
                 decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border(left: BorderSide(color: cs.primary, width: 3)),
+                  color: cs.primary.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border(left: BorderSide(color: cs.primary, width: 2.5)),
                 ),
                 child: Row(children: [
-                  Icon(NxI.reply, size: 16, color: cs.primary),
-                  const SizedBox(width: 8),
+                  Icon(NxI.reply, size: 14, color: cs.primary),
+                  const SizedBox(width: 6),
                   Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(tr('ตอบกลับ ${reply['user_name'] ?? ''}'), style: theme.textTheme.labelMedium?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
-                      if (commentFromHtml('${reply['body'] ?? ''}').text.isNotEmpty)
-                        Text(commentFromHtml('${reply['body'] ?? ''}').text, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                    ]),
+                    child: Text.rich(
+                      TextSpan(children: [
+                        TextSpan(text: tr('ตอบกลับ ${reply['user_name'] ?? ''}'), style: TextStyle(color: cs.primary, fontWeight: FontWeight.w700)),
+                        if (commentFromHtml('${reply['body'] ?? ''}').text.isNotEmpty) TextSpan(text: '  ${commentFromHtml('${reply['body'] ?? ''}').text}', style: TextStyle(color: cs.onSurfaceVariant)),
+                      ]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
                   ),
                   IconButton(
                     key: ValueKey('${p}comment-reply-cancel'),
                     visualDensity: VisualDensity.compact,
                     tooltip: tr('ยกเลิก'),
-                    icon: const Icon(NxI.x, size: 16),
+                    icon: const Icon(NxI.x, size: 14),
                     onPressed: c.cancelReply,
                   ),
                 ]),
@@ -301,19 +320,20 @@ class NxCommentComposer extends StatelessWidget {
                   key: ValueKey('${p}comment-attach'),
                   tooltip: tr('แนบรูป / ไฟล์'),
                   onPressed: !enabled || c.sending ? null : () => _attach(context),
-                  icon: const Icon(NxI.plus, size: 22),
+                  icon: Icon(NxI.plus, size: 22, color: cs.primary),
                 ),
                 Expanded(
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+                    constraints: const BoxConstraints(minHeight: 42),
+                    padding: const EdgeInsets.fromLTRB(14, 0, 2, 0),
                     decoration: BoxDecoration(
-                      color: sticky ? cs.surfaceContainerHighest.withValues(alpha: 0.7) : cs.surface.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(22),
+                      color: cs.surfaceContainerHighest.withValues(alpha: theme.brightness == Brightness.dark ? 0.6 : 0.75),
+                      borderRadius: BorderRadius.circular(21),
                     ),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
                           child: NxMentionField(
                             controller: c,
                             text: c.text,
@@ -335,43 +355,40 @@ class NxCommentComposer extends StatelessWidget {
                     ]),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: IconButton.filled(
-                    key: ValueKey('${p}comment-send'),
-                    tooltip: tr(c.hasUploading ? 'รออัปโหลดให้เสร็จ' : 'ส่ง'),
-                    onPressed: enabled && c.canSend ? c.send : null,
-                    icon: c.sending
-                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
-                        : const Icon(NxI.paperPlaneTilt, size: 18),
+                if (showSend) ...[
+                  const SizedBox(width: 4),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 1),
+                    child: IconButton.filled(
+                      style: nxFilledIconStyle(context, tonal: false),
+                      key: ValueKey('${p}comment-send'),
+                      tooltip: tr(c.hasUploading ? 'รออัปโหลดให้เสร็จ' : 'ส่ง'),
+                      onPressed: enabled && c.canSend ? c.send : null,
+                      icon: c.sending
+                          ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
+                          : const Icon(NxI.paperPlaneTilt, size: 18),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ],
         );
-        if (!sticky) {
-          return Container(
-            padding: const EdgeInsets.fromLTRB(2, 6, 6, 6),
-            decoration: BoxDecoration(color: cs.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(22)),
-            child: inner,
-          );
-        }
+        // Inline: one flat row (the text field is the only pill).
+        if (!sticky) return Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: inner);
         // Bottom bar: rises with the keyboard (the Scaffold leaves the inset to us).
         return Material(
           color: theme.colorScheme.surface,
           elevation: 0,
           child: Container(
             decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))),
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: theme.brightness == Brightness.dark ? 0.3 : 0.06), blurRadius: 16, offset: const Offset(0, -4))],
+              border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45), width: 0.6)),
               color: cs.surface,
             ),
             padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
             child: SafeArea(
               top: false,
-              child: Padding(padding: const EdgeInsets.fromLTRB(4, 6, 10, 6), child: inner),
+              child: Padding(padding: const EdgeInsets.fromLTRB(2, 6, 8, 6), child: inner),
             ),
           ),
         );
@@ -384,7 +401,7 @@ class NxCommentComposer extends StatelessWidget {
     final c = controller;
     final p = c.keyPrefix;
     return SizedBox(
-      height: 84,
+      height: 68,
       child: ListView.separated(
         key: ValueKey('${p}comment-tray'),
         scrollDirection: Axis.horizontal,
@@ -402,17 +419,17 @@ class NxCommentComposer extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Container(
-                  width: 72,
-                  height: 72,
+                  width: 56,
+                  height: 56,
                   color: cs.surfaceContainerHighest,
                   child: u.isImage
-                      ? Image.memory(u.bytes, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216, errorBuilder: (_, _, _) => Icon(NxI.image, color: cs.onSurfaceVariant))
+                      ? Image.memory(u.bytes, width: 56, height: 56, fit: BoxFit.cover, cacheWidth: 216, errorBuilder: (_, _, _) => Icon(NxI.image, color: cs.onSurfaceVariant))
                       : Padding(
                           padding: const EdgeInsets.all(6),
                           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Icon(st.icon, color: st.color, size: 22),
-                            const SizedBox(height: 4),
-                            Text(u.name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5)),
+                            Icon(st.icon, color: st.color, size: 18),
+                            const SizedBox(height: 2),
+                            Text(u.name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 8.5)),
                           ]),
                         ),
                 ),
@@ -425,8 +442,8 @@ class NxCommentComposer extends StatelessWidget {
                       color: Colors.black.withValues(alpha: 0.35),
                       alignment: Alignment.center,
                       child: SizedBox(
-                        width: 30,
-                        height: 30,
+                        width: 24,
+                        height: 24,
                         child: CircularProgressIndicator(
                           key: ValueKey('${p}comment-upload-progress-$i'),
                           value: u.progress > 0 && u.progress < 1 ? u.progress : null,

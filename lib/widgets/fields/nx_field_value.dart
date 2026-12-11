@@ -10,6 +10,7 @@ import 'field_format.dart';
 import 'field_ui_type.dart';
 import 'nx_field_chrome.dart';
 import 'nx_pick_option.dart';
+import '../nx_icons.dart';
 import '../../core/i18n.dart';
 import '../../core/thai_time.dart';
 
@@ -24,7 +25,15 @@ class NxFieldValueView extends StatelessWidget {
     this.relatedModule,
     this.fieldName,
     this.module,
+    this.stacked = false,
+    this.onEdit,
   });
+
+  /// Record detail: small label above the value (full width for the value).
+  final bool stacked;
+
+  /// Tap the row to edit this one field (record detail); shows a small pencil.
+  final VoidCallback? onEdit;
 
   /// Field / module of the value — decides wall-clock vs UTC dates.
   final String? fieldName;
@@ -54,12 +63,45 @@ class NxFieldValueView extends StatelessWidget {
     return raw;
   }
 
+  Widget _stackedRow(BuildContext context) {
+    final theme = Theme.of(context);
+    final body = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(tr(label), style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, letterSpacing: 0.1)),
+                const SizedBox(height: 3),
+                DefaultTextStyle.merge(style: const TextStyle(height: 1.45), child: _value(context)),
+              ],
+            ),
+          ),
+          if (onEdit != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Icon(NxI.pencilSimple, size: 15, color: theme.colorScheme.outline),
+            ),
+        ],
+      ),
+    );
+    if (onEdit == null) return body;
+    return InkWell(key: ValueKey('field-edit-${fieldName ?? label}'), onTap: onEdit, borderRadius: BorderRadius.circular(10), child: body);
+  }
+
+  /// Plain text when the row is tappable (selection would swallow the tap).
+  Widget _text(String s, TextStyle? style) => onEdit != null ? Text(s, style: style) : SelectableText(s, style: style);
+
   @override
   Widget build(BuildContext context) {
+    if (stacked) return _stackedRow(context);
     final theme = Theme.of(context);
     // Airy rows: more space between fields, comfortable line height, and a
     // hairline between rows so long values don't run into the next label.
-    return DecoratedBox(
+    final row = DecoratedBox(
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35), width: 0.6)),
       ),
@@ -87,10 +129,17 @@ class NxFieldValueView extends StatelessWidget {
                 child: _value(context),
               ),
             ),
+            if (onEdit != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 6, top: 3),
+                child: Icon(NxI.pencilSimple, size: 14, color: theme.colorScheme.outline),
+              ),
           ],
         ),
       ),
     );
+    if (onEdit == null) return row;
+    return InkWell(key: ValueKey('field-edit-${fieldName ?? label}'), onTap: onEdit, child: row);
   }
 
   Widget _value(BuildContext context) {
@@ -208,23 +257,23 @@ class NxFieldValueView extends StatelessWidget {
         if (looksLikeHtmlString(raw) || uiType == FieldUiType.richText) {
           return NxHtmlView(html: raw, style: theme.textTheme.bodyMedium);
         }
-        return SelectableText(tr(_labelFor(raw)), style: theme.textTheme.bodyMedium);
+        return _text(tr(_labelFor(raw)), theme.textTheme.bodyMedium);
       case FieldUiType.date:
       case FieldUiType.dateTime:
-        return SelectableText(
+        return _text(
           formatThaiField(_displayRaw(), fieldName, module: module, dateOnly: uiType == FieldUiType.date, year: uiYear),
-          style: theme.textTheme.bodyMedium,
+          theme.textTheme.bodyMedium,
         );
       default:
         final raw = _displayRaw();
         // ISO date-times (e.g. createdtime) never show raw / in UTC.
         if (_isoDateTime.hasMatch(raw)) {
-          return SelectableText(formatThaiField(raw, fieldName, module: module, year: uiYear), style: theme.textTheme.bodyMedium);
+          return _text(formatThaiField(raw, fieldName, module: module, year: uiYear), theme.textTheme.bodyMedium);
         }
         if (looksLikeHtmlString(raw)) {
           return NxHtmlView(html: raw, style: theme.textTheme.bodyMedium);
         }
-        return SelectableText(tr(_labelFor(raw)), style: theme.textTheme.bodyMedium);
+        return _text(tr(_labelFor(raw)), theme.textTheme.bodyMedium);
     }
   }
 

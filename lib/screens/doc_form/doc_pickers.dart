@@ -1096,7 +1096,7 @@ class _CatalogPickerPageState extends State<CatalogPickerPage> with _Debounced<C
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       key: const ValueKey('catalog-free-line'),
-                      style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                      style: OutlinedButton.styleFrom(),
                       onPressed: () => Navigator.of(context).pop(const CatalogPickResult(freeLine: true)),
                       icon: const Icon(NxI.pencilSimple, size: 16),
                       label: Text(tr('พิมพ์เอง')),
@@ -1114,7 +1114,7 @@ class _CatalogPickerPageState extends State<CatalogPickerPage> with _Debounced<C
                       constraints: const BoxConstraints(minHeight: 48),
                       child: FilledButton.icon(
                         key: const ValueKey('catalog-confirm'),
-                        style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                        style: FilledButton.styleFrom(),
                         onPressed: _done,
                         icon: const Icon(NxI.plus, size: 18),
                         label: Text(tr('เพิ่ม $count รายการ')),

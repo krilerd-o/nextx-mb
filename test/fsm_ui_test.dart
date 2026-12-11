@@ -154,6 +154,8 @@ void main() {
     expect(find.text('สร้างใบสั่งงานจากสัญญา'), findsOneWidget);
     expect(find.text('สมุด manday'), findsOneWidget);
 
+    // A fresh screen (not the contract page's state with its tab).
+    await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(
       ChangeNotifierProvider(
         create: (_) => AppConfig(),
@@ -167,9 +169,13 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(find.text('สร้างใบสั่งงานจากเคส'), findsOneWidget);
-    expect(find.text('สร้างนัดหมายจากเคส'), findsOneWidget);
-    expect(find.text('สัญญาและ Manday'), findsOneWidget);
+    // Case overview like the web: no create-job / activity bars in the body (they are in the dock).
+    expect(find.text('สร้างใบสั่งงานจากเคส'), findsNothing);
+    expect(find.text('สร้างนัดหมายจากเคส'), findsNothing);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('case-kpi-actions')), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.byKey(const ValueKey('case-kpi-actions')), findsOneWidget);
+    // No contract on this case: the overview has no empty manday card.
+    expect(find.text('สัญญาและ Manday'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   });

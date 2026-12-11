@@ -5,11 +5,11 @@ import '../core/app_config.dart';
 import '../core/entity_modules.dart';
 import '../core/nx_swr_cache.dart';
 import '../core/navigation/notification_deep_link.dart';
-import '../services/api_client.dart';
 import '../widgets/nx_app_header.dart';
 import '../widgets/nx_cached_future.dart';
 import '../widgets/nx_skeleton.dart';
 import 'calendar/activity_detail_screen.dart';
+import 'camp/camp_channel.dart';
 import 'chat/chat_room_screen.dart';
 import 'comm_ai/call_summary_screen.dart';
 import 'comm_ai/comm_ai_history_screen.dart';
@@ -75,7 +75,14 @@ class _EntityByIdLoaderState extends State<EntityByIdLoader> {
           return _LoaderPage(child: NxSkeletonEntityDetail(cta: EntityModules.normalize(widget.module) == 'lead'));
         }
         if (snap.hasError) {
-          return _LoaderPage(child: Center(child: Text(tr(formatApiError(snap.error!)))));
+          return _LoaderPage(
+            child: NxErrorRetry(
+              key: const ValueKey('link-entity-error'),
+              error: snap.error!,
+              onRetry: () => setState(() {
+                _future = context.read<AppConfig>().apiClient.getEntity(widget.module, widget.id); }),
+            ),
+          );
         }
         final row = {...?snap.data, 'id': widget.id};
         return EntityDetailScreen(
@@ -115,6 +122,16 @@ class _ActivityByIdLoaderState extends State<ActivityByIdLoader> {
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const _LoaderPage(child: NxSkeletonEntityDetail(statusBar: false, tabs: 3));
+        }
+        if (snap.hasError) {
+          return _LoaderPage(
+            child: NxErrorRetry(
+              key: const ValueKey('link-activity-error'),
+              error: snap.error!,
+              onRetry: () => setState(() {
+                _future = context.read<AppConfig>().apiClient.getEntity('activity', widget.id); }),
+            ),
+          );
         }
         final row = {...?snap.data, 'id': widget.id};
         return ActivityDetailScreen(row: row, initialTab: widget.tab, focusCommentId: widget.comment);
@@ -178,7 +195,8 @@ class _BoardByCodeLoaderState extends State<BoardByCodeLoader> {
           return const _LoaderPage(child: NxSkeletonBoard());
         }
         if (snap.hasError) {
-          return _LoaderPage(child: NxErrorRetry(error: snap.error!, onRetry: () => setState(() => _future = _resolve())));
+          return _LoaderPage(child: NxErrorRetry(error: snap.error!, onRetry: () => setState(() {
+                _future = _resolve(); })));
         }
         final board = snap.data;
         if (board == null) {
@@ -258,7 +276,8 @@ class _WorkspaceItemBySlugLoaderState extends State<WorkspaceItemBySlugLoader> {
           return _LoaderPage(
             child: NxErrorRetry(
               error: snap.error!,
-              onRetry: () => setState(() => _future = _resolve()),
+              onRetry: () => setState(() {
+                _future = _resolve(); }),
             ),
           );
         }
@@ -316,21 +335,15 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
   }
 
   Future<Map<String, dynamic>> _resolve() async {
-    final fallback = <String, dynamic>{'id': widget.taskId, 'board_id': widget.boardId};
-    try {
-      final rows = await context
-          .read<AppConfig>()
-          .apiClient
-          .getWorkspaceItems(boardIds: widget.boardId, limit: 200);
-      for (final row in rows) {
-        if (row['id']?.toString() == widget.taskId) {
-          return {...row, 'board_id': row['board_id'] ?? widget.boardId};
-        }
+    // Not in the first 200 → the minimal row; TaskDetailScreen still loads the rest by id.
+    // A failed request shows an error with retry instead of an empty task.
+    final rows = await context.read<AppConfig>().apiClient.getWorkspaceItems(boardIds: widget.boardId, limit: 200);
+    for (final row in rows) {
+      if (row['id']?.toString() == widget.taskId) {
+        return {...row, 'board_id': row['board_id'] ?? widget.boardId};
       }
-    } catch (_) {
-      // Fall back to the minimal row; TaskDetailScreen still loads worklogs by id.
     }
-    return fallback;
+    return <String, dynamic>{'id': widget.taskId, 'board_id': widget.boardId};
   }
 
   @override
@@ -341,6 +354,16 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
         if (snap.connectionState != ConnectionState.done) {
           return const _LoaderPage(child: NxSkeletonTaskDetail());
         }
+        if (snap.hasError) {
+          return _LoaderPage(
+            child: NxErrorRetry(
+              key: const ValueKey('link-task-error'),
+              error: snap.error!,
+              onRetry: () => setState(() {
+                _future = _resolve(); }),
+            ),
+          );
+        }
         return TaskDetailScreen(
           task: snap.data ?? {'id': widget.taskId, 'board_id': widget.boardId},
         );
@@ -350,14 +373,12 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
 }
 
 class ChatByIdLoader extends StatefulWidget {
-  const ChatByIdLoader({super.key, required this.roomId, this.messageId, this.threadRootId});
+  const ChatByIdLoader({super.key, required this.roomId, this.camp = false, this.focusMessageId});
   final String roomId;
 
-  /// Message to scroll to (push / permalink `mid`).
-  final String? messageId;
-
-  /// Opens this thread instead of the channel (`thread`).
-  final String? threadRootId;
+  /// Open in Camp (channel tools, `source_ui: camp`).
+  final bool camp;
+  final String? focusMessageId;
 
   @override
   State<ChatByIdLoader> createState() => _ChatByIdLoaderState();
@@ -394,11 +415,8 @@ class _ChatByIdLoaderState extends State<ChatByIdLoader> {
           return const _LoaderPage(child: NxSkeletonChat());
         }
         final room = snap.data ?? {'id': widget.roomId, 'name': 'แชท'};
-        final thread = widget.threadRootId;
-        if (thread != null && thread.isNotEmpty) {
-          return ChatRoomScreen(room: room, threadRoot: {'id': thread}, focusMessageId: widget.messageId);
-        }
-        return ChatRoomScreen(room: room, focusMessageId: widget.messageId);
+        if (widget.camp) return CampChannelScreen(room: room, focusMessageId: widget.focusMessageId);
+        return ChatRoomScreen(room: room, focusMessageId: widget.focusMessageId);
       },
     );
   }

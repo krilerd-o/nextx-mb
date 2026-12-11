@@ -10,6 +10,13 @@ import 'session_state.dart';
 /// (`frontend/src/constants/navRailConfig.js` → `NAV_RAILS`): same groups,
 /// same order, same section titles. Only menus that have an app screen are
 /// listed; the user's NEXTX menu permissions decide what shows.
+/// Menu keys that open something in the Reports hub (dashboards + saved reports).
+const kReportMenuKeys = [
+  'sales-dash-pipeline', 'sales-dash-forecast', 'sales-dash-deal', 'sales-dash-quotation', 'sales-dash-lead',
+  'sales-dash-activity', 'sales-dash-leaderboard', 'svc-dash-job', 'svc-dash-visit', 'svc-dash-inspection',
+  'svc-dash-technician', 'svc-dash-contract-asset', 'analytics-report',
+];
+
 class MenuItemDef {
   const MenuItemDef({
     required this.id,
@@ -112,6 +119,7 @@ const kMenuGroups = <MenuGroupDef>[
     sections: [
       MenuSectionDef(items: [
         MenuItemDef(id: 'lead', title: 'ผู้มุ่งหวัง', subtitle: 'ลูกค้าที่กำลังติดตาม', icon: NxI.flag, route: '/crm/lead', menuKeys: [MenuAccess.lead]),
+        MenuItemDef(id: 'lead-register', title: 'ลงทะเบียน Lead', subtitle: 'แบบฟอร์ม · หน้าบูธ · สแกนนามบัตร', icon: NxI.clipboardText, route: AppRoutes.leadRegister, menuKeys: [MenuAccess.leadRegister]),
         MenuItemDef(id: 'account', title: 'บัญชีลูกค้า', subtitle: 'บริษัทและองค์กร', icon: NxI.buildings, route: '/crm/account', menuKeys: [MenuAccess.account]),
         MenuItemDef(id: 'contact', title: 'ผู้ติดต่อ', subtitle: 'รายชื่อบุคคล', icon: NxI.addressBook, route: '/crm/contact', menuKeys: [MenuAccess.contact]),
       ]),
@@ -126,6 +134,10 @@ const kMenuGroups = <MenuGroupDef>[
       MenuSectionDef(items: [
         MenuItemDef(id: 'deal', title: 'ดีล', subtitle: 'โอกาสการขาย', icon: NxI.handshake, route: '/crm/deal', menuKeys: [MenuAccess.deal]),
         MenuItemDef(id: 'quotation', title: 'ใบเสนอราคา', subtitle: 'เสนอราคาและติดตาม', icon: NxI.receipt, route: '/crm/quotation', menuKeys: [MenuAccess.quotation]),
+        MenuItemDef(id: 'deal-pipeline', title: 'ไปป์ไลน์ดีล', subtitle: 'ลากดีลข้ามขั้น ดูมูลค่าแต่ละขั้น', icon: NxI.kanban, route: AppRoutes.dealPipeline, menuKeys: [MenuAccess.deal]),
+      ]),
+      MenuSectionDef(title: 'รายงาน', items: [
+        MenuItemDef(id: 'reports', title: 'รายงานและแดชบอร์ด', subtitle: 'แดชบอร์ดขาย บริการ และรายงานที่บันทึกไว้', icon: NxI.chartBar, route: AppRoutes.reports, menuKeys: kReportMenuKeys),
       ]),
     ],
   ),
@@ -140,6 +152,14 @@ const kMenuGroups = <MenuGroupDef>[
         MenuItemDef(id: 'job', title: 'ใบสั่งงาน', subtitle: 'ใบสั่งงานทั้งหมดของทีม — สร้าง มอบหมาย ติดตาม', icon: NxI.wrench, route: '/fsm/job', menuKeys: [MenuAccess.job]),
         MenuItemDef(id: 'my-jobs', title: 'งานช่างของฉัน', subtitle: 'งานที่มอบหมายให้ฉัน — วันนี้ เดินทาง เช็คอิน ปิดงาน', icon: NxI.hammer, route: AppRoutes.jobs, menuKeys: [MenuAccess.job]),
         MenuItemDef(id: 'inspection', title: 'ใบตรวจรับ', subtitle: 'ตรวจรับงาน', icon: NxI.clipboard, route: '/fsm/inspection', menuKeys: [MenuAccess.inspection]),
+        MenuItemDef(
+          id: 'service-review',
+          title: 'รีวิวบริการ',
+          subtitle: 'คะแนนจากลูกค้า · รอติดตาม · ตรวจคุณภาพ',
+          icon: NxI.star,
+          route: AppRoutes.serviceReview,
+          menuKeys: [MenuAccess.caseKey, MenuAccess.job],
+        ),
       ]),
       MenuSectionDef(title: 'สัญญา', items: [
         MenuItemDef(id: 'service-contract', title: 'สัญญาบริการ', subtitle: 'สัญญาและรอบบริการ', icon: NxI.scroll, route: '/fsm/service_contract', menuKeys: [MenuAccess.serviceContract]),
@@ -154,9 +174,11 @@ const kMenuGroups = <MenuGroupDef>[
     sections: [
       MenuSectionDef(title: 'คุยกับลูกค้า', items: [
         MenuItemDef(id: 'mail', title: 'กล่องจดหมาย', subtitle: 'อ่าน เขียน และตอบกลับ', icon: NxI.envelope, route: AppRoutes.mail, menuKeys: [MenuAccess.mailbox]),
+        MenuItemDef(id: 'omni-chat', title: 'Omni Chat', subtitle: 'LINE · Messenger · Telegram', icon: NxI.chatsCircle, route: AppRoutes.omniChat, menuKeys: [MenuAccess.omniChat]),
         MenuItemDef(id: 'call-log', title: 'บันทึกการโทร', subtitle: 'ผลการโทรและงานที่เกี่ยวข้อง', icon: NxI.phoneCall, route: AppRoutes.callLog, menuKeys: [MenuAccess.callLog]),
       ]),
       MenuSectionDef(title: 'คุยในทีม', items: [
+        MenuItemDef(id: 'camp', title: 'แคมป์', subtitle: 'ช่องทีม เธรด และ Canvas แบบ Slack', icon: NxI.hash, route: AppRoutes.campHome, menuKeys: [MenuAccess.camp]),
         MenuItemDef(id: 'chat', title: 'แชททีม', subtitle: 'แชททีมแบบเรียลไทม์', icon: NxI.chatCircle, route: AppRoutes.chatHome, menuKeys: [MenuAccess.chat]),
         MenuItemDef(id: 'comm-ai', title: 'ประวัติ AI การสนทนา', subtitle: 'บทสนทนา เสียง และสรุปจากการโทรและแชท', icon: NxI.sparkle, route: AppRoutes.commAi, menuKeys: [MenuAccess.commAi]),
         MenuItemDef(id: 'comm-ai-insights', title: 'แดชบอร์ดไอแซค การสื่อสาร', subtitle: 'งานค้างจากการคุย ความรู้สึกลูกค้า และหัวข้อที่ถูกพูดถึงบ่อย', icon: NxI.chartBar, route: AppRoutes.commAiInsights, menuKeys: [MenuAccess.commAiInsights]),
@@ -180,6 +202,7 @@ const kMenuGroups = <MenuGroupDef>[
           menuKeys: [MenuAccess.attendance, MenuAccess.leave, MenuAccess.leaveManagement],
         ),
         MenuItemDef(id: 'attendance', title: 'ลงเวลาเข้า-ออก', subtitle: 'เข้างาน / ออกงาน', icon: NxI.clock, route: AppRoutes.attendance, menuKeys: [MenuAccess.attendance]),
+        MenuItemDef(id: 'hr-points', title: 'คะแนนลงเวลา', subtitle: 'คะแนนสะสมและประวัติ', icon: NxI.medal, route: AppRoutes.hrPoints, menuKeys: [MenuAccess.attendance]),
         MenuItemDef(id: 'leave', title: 'ขอลา', subtitle: 'ขอลาและดูสถานะ', icon: NxI.calendarCheck, route: AppRoutes.leaveList, menuKeys: [MenuAccess.leave, MenuAccess.leaveManagement]),
         MenuItemDef(
           id: 'attendance-report',

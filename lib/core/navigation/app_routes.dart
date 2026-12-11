@@ -28,6 +28,9 @@ class AppRoutes {
   static const String whatsNew = '/whats-new';
   static const String devices = '/devices';
   static const String attendance = '/hr/attendance';
+  /// Clock in/out from the phone's widget: `/hr/punch?quick=1`.
+  static const String quickPunch = '/hr/punch';
+  static const String hrPoints = '/hr/points';
   static const String leaveList = '/hr/leave';
   static const String leaveRequest = '/hr/leave/request';
 
@@ -57,6 +60,10 @@ class AppRoutes {
   static const String fieldGallery = '/debug/fields';
   static const String workspaceHome = '/workspace';
   static const String chatHome = '/chat';
+  static const String campHome = '/camp';
+
+  /// A Camp channel / DM, optionally at message [mid].
+  static String campRoom(String id, {String? mid}) => Uri(path: '/camp/$id', queryParameters: mid == null || mid.isEmpty ? null : {'mid': mid}).toString();
   static const String aiChat = '/ai';
   static String aiShared(String token) => '/share/ai/${Uri.encodeComponent(token)}';
 
@@ -96,6 +103,18 @@ class AppRoutes {
   static const String approvals = '/approvals';
   static const String commerce = '/commerce';
   static const String callLog = '/call-log';
+
+  /// Reports & dashboards hub (`?tab=saved` opens saved reports).
+  static const String reports = '/reports';
+  static const String reportsSaved = '/reports?tab=saved';
+  static String savedReport(String id) => '/reports/saved/$id';
+
+  /// Deals as a Kanban board.
+  static const String dealPipeline = '/deal-pipeline';
+
+  /// Case & job reviews: follow-up / QA queue (`?view=follow_up|qa_pending|qa_fix`).
+  static const String serviceReview = '/service-review';
+  static const String leadRegister = '/lead-register';
   static const String commAi = '/comm-ai';
   static const String commAiSettings = '/comm-ai/settings';
   static const String commAiInsights = '/comm-ai/insights';
@@ -118,12 +137,10 @@ class AppRoutes {
   static String job(String id) => '/jobs/$id';
   static String board(String id) => '/workspace/$id';
   static String task(String boardId, String taskId) => '/workspace/$boardId/$taskId';
-  /// A chat room; [messageId] scrolls to that message, [threadRootId] opens its thread.
-  static String chatRoom(String id, {String? messageId, String? threadRootId}) {
-    final q = {
-      if (messageId != null && messageId.isNotEmpty) 'mid': messageId,
-      if (threadRootId != null && threadRootId.isNotEmpty) 'thread': threadRootId,
-    };
-    return q.isEmpty ? '/chat/$id' : Uri(path: '/chat/$id', queryParameters: q).toString();
-  }
+  static String chatRoom(String id) => '/chat/$id';
+
+  /// Omni Chat (customer chats): inbox, one conversation, channels.
+  static const String omniChat = '/omni-chat';
+  static const String omniChannels = '/omni-chat/channels';
+  static String omniConversation(String id) => '/omni-chat/${Uri.encodeComponent(id)}';
 }

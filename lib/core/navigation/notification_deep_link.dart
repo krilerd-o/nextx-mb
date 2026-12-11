@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import '../entity_modules.dart';
+import '../omni/omni.dart';
 import 'app_routes.dart';
 
 const _workspaceReserved = {
@@ -53,13 +56,18 @@ String? notificationTab(String? extra) {
   if (e.startsWith('quotation_approv') || e == 'quotation_rejected') return 'approval';
   if (e.startsWith('quotation_customer') || e.startsWith('job_') || e == 'job_from_quotation') return 'summary';
   if (e == 'comment_mention') return 'comments';
+  // review_low_score / review_qa_fix / review_overdue: the record's review section.
+  if (e.startsWith('review_')) return 'review';
   return null;
 }
 
 /// `?tab=comments&comment=<id>` for links to a record comment (web `section=comments&comment=`).
+/// `?section=review` (review notifications) → `?tab=review`: the record opens
+/// scrolled to its review card.
 String _commentQuery(Uri? uri) {
   if (uri == null) return '';
   final section = uri.queryParameters['section'] ?? uri.queryParameters['tab'];
+  if (section == 'review') return '?tab=review';
   final comment = uri.queryParameters['comment'];
   final hasComment = comment != null && comment.isNotEmpty;
   if (section != 'comments' && !hasComment) return '';
@@ -149,7 +157,8 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     }
     id ??= (open != null && open.isNotEmpty) ? open : linkId;
     final q = _commentQuery(uri);
-    if (module == 'activity' && q.isNotEmpty && id != null && id.isNotEmpty) return '${AppRoutes.activity(id)}$q';
+    // Activities open in the calendar's activity screen (approval results, mentions, shares).
+    if (module == 'activity' && id != null && id.isNotEmpty) return '${AppRoutes.activity(id)}$q';
     if (EntityModules.isFsm(module)) {
       if (id != null && id.isNotEmpty) return '${AppRoutes.fsmRecord(module, id)}$q';
       return AppRoutes.fsmModule(module);
@@ -159,6 +168,10 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   }
 
   if (segs.isNotEmpty && segs.first == 'calendar') {
+    // "X shared their calendar": link_id is the owner's user id, not an activity → open the calendar.
+    if ((uri?.queryParameters['show_person'] ?? '').isNotEmpty && segs.length < 2 && (open == null || open.isEmpty)) {
+      return AppRoutes.calendar;
+    }
     final id = segs.length >= 2 ? segs[1] : (open ?? linkId);
     if (id != null && id.isNotEmpty) return '${AppRoutes.activity(id)}${_commentQuery(uri)}';
     return AppRoutes.calendar;
@@ -169,7 +182,9 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
       return AppRoutes.board(segs[2]);
     }
     if (segs.length >= 3 && segs[1] == 'item') {
-      return AppRoutes.workspaceHome;
+      // `/workspace/item/<CODE-12>`: the board route resolves the slug to the item.
+      final slug = parseWorkspaceItemSlug(segs[2]);
+      return slug != null ? AppRoutes.board(slug.value) : AppRoutes.workspaceHome;
     }
     if (segs.length >= 2 && segs[1] == 'all-space') {
       if (segs.length >= 3) {
@@ -197,6 +212,7 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     if (segs.length >= 2 && segs[1] == 'leave-management') return AppRoutes.leave(tab: 'approve', id: id);
     if (segs.length >= 2 && segs[1] == 'leave') return AppRoutes.leave(tab: 'mine', id: id);
     if (segs.length >= 2 && segs[1] == 'attendance-report') return AppRoutes.attendanceReport;
+    if (segs.length >= 2 && segs[1] == 'points') return AppRoutes.hrPoints;
     return AppRoutes.attendance;
   }
 
@@ -213,13 +229,25 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
         return AppRoutes.commerce;
       case 'mailbox':
         return AppRoutes.mail;
+      case 'social-platform':
+      case 'omni-chat':
+        // Before the "chat" fallback below (which would open team chat).
+        return uri == null ? AppRoutes.omniChat : omniRouteFromWeb(uri, linkId: linkId);
       case 'approvals':
         return AppRoutes.approvals;
       case 'call-log':
         return uri == null ? AppRoutes.callLog : '${AppRoutes.callLog}${uri.hasQuery ? '?${uri.query}' : ''}';
       case 'analytics-reports':
+      case 'analytics-report':
+        // `/analytics-reports/<id>` → run that report; else the saved-report list.
+        if (segs.length >= 2 && int.tryParse(segs[1]) != null) return AppRoutes.savedReport(segs[1]);
+        if (segs.length >= 3 && segs[1] == 'report' && int.tryParse(segs[2]) != null) return AppRoutes.savedReport(segs[2]);
+        return AppRoutes.reportsSaved;
       case 'customize-reports':
-        return AppRoutes.notifications;
+        return AppRoutes.reportsSaved;
+      case 'sales-dashboard':
+      case 'service-dashboard':
+        return AppRoutes.reports;
       case 'settings':
         if (segs.length >= 2 && segs[1] == 'comm-ai') return AppRoutes.commAiSettings;
         if (segs.length >= 2 && segs[1] == 'lead-scoring') return AppRoutes.crmModule('lead');
@@ -236,12 +264,14 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   // Chat: the `room` of the url first (it is always the room), then the record id.
   final room = uri?.queryParameters['room'];
   final chatId = (room != null && room.isNotEmpty) ? room : linkId;
-  if ((path.contains('chat') || path.contains('camp') || path.contains('community-chat')) &&
+  // Camp links open in Camp (channel tools, threads in Camp) at the message.
+  if (path.contains('camp') && chatId != null && chatId.isNotEmpty) {
+    return AppRoutes.campRoom(chatId, mid: uri?.queryParameters['mid'] ?? uri?.queryParameters['message']);
+  }
+  if ((path.contains('chat') || path.contains('community-chat')) &&
       chatId != null &&
       chatId.isNotEmpty) {
-    final mid = uri?.queryParameters['mid'];
-    final thread = uri?.queryParameters['thread'];
-    return AppRoutes.chatRoom(chatId, messageId: room != null && room.isNotEmpty ? mid : null, threadRootId: room != null && room.isNotEmpty ? thread : null);
+    return AppRoutes.chatRoom(chatId);
   }
   if (path.contains('hr')) return AppRoutes.attendance;
   if (path.contains('chat') || path.contains('camp') || path.contains('community-chat')) {
@@ -255,6 +285,8 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
       path.startsWith('/chat/')) {
     return uri == null ? path : '${uri.path}${uri.hasQuery ? '?${uri.query}' : ''}';
   }
+  // Web-only pages with no screen in the app (user transfer → /business/<id>): the notification list.
+  if (path.startsWith('/business')) return AppRoutes.notifications;
   if (path.startsWith('/')) return path;
   return AppRoutes.notifications;
 }
@@ -353,7 +385,24 @@ String? notificationDeepLinkFromData(Map<String, dynamic> data) {
   final ann = announcementIdOf(url);
   if (ann != null) return AppRoutes.announcement(ann, notificationId: s('notification_id'));
   if (url.isEmpty && id == null) return byEvent ?? AppRoutes.notificationsOf(s('notification_id'));
-  final route = notificationDeepLink(url, linkId: id, extra: s('extra') ?? s('link_extra'));
+  final route = notificationDeepLink(url, linkId: id, extra: s('extra') ?? s('link_extra') ?? s('kind') ?? _metaKind(data['meta']));
   // No screen for it in the app (e.g. a report on the web): open the notification itself.
   return route == AppRoutes.notifications ? AppRoutes.notificationsOf(s('notification_id')) : route;
+}
+
+/// `meta.kind` of a push whose `meta` came as a map or a JSON string.
+String? _metaKind(Object? meta) {
+  Object? m = meta;
+  if (m is String && m.trim().startsWith('{')) {
+    try {
+      m = jsonDecode(m);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (m is Map) {
+    final k = m['kind']?.toString().trim();
+    return k == null || k.isEmpty ? null : k;
+  }
+  return null;
 }

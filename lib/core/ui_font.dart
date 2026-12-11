@@ -14,7 +14,7 @@ class UiFont {
   final String label;
 }
 
-const String kDefaultUiFontId = 'google_sans';
+const String kDefaultUiFontId = 'bai_jamjuree';
 
 const List<UiFont> kUiFonts = [
   UiFont('google_sans', 'GoogleSans', 'Google Sans'),
@@ -25,7 +25,7 @@ const List<UiFont> kUiFonts = [
   UiFont('maitree', 'Maitree', 'Maitree'),
 ];
 
-/// Known id or the default (Google Sans).
+/// Known id or the default (Bai Jamjuree).
 String resolveUiFontId(String? id) =>
     kUiFonts.any((f) => f.id == id) ? id! : kDefaultUiFontId;
 

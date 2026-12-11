@@ -21,7 +21,8 @@ void main() {
     final side = t.chipTheme.side!;
     expect(side.color, isNot(Colors.transparent));
     expect(side.width, greaterThan(0), reason: 'hairline outline makes the pill shape visible');
-    expect(_contrast(t.chipTheme.selectedColor!, Colors.white), greaterThan(3), reason: 'selected = solid accent, white text');
+    expect(_contrast(t.chipTheme.selectedColor!, t.chipTheme.secondaryLabelStyle!.color!), greaterThan(3), reason: 'selected = solid accent, readable text');
+    expect(t.chipTheme.checkmarkColor, t.chipTheme.secondaryLabelStyle!.color);
   });
 
   test('full blur ramps in small even steps (no visible bands)', () {

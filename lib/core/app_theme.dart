@@ -9,7 +9,8 @@ import 'ui_font.dart';
 class AppTheme {
   AppTheme._();
 
-  static const Color primary = Color(0xFF6366F1);
+  /// Default accent: the deep navy of the app icon — AppConfig.accentOptions[0].
+  static const Color primary = Color(0xFF16137E);
 
   static const Color ink = Color(0xFF1C1C1E);
   static const Color inkSecondary = Color(0xFF6B7280);
@@ -26,7 +27,7 @@ class AppTheme {
 
   /// Default app font family (pubspec `fonts:`); the user can pick another
   /// one (see ui_font.dart) — read it from `Theme.of(context)`.
-  static const String fontFamily = 'GoogleSans';
+  static const String fontFamily = 'BaiJamjuree';
 
   static const double radius = 16;
   static const double cardRadius = 20;
@@ -43,18 +44,74 @@ class AppTheme {
     return _cache[key] ??= _build(brightness: brightness, accent: accent, family: family);
   }
 
+  /// Text / icon colour on a filled [bg]: white on deep colours; on light ones
+  /// (pastel accents, yellow) a deep shade of [bg] itself, so the label matches
+  /// the fill (brown on peach, green on mint) instead of flat black.
+  static Color onColor(Color bg) {
+    final white = contrast(bg, Colors.white);
+    // White reads well down to ~3:1 on buttons (bold labels); below that a deep shade.
+    if (white >= 3.0) return Colors.white;
+    return deepShade(bg, 4.5);
+  }
+
+  /// [c] lightened (same hue, saturation kept — a clear blue, not lavender)
+  /// until it reaches 3:1 against the dark page.
+  static Color liftForDark(Color c) {
+    if (contrast(c, _darkSurface) >= 3.0) return c;
+    final hsl = HSLColor.fromColor(c);
+    for (var l = hsl.lightness + 0.02; l < 0.9; l += 0.02) {
+      final lifted = hsl.withLightness(l).toColor();
+      if (contrast(lifted, _darkSurface) >= 3.0) return lifted;
+    }
+    return c;
+  }
+
+  /// [c] darkened just until it reaches [ratio] contrast against [c] itself.
+  static Color deepShade(Color c, double ratio) {
+    for (var t = 0.5; t < 0.95; t += 0.05) {
+      final d = Color.lerp(c, Colors.black, t)!;
+      if (contrast(d, c) >= ratio) return d;
+    }
+    return ink;
+  }
+
+  /// WCAG contrast ratio of two colours (1–21).
+  static double contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
   static ThemeData _build({required Brightness brightness, Color? accent, required String family}) {
-    final primaryColor = accent ?? primary;
     final isDark = brightness == Brightness.dark;
+    // Dark mode: a very deep accent (the default navy, slate) would vanish on the
+    // near-black page — lift it toward white, same hue, until it stands out.
+    final primaryColor = isDark ? liftForDark(accent ?? primary) : (accent ?? primary);
+    final onPrimaryColor = onColor(primaryColor);
     final container = isDark
         ? Color.lerp(primaryColor, _darkVariant, 0.55)!
         : Color.lerp(primaryColor, Colors.white, 0.86)!;
+    // Text on the tinted container: a deep shade in light mode, a pale tint in dark mode.
+    final onContainer = isDark ? Color.lerp(primaryColor, Colors.white, 0.85)! : Color.lerp(primaryColor, Colors.black, 0.6)!;
     final scheme = isDark
         ? ColorScheme.dark(
             primary: primaryColor,
-            onPrimary: Colors.white,
+            onPrimary: onPrimaryColor,
             primaryContainer: container,
+            onPrimaryContainer: onContainer,
             secondary: primaryColor,
+            // ColorScheme.dark leaves these black: black text / icons on indigo or red.
+            onSecondary: onPrimaryColor,
+            secondaryContainer: container,
+            onSecondaryContainer: onContainer,
+            tertiary: primaryColor,
+            onTertiary: onPrimaryColor,
+            tertiaryContainer: container,
+            onTertiaryContainer: onContainer,
+            error: const Color(0xFFF87171),
+            onError: ink,
+            errorContainer: const Color(0xFF5C1A22),
+            onErrorContainer: const Color(0xFFFFDAD9),
             surface: _darkSurface,
             onSurface: _darkOn,
             surfaceContainerHighest: _darkVariant,
@@ -64,14 +121,24 @@ class AppTheme {
           )
         : ColorScheme.light(
             primary: primaryColor,
-            onPrimary: Colors.white,
+            onPrimary: onPrimaryColor,
             primaryContainer: container,
             // ColorScheme.light defaults this to onPrimary (white) — unreadable
             // on the pale container (tip banners, avatar chips). Use a deep
             // shade of the accent instead.
-            onPrimaryContainer: Color.lerp(primaryColor, Colors.black, 0.6)!,
+            onPrimaryContainer: onContainer,
             secondary: primaryColor,
-            onSecondary: Colors.white,
+            onSecondary: onPrimaryColor,
+            // Tonal buttons (IconButton.filledTonal, FilledButton.tonal) were solid accent
+            // with a same-colour icon: the icon sank. A real pale container instead.
+            secondaryContainer: container,
+            onSecondaryContainer: onContainer,
+            tertiary: primaryColor,
+            onTertiary: onPrimaryColor,
+            tertiaryContainer: container,
+            onTertiaryContainer: onContainer,
+            errorContainer: const Color(0xFFFDE8EA),
+            onErrorContainer: const Color(0xFF8C0016),
             surface: lightCard,
             onSurface: ink,
             surfaceContainerHighest: lightBg,
@@ -88,7 +155,7 @@ class AppTheme {
       scaffold: scaffold,
       card: cardColor,
       cta: primaryColor,
-      onCta: Colors.white,
+      onCta: onPrimaryColor,
       atmosphere: NxAtmosphereTokens(top: scaffold, mid: scaffold, bottom: scaffold, cardElevated: cardColor),
     );
   }
@@ -146,22 +213,19 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cardRadius)),
         clipBehavior: Clip.antiAlias,
       ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          elevation: 0,
-          backgroundColor: cta,
-          foregroundColor: onCta,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-        ),
-      ),
-      // Dark mode: the accent as *text* (text buttons, links) is lifted toward white so it
-      // stays readable (WCAG AA) on the near-black surfaces; fills keep the accent itself.
-      textButtonTheme: isDark
-          ? TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: Color.lerp(scheme.primary, Colors.white, 0.4)))
-          : null,
+      // Buttons read as buttons: one height (48), a rounded-rect shape, a soft
+      // accent-tinted lift that sinks when pressed. No colours on FilledButton:
+      // they would also apply to FilledButton.tonal (pale container).
+      filledButtonTheme: FilledButtonThemeData(style: _filledStyle(scheme, isDark, family)),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: _outlinedStyle(scheme, card, isDark, family)),
+      textButtonTheme: TextButtonThemeData(style: _textStyle(scheme, isDark, family)),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: _outlinedStyle(scheme, card, isDark, family)),
+      segmentedButtonTheme: SegmentedButtonThemeData(style: _segmentedStyle(scheme, card, isDark, family)),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        elevation: 3,
+        elevation: 4,
+        focusElevation: 4,
+        hoverElevation: 6,
+        highlightElevation: 1,
         backgroundColor: cta,
         foregroundColor: onCta,
         shape: const CircleBorder(),
@@ -193,32 +257,31 @@ class AppTheme {
         shape: const StadiumBorder(),
         backgroundColor: isDark ? const Color(0xFF2A2B36) : const Color(0xFFF2F2F7),
         selectedColor: scheme.primary,
-        checkmarkColor: Colors.white,
+        // White on deep accents, ink on pastels (the default peach included).
+        checkmarkColor: scheme.onPrimary,
+        // Selected chips sit on the accent fill: their label follows onPrimary
+        // (FilterChip / InputChip read this, not secondaryLabelStyle).
         labelStyle: TextStyle(
           fontFamily: family,
           fontFamilyFallback: fallback,
           fontWeight: FontWeight.w500,
-          color: isDark ? _darkOn : ink,
+          color: WidgetStateColor.resolveWith((states) => states.contains(WidgetState.disabled)
+              ? (isDark ? _darkOn : ink).withValues(alpha: 0.38)
+              : states.contains(WidgetState.selected)
+                  ? scheme.onPrimary
+                  : (isDark ? _darkOn : ink)),
         ),
         secondaryLabelStyle: TextStyle(
           fontFamily: family,
           fontFamilyFallback: fallback,
           fontWeight: FontWeight.w500,
-          color: Colors.white,
+          color: scheme.onPrimary,
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         elevation: 0,
         height: 64,
         indicatorColor: Colors.transparent,
-        // With no indicator pill the selected icon must carry the accent itself (the M3
-        // default, onSecondaryContainer, was invisible on the bar).
-        iconTheme: WidgetStateProperty.resolveWith(
-          (states) => IconThemeData(
-            size: 24,
-            color: states.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant,
-          ),
-        ),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
@@ -245,6 +308,145 @@ class AppTheme {
       ),
       extensions: [atmosphere],
     );
+  }
+
+  /// Button corner radius (rounded rect, not a pill) and height.
+  static const double buttonRadius = 14;
+  static const double buttonHeight = 48;
+
+  static const _buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(buttonRadius)));
+  static const _buttonPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 12);
+
+  /// Lift that drops when the button is pressed or disabled.
+  static WidgetStateProperty<double> _lift(double rest) => WidgetStateProperty.resolveWith((s) {
+        if (s.contains(WidgetState.disabled) || s.contains(WidgetState.pressed)) return 0;
+        if (s.contains(WidgetState.hovered)) return rest + 1;
+        return rest;
+      });
+
+  static TextStyle _label(String family) => TextStyle(
+        fontFamily: family,
+        fontFamilyFallback: uiFontFallback(family),
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.1,
+      );
+
+  static ButtonStyle _filledStyle(ColorScheme cs, bool isDark, String family) => ButtonStyle(
+        // Disabled = a faded tint of the accent, not a flat grey slab.
+        backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
+            ? (isDark ? Color.lerp(cs.primary, _darkVariant, 0.84)! : Color.lerp(cs.primary, Colors.white, 0.8)!)
+            : null),
+        foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
+            ? (isDark ? Color.lerp(cs.primary, Colors.white, 0.5)!.withValues(alpha: 0.6) : cs.onPrimaryContainer.withValues(alpha: 0.55))
+            : null),
+        // Lit from above: a light sheen over whatever fill the button has.
+        backgroundBuilder: _sheen,
+        minimumSize: const WidgetStatePropertyAll(Size(64, buttonHeight)),
+        padding: const WidgetStatePropertyAll(_buttonPadding),
+        shape: const WidgetStatePropertyAll(_buttonShape),
+        textStyle: WidgetStatePropertyAll(_label(family)),
+        elevation: _lift(isDark ? 2 : 3),
+        // Accent-tinted glow under the button instead of a grey drop shadow.
+        shadowColor: WidgetStatePropertyAll(isDark ? Colors.black : cs.primary.withValues(alpha: 0.55)),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        animationDuration: const Duration(milliseconds: 120),
+      );
+
+  /// Secondary button: a raised surface faintly tinted with the accent, an
+  /// accent-tinted border and a deep accent label, so it matches the theme.
+  static ButtonStyle _outlinedStyle(ColorScheme cs, Color card, bool isDark, String family) {
+    final border = isDark ? Color.lerp(cs.primary, _darkVariant, 0.55)! : Color.lerp(cs.primary, Colors.white, 0.6)!;
+    final fill = isDark
+        ? Color.alphaBlend(cs.primary.withValues(alpha: 0.10), const Color(0xFF262732))
+        : Color.alphaBlend(cs.primary.withValues(alpha: 0.05), card);
+    final label = _accentText(cs, isDark);
+    final off = cs.onSurface.withValues(alpha: 0.38);
+    return ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(64, buttonHeight)),
+      padding: const WidgetStatePropertyAll(_buttonPadding),
+      shape: const WidgetStatePropertyAll(_buttonShape),
+      textStyle: WidgetStatePropertyAll(_label(family)),
+      backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? fill.withValues(alpha: 0.6) : fill),
+      foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? off : label),
+      iconColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? off : label),
+      side: WidgetStateProperty.resolveWith(
+        (s) => BorderSide(color: s.contains(WidgetState.disabled) ? cs.outlineVariant : border),
+      ),
+      elevation: _lift(1),
+      shadowColor: WidgetStatePropertyAll(isDark ? Colors.black.withValues(alpha: 0.6) : cs.primary.withValues(alpha: 0.25)),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      animationDuration: const Duration(milliseconds: 120),
+    );
+  }
+
+  /// Link-style button: accent text deep enough to read on white (the pastel
+  /// default accent alone is ~2:1 on white).
+  static ButtonStyle _textStyle(ColorScheme cs, bool isDark, String family) => ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(48, 40)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+        shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12)))),
+        textStyle: WidgetStatePropertyAll(_label(family)),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.disabled) ? cs.onSurface.withValues(alpha: 0.38) : _accentText(cs, isDark),
+        ),
+      );
+
+  /// Selected segment = the pale accent container with a deep accent label
+  /// (not a solid block); the others are plain with an accent-tinted border.
+  static ButtonStyle _segmentedStyle(ColorScheme cs, Color card, bool isDark, String family) {
+    final border = isDark ? Color.lerp(cs.primary, _darkVariant, 0.55)! : Color.lerp(cs.primary, Colors.white, 0.6)!;
+    return ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
+      shape: const WidgetStatePropertyAll(_buttonShape),
+      textStyle: WidgetStatePropertyAll(_label(family).copyWith(fontSize: 14)),
+      backgroundColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? cs.primaryContainer : (isDark ? const Color(0xFF262732) : card),
+      ),
+      foregroundColor: WidgetStateProperty.resolveWith((s) {
+        if (s.contains(WidgetState.disabled)) return cs.onSurface.withValues(alpha: 0.38);
+        return s.contains(WidgetState.selected) ? cs.onPrimaryContainer : cs.onSurfaceVariant;
+      }),
+      iconColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? cs.onPrimaryContainer : cs.onSurfaceVariant),
+      side: WidgetStatePropertyAll(BorderSide(color: border)),
+    );
+  }
+
+  /// Top-lit sheen for filled buttons; works on any fill colour (accent, tonal, red).
+  static Widget _sheen(BuildContext context, Set<WidgetState> states, Widget? child) {
+    if (states.contains(WidgetState.disabled)) return child ?? const SizedBox.shrink();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // The button does not clip its background: cut the sheen to the button's own shape.
+    final shape = context.findAncestorWidgetOfExactType<Material>()?.shape ?? _buttonShape;
+    return ClipPath(
+      clipper: ShapeBorderClipper(shape: shape, textDirection: Directionality.maybeOf(context)),
+      child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: dark ? 0.12 : 0.22),
+            Colors.white.withValues(alpha: 0),
+            Colors.black.withValues(alpha: dark ? 0.10 : 0.06),
+          ],
+          stops: const [0, 0.55, 1],
+        ),
+      ),
+      child: child,
+      ),
+    );
+  }
+
+  /// Accent used as text on the page background: darkened in light mode when
+  /// the accent itself is too pale to read on white.
+  static Color _accentText(ColorScheme cs, bool isDark) {
+    if (isDark) return Color.lerp(cs.primary, Colors.white, 0.15)!;
+    var c = cs.primary;
+    for (var t = 0.1; contrast(c, Colors.white) < 3.6 && t <= 0.6; t += 0.1) {
+      c = Color.lerp(cs.primary, Colors.black, t)!;
+    }
+    return c;
   }
 
   static TextTheme _uiText(ColorScheme scheme, String family) {
@@ -317,5 +519,22 @@ class NxAtmosphereTokens extends ThemeExtension<NxAtmosphereTokens> {
       bottom: Color.lerp(bottom, other.bottom, t)!,
       cardElevated: Color.lerp(cardElevated, other.cardElevated, t)!,
     );
+  }
+}
+
+/// The accent as text / icon on the page or a card: lightened in dark mode
+/// (a deep navy would sink into the near-black surface) and darkened in light
+/// mode for pale accents, until it reads at [ratio]:1.
+extension NxAccentInk on ColorScheme {
+  // Dark mode aims higher (6:1) so it still reads on raised cards / bubbles.
+  Color get accentInk => accentOn(surface, ratio: brightness == Brightness.dark ? 6.0 : 4.5);
+
+  Color accentOn(Color bg, {double ratio = 4.5}) {
+    var c = primary;
+    final dark = brightness == Brightness.dark;
+    for (var t = 0.1; AppTheme.contrast(c, bg) < ratio && t <= 0.8; t += 0.1) {
+      c = Color.lerp(primary, dark ? Colors.white : Colors.black, t)!;
+    }
+    return c;
   }
 }
