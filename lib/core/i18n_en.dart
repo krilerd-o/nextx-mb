@@ -801,6 +801,7 @@ const Map<String, String> enStrings = {
   'ข้อความเดิมจะแนบท้ายอัตโนมัติ': 'The original message will be attached automatically',
   'ค้นหาผู้รับ': 'Search recipients',
   'ไม่พบผู้ใช้': 'No users found',
+  'ค้นหาผู้ใช้ไม่สำเร็จ': 'Couldn’t search for people',
   'กล่องเข้า': 'Inbox',
   'ฉบับร่าง': 'Drafts',
   'ถังขยะ': 'Trash',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -169,30 +171,87 @@ Future<List<Map<String, dynamic>>> showChatUserPicker(BuildContext context, {req
     return const [];
   }
   if (!context.mounted) return const [];
-  final picked = await showChatSheet<List<Map<String, dynamic>>>(context, (ctx) => ChatUserPickerSheet(users: users, multi: multi, title: title));
+  final picked = await showChatSheet<List<Map<String, dynamic>>>(context, (ctx) => ChatUserPickerSheet(users: users, multi: multi, title: title, exclude: {...exclude, ?me}, api: config.apiClient));
   return picked ?? const [];
 }
 
 class ChatUserPickerSheet extends StatefulWidget {
-  const ChatUserPickerSheet({super.key, required this.users, required this.multi, this.title});
+  const ChatUserPickerSheet({super.key, required this.users, required this.multi, this.title, this.exclude = const {}, this.api});
   final List<Map<String, dynamic>> users;
   final bool multi;
   final String? title;
+
+  /// Ids never offered (me, current members) — also applied to people found on the server.
+  final Set<String> exclude;
+
+  /// Asks the server for people the loaded list does not have (big companies load only the first 500).
+  final ApiClient? api;
 
   @override
   State<ChatUserPickerSheet> createState() => _ChatUserPickerSheetState();
 }
 
 class _ChatUserPickerSheetState extends State<ChatUserPickerSheet> {
-  final Set<String> _picked = {};
-  var _needle = '';
+  /// Picked people by id (kept when the search text changes, also people found on the server).
+  final Map<String, Map<String, dynamic>> _picked = {};
+  final Set<String> _asked = {};
+  late List<Map<String, dynamic>> _users = widget.users;
+  var _text = '';
+  var _words = const <String>[];
+
+  /// Word waiting for / being asked of the server (shows the progress bar instead of "not found").
+  String? _pending;
+
+  /// Word whose server search failed (shows an error with "retry" instead of "not found").
+  String? _failed;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  bool _matches(Map<String, dynamic> u) => chatUserMatchesWords(u, _words, name: userDisplayName(u), email: userEmail(u));
+
+  /// Filters the loaded list; when it answers poorly, asks the server (300 ms after typing stops, once per word).
+  void _onChanged(String v) {
+    final q = chatRemoteUserQuery(v);
+    setState(() {
+      _text = v;
+      _words = chatUserSearchWords(v);
+      if (_failed != q) _failed = null;
+    });
+    if (q.isNotEmpty && q == _pending) return; // already on its way
+    _timer?.cancel();
+    final api = widget.api;
+    if (api == null || q.isEmpty || _asked.contains(q) || !chatShouldAskServerForUsers(q, _users.where(_matches).length)) {
+      if (_pending != null) setState(() => _pending = null);
+      return;
+    }
+    setState(() {
+      _pending = q;
+      _failed = null;
+    });
+    _timer = Timer(const Duration(milliseconds: 300), () async {
+      _asked.add(q);
+      try {
+        final found = await api.getUsers(q: q, limit: 20);
+        if (!mounted) return;
+        final fresh = [for (final u in found) if (u['id'] != null && !widget.exclude.contains('${u['id']}')) u];
+        setState(() => _users = chatMergeUsers(_users, fresh));
+      } catch (_) {
+        _asked.remove(q); // ask again on retry
+        if (mounted && _pending == q) setState(() => _failed = q);
+      } finally {
+        if (mounted && _pending == q) setState(() => _pending = null);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final filtered = widget.users.where((u) {
-      if (_needle.isEmpty) return true;
-      return userDisplayName(u).toLowerCase().contains(_needle) || (userEmail(u) ?? '').toLowerCase().contains(_needle);
-    }).toList();
+    final filtered = _users.where(_matches).toList();
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
@@ -205,11 +264,21 @@ class _ChatUserPickerSheetState extends State<ChatUserPickerSheet> {
               key: const ValueKey('chat-user-search'),
               autofocus: !widget.multi,
               decoration: InputDecoration(hintText: tr(widget.multi ? 'ค้นหาสมาชิก' : 'ค้นหาคนที่จะแชท'), prefixIcon: const Icon(NxI.magnifyingGlass), isDense: true),
-              onChanged: (v) => setState(() => _needle = v.trim().toLowerCase()),
+              onChanged: _onChanged,
             ),
           ),
+          if (_pending != null) const LinearProgressIndicator(key: ValueKey('chat-user-searching'), minHeight: 2),
           Expanded(
-            child: ListView.builder(
+            child: filtered.isEmpty && _pending == null
+                ? Center(
+                    child: _failed != null
+                        ? Column(mainAxisSize: MainAxisSize.min, children: [
+                            Text(tr('ค้นหาผู้ใช้ไม่สำเร็จ'), key: const ValueKey('chat-user-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                            TextButton(key: const ValueKey('chat-user-retry'), onPressed: () => _onChanged(_text), child: Text(tr('ลองใหม่'))),
+                          ])
+                        : Text(tr('ไม่พบผู้ใช้'), key: const ValueKey('chat-user-empty'), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  )
+                : ListView.builder(
               itemCount: filtered.length,
               itemBuilder: (_, i) {
                 final u = filtered[i];
@@ -226,11 +295,11 @@ class _ChatUserPickerSheetState extends State<ChatUserPickerSheet> {
                 }
                 return CheckboxListTile(
                   key: ValueKey('chat-user-$id'),
-                  value: _picked.contains(id),
+                  value: _picked.containsKey(id),
                   secondary: leading,
                   title: Text(userDisplayName(u)),
                   subtitle: Text(userEmail(u) ?? ''),
-                  onChanged: (v) => setState(() => v == true ? _picked.add(id) : _picked.remove(id)),
+                  onChanged: (v) => setState(() => v == true ? _picked[id] = u : _picked.remove(id)),
                 );
               },
             ),
@@ -242,7 +311,7 @@ class _ChatUserPickerSheetState extends State<ChatUserPickerSheet> {
                 width: double.infinity,
                 child: FilledButton(
                   key: const ValueKey('chat-user-next'),
-                  onPressed: _picked.isEmpty ? null : () => Navigator.pop(context, [for (final u in widget.users) if (_picked.contains('${u['id']}')) u]),
+                  onPressed: _picked.isEmpty ? null : () => Navigator.pop(context, _picked.values.toList()),
                   child: Text(tr('ถัดไป (${_picked.length} คน)')),
                 ),
               ),

@@ -337,7 +337,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _load({String? focus}) async {
     focus ??= widget.focusMessageId;
     try {
+      final token = _api.ensureChatFileToken(); // file links need it when the server requires one
       final page = await _api.getChatMessageWindow(_id, limit: _page, threadRoot: _threadId, focusMessageId: focus);
+      await token;
       if (!mounted) return;
       setState(() {
         _messages = page.items;

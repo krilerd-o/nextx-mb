@@ -118,7 +118,8 @@ class _ChatNetworkImageState extends State<ChatNetworkImage> {
       return ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Center(child: Icon(NxI.image)));
     }
     return Image(
-      image: ResizeImage(CachedNetworkImageProvider(widget.urls[_i]), width: 720, policy: ResizeImagePolicy.fit),
+      // cache by the file, not the short-lived `ft` token
+      image: ResizeImage(CachedNetworkImageProvider(widget.urls[_i], cacheKey: widget.urls[_i].replaceFirst(RegExp(r'[?&]ft=[^&]*'), '')), width: 720, policy: ResizeImagePolicy.fit),
       key: ValueKey(widget.urls[_i]),
       fit: widget.fit,
       errorBuilder: (_, _, _) {

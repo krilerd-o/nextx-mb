@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
@@ -2575,13 +2576,42 @@ class ApiClient {
 
   /// Candidate URLs for a chat file: static `/uploads/...` first, then the
   /// web app's `/api/chat/upload/...` route (`buildChatFileUrl` in NEXTX).
+  /// When the server requires a file token (CHAT_FILE_AUTH_REQUIRED=1, see [ensureChatFileToken]),
+  /// `/api/chat/upload/...?ft=<token>` comes first: images and players cannot send the Bearer header.
   List<String> chatFileUrls(String? filePath) {
     final p = (filePath ?? '').trim().replaceFirst(RegExp(r'^/+'), '').replaceFirst(RegExp(r'^uploads/+', caseSensitive: false), '');
     if (p.isEmpty) return const [];
     if (p.startsWith('http://') || p.startsWith('https://')) return [p];
     final base = _dio.options.baseUrl.replaceAll(RegExp(r'/+$'), '');
     final enc = p.split('/').map(Uri.encodeComponent).join('/');
+    final ft = _chatFileToken;
+    if (ft != null && p.toLowerCase().startsWith('chat/')) {
+      if (ft.expiresAt.isBefore(DateTime.now().add(const Duration(hours: 1)))) unawaited(ensureChatFileToken());
+      return ['$base/api/chat/upload/$enc?ft=${Uri.encodeQueryComponent(ft.token)}', '$base/uploads/$enc'];
+    }
     return ['$base/uploads/$enc', '$base/api/chat/upload/$enc'];
+  }
+
+  ({String token, DateTime expiresAt})? _chatFileToken;
+  Future<void>? _chatFileTokenLoading;
+
+  /// `GET /api/chat/file-token` once (again an hour before it expires). Kept only when the server says
+  /// file auth is `required`, so nothing changes where it is off. Never throws (an older server has no route).
+  Future<void> ensureChatFileToken() {
+    final have = _chatFileToken;
+    if (have != null && have.expiresAt.isAfter(DateTime.now().add(const Duration(hours: 1)))) return Future.value();
+    return _chatFileTokenLoading ??= () async {
+      try {
+        final d = _dataMap(await _send('GET', '/api/chat/file-token'));
+        final token = d['token']?.toString() ?? '';
+        final exp = DateTime.tryParse(d['expires_at']?.toString() ?? '');
+        _chatFileToken = d['required'] == true && token.isNotEmpty && exp != null ? (token: token, expiresAt: exp) : null;
+      } catch (_) {
+        // keep what we had
+      } finally {
+        _chatFileTokenLoading = null;
+      }
+    }();
   }
 
   Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file, {ProgressCallback? onProgress, CancelToken? cancel}) async {
