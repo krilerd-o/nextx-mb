@@ -3206,9 +3206,11 @@ class ApiClient {
     return ChatMessagePage.fromData(env['data'], limit: limit);
   }
 
-  /// One message (member only).
-  Future<Map<String, dynamic>> getChatMessage(String roomId, String messageId) async =>
-      _dataMap(await _send('GET', '/api/chat/rooms/$roomId/messages/$messageId'));
+  /// One message (member only). The server answers `{message, room}`.
+  Future<Map<String, dynamic>> getChatMessage(String roomId, String messageId) async {
+    final data = _dataMap(await _send('GET', '/api/chat/rooms/$roomId/messages/$messageId'));
+    return asStringKeyedMap(data['message']) ?? data;
+  }
 
   /// Bytes of a chat attachment (for the in-app viewer).
   Future<List<int>> downloadChatFile(String url) => _downloadBytes(url);

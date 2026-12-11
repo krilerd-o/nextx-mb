@@ -63,14 +63,17 @@ void main() {
       final api = ApiClient()..attachSession(baseUrl: 'http://127.0.0.1:4000', accessToken: token, businessId: '1');
       final stamp = DateTime.now().millisecondsSinceEpoch;
 
-      final sent = [for (var i = 0; i < 4; i++) await api.postChatMessage(room, 'mobile window $stamp #$i')];
+      // more newer messages than the server's window holds (≥ 30, half after the target)
+      final sent = [for (var i = 0; i < 20; i++) await api.postChatMessage(room, 'mobile window $stamp #$i')];
       final mid = '${sent[1]['id']}';
 
       // deep link: the window around an older message
-      final win = await api.getChatMessageWindow(room, focusMessageId: mid, limit: 3);
+      final win = await api.getChatMessageWindow(room, focusMessageId: mid, limit: 30);
       print('[window] focus=$mid → ${win.items.map((m) => m['id']).join(',')} before=${win.hasMoreBefore} after=${win.hasMoreAfter}');
       expect(win.items.any((m) => '${m['id']}' == mid), isTrue);
-      expect(win.hasMoreAfter, isTrue, reason: 'two newer messages exist');
+      expect(win.hasMoreAfter, isTrue, reason: '18 newer messages, the window holds 15 after the target');
+      final rest = await api.getChatMessageWindow(room, after: '${win.items.last['created_at']}', limit: 50);
+      expect(rest.items.map((m) => '${m['id']}'), contains('${sent.last['id']}'), reason: 'paging down reaches the newest');
       expect('${(await api.getChatMessage(room, mid))['id']}', mid);
 
       // mark unread from the 2nd message on
