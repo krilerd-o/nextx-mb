@@ -1,7 +1,7 @@
 // Manual tool (not part of `flutter test`): the app's ApiClient against a local NEXTX backend on MongoDB
 // (Camp / `/api/chat`): people search, sending with client_msg_id, chat file links.
 // QA_TOKEN_FILE=… QA_ROOM=<a room I am in> [QA_PEOPLE_Q=camp] flutter test test_live/camp_mongo_live_test.dart
-// ignore_for_file: avoid_print
+// ignore_for_file: avoid_print, invalid_use_of_visible_for_testing_member
 import 'dart:io';
 
 import 'package:dio/dio.dart';
