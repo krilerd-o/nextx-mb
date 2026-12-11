@@ -2513,9 +2513,10 @@ class ApiClient {
   Future<List<int>> getInspectionPdf(String inspectionId) =>
       _downloadBytes('/api/field-service/inspections/$inspectionId/pdf');
 
-  Future<Map<String, dynamic>> postBoardTask(String boardId, {required String title, String? description}) async {
+  Future<Map<String, dynamic>> postBoardTask(String boardId, {required String title, String? description, String? type}) async {
     return _dataMap(await _send('POST', '/api/boards/$boardId/tasks', data: {
       'title': title,
+      'type': ?type,
       if (description != null) 'description': description,
     }));
   }

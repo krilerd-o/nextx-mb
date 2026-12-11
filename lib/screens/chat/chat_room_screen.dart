@@ -30,6 +30,7 @@ import '../comm_ai/call_summary_bubble.dart';
 import '../comm_ai/chat_summary_sheet.dart';
 import 'room/chat_message_bubble.dart';
 import 'room/chat_room_info_screen.dart';
+import 'room/chat_task_sheet.dart';
 import 'room/chat_v4.dart';
 import 'chat_search_screen.dart';
 import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
@@ -762,7 +763,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (m['deleted_at'] != null) return;
     final mine = isOwnChatMessage(m, _me);
     final text = chatPlainText(m['body']?.toString());
-    final action = await showChatMessageActions(context, mine: mine, pinned: _isPinned(m), hasText: text.isNotEmpty, canThread: !_isThread, canRemind: _v4, canMarkUnread: !_isThread && !mine);
+    final action = await showChatMessageActions(context, mine: mine, pinned: _isPinned(m), hasText: text.isNotEmpty, canThread: !_isThread, canRemind: _v4, canMarkUnread: !_isThread && !mine, canCreateTask: true);
     if (action == null || !mounted) return;
     final id = '${m['id']}';
     switch (action) {
@@ -789,6 +790,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           case ChatActionKind.forward:
             final n = await showChatForwardSheet(context, fromRoomId: _id, message: m);
             if (n != null) _snack('ส่งต่อแล้ว $n ห้อง');
+          case ChatActionKind.createTask:
+            final base = context.read<AppConfig>().apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+            final page = widget.sourceUi == 'camp' ? 'camp' : 'community-chat';
+            final done = await showChatCreateTaskSheet(context, room: _room, message: m, messageLink: '$base/$page?room=$_id&mid=$id', sourceUi: widget.sourceUi);
+            if (done == null || !mounted) return;
+            _snack(done.key.startsWith('#') ? 'สร้างงานแล้ว' : 'สร้างงาน ${done.key} แล้ว');
+            if (done.replied) _refreshLatest();
           case ChatActionKind.pin || ChatActionKind.unpin:
             try {
               await _api.setChatPin(_id, id, pinned: kind == ChatActionKind.pin);

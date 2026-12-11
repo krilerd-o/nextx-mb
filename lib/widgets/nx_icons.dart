@@ -151,6 +151,7 @@ class NxI {
   static const floppyDisk = LucideIcons300.save;
   static const subtask = LucideIcons300.listTree;
   static const listChecks = LucideIcons300.listChecks;
+  static const listPlus = LucideIcons300.listPlus;
   static const checkSquare = LucideIcons300.squareCheck;
   static const chevronsUp = LucideIcons300.chevronsUp;
   static const chevronsDown = LucideIcons300.chevronsDown;

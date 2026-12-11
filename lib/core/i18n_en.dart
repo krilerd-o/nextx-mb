@@ -6814,6 +6814,13 @@ const Map<String, String> enStrings = {
   'ห้อง Camp ของบอร์ด': 'Board Camp room',
   'สร้างหรือเปิดห้องตามรหัสบอร์ด': 'Create or open the room for this board code',
   'ส่งไป Camp': 'Send to Camp',
+  'สร้างงานจากข้อความ': 'Create task from message',
+  'บอร์ดของห้องนี้': 'This room\'s board',
+  'รายละเอียด (จากข้อความ)': 'Details (from the message)',
+  '(ไม่มีข้อความ)': '(No text)',
+  'ตอบในเทรดด้วยการ์ดงาน': 'Reply in thread with the task card',
+  'งานจากแชท': 'Task from chat',
+  '📝 สร้างงานจากข้อความนี้แล้ว': '📝 Created a task from this message',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7736,4 +7743,5 @@ const Map<String, String> enHistory = {
   'ห้อง Camp ของบอร์ด {}': 'Camp room of board {}',
   'ส่งไป {} ห้องแล้ว': 'Sent to {} rooms',
   'ส่ง {} งานไป {} ห้องแล้ว': 'Sent {} items to {} rooms',
+  'สร้างงาน {} แล้ว': 'Created {}',
 };
