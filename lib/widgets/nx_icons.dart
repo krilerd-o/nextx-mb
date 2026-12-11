@@ -85,6 +85,7 @@ class NxI {
   static const shoppingBag = LucideIcons300.shoppingBag;
   static const arrowRight = LucideIcons300.arrowRight;
   static const arrowDown = LucideIcons300.arrowDown;
+  static const arrowUp = LucideIcons300.arrowUp;
   static const userCircle = LucideIcons300.circleUser;
   static const send = LucideIcons300.send;
   static const cake = LucideIcons300.cake;

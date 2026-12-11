@@ -283,13 +283,15 @@ void main() {
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('ส่งไม่สำเร็จ'), findsOneWidget);
+      // No network: kept (on the phone too) and marked to go out by itself; retry still works.
+      expect(find.byKey(const ValueKey('chat-queued-l1')), findsOneWidget);
       expect(find.text('[QA] ข้อความสำคัญ'), findsOneWidget, reason: 'text is kept');
       a.offline.clear();
       await tester.tap(find.byKey(const ValueKey('chat-retry-l1')));
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
+      expect(find.byKey(const ValueKey('chat-queued-l1')), findsNothing);
       expect(find.text('ส่งไม่สำเร็จ'), findsNothing);
       final post = a.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/chat/rooms/2/messages');
       final body = post.data is String ? jsonDecode(post.data as String) : post.data;

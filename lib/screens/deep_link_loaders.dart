@@ -373,8 +373,11 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
 }
 
 class ChatByIdLoader extends StatefulWidget {
-  const ChatByIdLoader({super.key, required this.roomId, this.camp = false, this.focusMessageId});
+  const ChatByIdLoader({super.key, required this.roomId, this.camp = false, this.focusMessageId, this.threadRootId});
   final String roomId;
+
+  /// Opens this thread instead of the room (`?thread=`).
+  final String? threadRootId;
 
   /// Open in Camp (channel tools, `source_ui: camp`).
   final bool camp;
@@ -415,6 +418,15 @@ class _ChatByIdLoaderState extends State<ChatByIdLoader> {
           return const _LoaderPage(child: NxSkeletonChat());
         }
         final room = snap.data ?? {'id': widget.roomId, 'name': 'แชท'};
+        final thread = widget.threadRootId;
+        if (thread != null && thread.isNotEmpty) {
+          return ChatRoomScreen(
+            room: room,
+            threadRoot: {'id': thread},
+            focusMessageId: widget.focusMessageId,
+            sourceUi: widget.camp ? 'camp' : 'community-chat',
+          );
+        }
         if (widget.camp) return CampChannelScreen(room: room, focusMessageId: widget.focusMessageId);
         return ChatRoomScreen(room: room, focusMessageId: widget.focusMessageId);
       },

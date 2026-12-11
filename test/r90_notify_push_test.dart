@@ -299,7 +299,7 @@ void main() {
       'work_comment': ({'url': '/workspace/NSMO-250'}, '/workspace/NSMO-250'),
       'case_comment': ({'url': '/modules/case/view/31?section=comments'}, '/crm/case/31?tab=comments'),
       'chat_message': ({'url': '/camp?room=5&mid=9', 'id': '5', 'notification_id': '880'}, '/camp/5?mid=9'),
-      'chat_mention': ({'url': '/community-chat?room=6&mid=1', 'id': '6', 'notification_id': '881'}, '/chat/6'),
+      'chat_mention': ({'url': '/community-chat?room=6&mid=1', 'id': '6', 'notification_id': '881'}, '/chat/6?mid=1'),
       'chat_invite': ({'url': '/camp?room=7', 'id': '7'}, '/camp/7'),
       'call_missed': ({'url': '/camp?room=5', 'id': '5'}, '/camp/5'),
       'ai_job': ({'url': '/ai?c=abc'}, '/ai?c=abc'),
