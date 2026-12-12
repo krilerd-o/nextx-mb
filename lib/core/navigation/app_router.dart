@@ -20,6 +20,7 @@ import '../../screens/commerce/commerce_home_screen.dart';
 import '../../screens/app_shell.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/calendar/calendar_home_screen.dart';
+import '../../screens/calendar/calendar_sync_screen.dart';
 import '../../screens/camp/camp_home_screen.dart';
 import '../../screens/chat/chat_home_screen.dart';
 import '../../screens/omni/omni_channels_screen.dart';
@@ -445,6 +446,13 @@ GoRouter createAppRouter(AppConfig config) {
       GoRoute(
         path: AppRoutes.calendar,
         builder: (_, _) => const CalendarHomeScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.calendarSync,
+        builder: (_, state) => CalendarSyncScreen(
+          setupId: state.uri.queryParameters['setup'],
+          oauthError: state.uri.queryParameters['calendar_oauth_error'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.jobs,

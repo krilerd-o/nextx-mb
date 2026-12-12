@@ -30,6 +30,7 @@ import 'cal/cal_agenda_view.dart';
 import 'cal/cal_birthday_actions.dart';
 import 'cal/cal_birthdays.dart';
 import 'cal/cal_filter.dart';
+import 'calendar_sync_screen.dart';
 import 'cal/cal_model.dart';
 import 'cal/cal_month_view.dart';
 import 'cal/cal_store.dart';
@@ -406,6 +407,11 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
           if (_mode != _CalMode.calendar) NxHeaderMenuItem(label: 'ปฏิทิน', icon: NxI.calendarBlank, onTap: () => _setMode(_CalMode.calendar)),
           if (showIncoming && _mode != _CalMode.incoming) NxHeaderMenuItem(label: 'งานใกล้ถึง', icon: NxI.clockCountdown, onTap: () => _setMode(_CalMode.incoming)),
           if (showPending && _mode != _CalMode.pending) NxHeaderMenuItem(label: 'งานค้าง', icon: NxI.warningCircle, onTap: () => _setMode(_CalMode.pending)),
+          NxHeaderMenuItem(
+            label: 'เชื่อมต่อปฏิทิน (Google / Outlook)',
+            icon: NxI.arrowsClockwise,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CalendarSyncScreen())),
+          ),
           NxHeaderMenuItem(
             label: _store.birthdays.enabled ? 'ซ่อนวันเกิดลูกค้า' : 'แสดงวันเกิดลูกค้า',
             icon: NxI.cake,

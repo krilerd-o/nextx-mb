@@ -69,3 +69,40 @@ extension WorkspaceCampApi on ApiClient {
     return _downloadBytes('/api/hr/attendance/records/export?$query', receiveTimeout: const Duration(minutes: 2));
   }
 }
+
+/// Calendar Sync (Google Calendar / Outlook) — `/api/calendar-sync`.
+/// The app signs in through the system browser; the server sends it back to
+/// `moainext://app/calendar-sync?setup=<id>` (or `?calendar_oauth_error=`).
+extension CalendarSyncApi on ApiClient {
+  /// `{google:{configured}, outlook:{configured}, enabled, is_admin, realtime_available}`.
+  Future<Map<String, dynamic>> calendarSyncConfig() async => _dataMap(await _send('GET', '/api/calendar-sync/config'));
+
+  /// My connected calendar accounts.
+  Future<List<Map<String, dynamic>>> calendarSyncList() async {
+    final d = _dataMap(await _send('GET', '/api/calendar-sync'));
+    final list = d['list'];
+    return list is List ? [for (final e in list) ?asStringKeyedMap(e)] : const [];
+  }
+
+  Future<Map<String, dynamic>> calendarSyncGet(String id) async => _dataMap(await _send('GET', '/api/calendar-sync/$id'));
+
+  /// Starts sign-in for [provider] (`google` | `outlook`) → `{authUrl}`; `app: true` = come back to the app.
+  Future<Map<String, dynamic>> calendarSyncAuthStart(String provider, {String? reconnectId, String? loginHint}) async =>
+      _dataMap(await _send('POST', '/api/calendar-sync/$provider/auth-start', data: {
+        'app': true,
+        'connectionId': ?reconnectId,
+        'loginHint': ?loginHint,
+      }));
+
+  /// `PUT /:id/setup` — first save turns the account on and starts the import.
+  Future<Map<String, dynamic>> calendarSyncSetup(String id, {required Map<String, dynamic> settings, required List<Map<String, dynamic>> sources}) async =>
+      _dataMap(await _send('PUT', '/api/calendar-sync/$id/setup', data: {'settings': settings, 'sources': sources}));
+
+  Future<Map<String, dynamic>> calendarSyncNow(String id) async => _dataMap(await _send('POST', '/api/calendar-sync/$id/sync-now'));
+  Future<Map<String, dynamic>> calendarSyncPause(String id) async => _dataMap(await _send('POST', '/api/calendar-sync/$id/pause'));
+  Future<Map<String, dynamic>> calendarSyncResume(String id) async => _dataMap(await _send('POST', '/api/calendar-sync/$id/resume'));
+
+  /// Disconnects; [deleteActivities] also removes the activities that came from this calendar.
+  Future<Map<String, dynamic>> calendarSyncDisconnect(String id, {bool deleteActivities = false}) async =>
+      _dataMap(await _send('POST', '/api/calendar-sync/$id/disconnect', data: {'delete_activities': deleteActivities}));
+}
