@@ -28,12 +28,13 @@ Future<AppConfig> _config(WidgetTester tester) async {
 
 void main() {
   group('fonts like the web', () {
-    test('6 fonts, default Bai Jamjuree, Thai fallback', () {
+    test('9 fonts, default Google Sans, Thai fallback', () {
       expect(kUiFonts.map((f) => f.id), [
         'google_sans', 'ibm_plex_sans_thai', 'noto_sans_thai', 'sarabun', 'bai_jamjuree', 'maitree',
+        'kanit', 'noto_sans_thai_looped', 'playpen_sans_thai',
       ]);
-      expect(resolveUiFontId(null), 'bai_jamjuree');
-      expect(resolveUiFontId('nope'), 'bai_jamjuree');
+      expect(resolveUiFontId(null), 'google_sans');
+      expect(resolveUiFontId('nope'), 'google_sans');
       expect(uiFontFallback('GoogleSans').first, 'IBMPlexSansThai');
       final t = AppTheme.themed(brightness: Brightness.light, family: 'Sarabun');
       expect(t.textTheme.bodyMedium?.fontFamily, 'Sarabun');
@@ -42,7 +43,7 @@ void main() {
 
     testWidgets('picking a font applies it and is kept on this device', (tester) async {
       final config = await _config(tester);
-      expect(config.uiFontId, 'bai_jamjuree');
+      expect(config.uiFontId, 'google_sans');
       await tester.pumpWidget(ChangeNotifierProvider.value(
         value: config,
         child: MaterialApp(

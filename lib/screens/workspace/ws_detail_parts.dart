@@ -46,6 +46,9 @@ Future<bool> confirmWsStatus(
   return ok != null;
 }
 
+/// Orange of a current step in progress when the board gives the status no colour.
+const kWsStageProgressOrange = Color(0xFFEA580C);
+
 /// Status stepper: the board's statuses in order, the current one filled.
 /// Tapping another step changes the status (with a haptic tick).
 class WsStatusStepper extends StatelessWidget {
@@ -58,11 +61,27 @@ class WsStatusStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Current step (and an active ยกเลิก) in the colour set in the board's status
+    // settings; passed steps green. With no board colour: initial blue, in
+    // progress orange, done green, ยกเลิก red.
+    final flow = [for (final s in statuses) if (!s.isCancelled) s];
+    final hasInitial = flow.any((s) => s.isInitial);
+    bool initial(WsStatus s) => hasInitial ? s.isInitial : (flow.isNotEmpty && flow.first.id == s.id);
+    Color? colorOf(WsStatus s) {
+      final c = s.boardColor;
+      if (c != null) return c;
+      if (s.isCancelled) return kNxStageCancelRed;
+      if (s.isDone || initial(s) || (flow.isNotEmpty && flow.last.id == s.id)) return null;
+      return kWsStageProgressOrange;
+    }
+
     return NxStatusStepper(
-      // Blue current / green done like the web; ยกเลิก apart as the red capsule.
-      steps: [for (final s in statuses) NxStep(id: s.id, label: s.label, isDone: s.isDone, isCancel: s.isCancelled)],
+      steps: [
+        for (final s in statuses) NxStep(id: s.id, label: s.label, isDone: s.isDone, isCancel: s.isCancelled, color: colorOf(s)),
+      ],
       current: statuses.indexWhere((s) => s.id == current),
       busy: busy,
+      solid: true,
       stepKeyPrefix: 'ws-step-',
       doneKeyPrefix: 'ws-step-done-',
       onPick: onPick == null ? null : (i) => onPick!(statuses[i]),
