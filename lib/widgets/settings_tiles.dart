@@ -173,9 +173,23 @@ class SettingsTile extends StatelessWidget {
 
 /// Accent colours in the web's two groups: standard tones, then pastels.
 class AccentPalette extends StatelessWidget {
-  const AccentPalette({super.key, required this.selected, required this.onSelect});
+  const AccentPalette({
+    super.key,
+    required this.selected,
+    required this.onSelect,
+    this.customColor,
+    this.customSelected = false,
+    this.onCustom,
+  });
   final int selected;
   final ValueChanged<int> onSelect;
+
+  /// The saved custom colour (shown inside the wheel swatch when selected).
+  final Color? customColor;
+  final bool customSelected;
+
+  /// Opens the colour wheel. Without it no custom swatch is shown.
+  final VoidCallback? onCustom;
 
   @override
   Widget build(BuildContext context) {
@@ -233,7 +247,56 @@ class AccentPalette extends StatelessWidget {
         group('โทนมาตรฐาน', 0, AppConfig.accentPastelStart),
         const SizedBox(height: 10),
         group('โทนพาสเทล', AppConfig.accentPastelStart, AppConfig.accentOptions.length),
+        if (onCustom != null) ...[
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8, top: 4),
+            child: Text(tr('กำหนดเอง (RGB / HEX)'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+          ),
+          NxWheelSwatch(color: customSelected ? customColor : null, selected: customSelected, onTap: onCustom!),
+        ],
       ],
+    );
+  }
+}
+
+/// Rainbow swatch that opens the colour wheel; shows the custom colour in its
+/// centre when that colour is in use.
+class NxWheelSwatch extends StatelessWidget {
+  const NxWheelSwatch({super.key, required this.onTap, this.color, this.selected = false, this.size = 34});
+  final VoidCallback onTap;
+  final Color? color;
+  final bool selected;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final hues = [for (var h = 0; h <= 360; h += 30) HSVColor.fromAHSV(1, h % 360.0, 0.85, 0.95).toColor()];
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tr('เลือกสีเอง'),
+      child: GestureDetector(
+        key: const ValueKey('accent-custom'),
+        onTap: onTap,
+        child: Container(
+          width: size,
+          height: size,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(shape: BoxShape.circle, gradient: SweepGradient(colors: hues)),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: color ?? cs.surface,
+              border: Border.all(color: cs.surface, width: 2),
+            ),
+            child: selected
+                ? Icon(NxI.check, size: size * 0.4, color: color == null ? cs.onSurface : (color!.computeLuminance() > 0.4 ? const Color(0xFF111827) : Colors.white))
+                : Icon(NxI.plus, size: size * 0.4, color: cs.onSurfaceVariant),
+          ),
+        ),
+      ),
     );
   }
 }

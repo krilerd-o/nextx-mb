@@ -6953,6 +6953,17 @@ const Map<String, String> enStrings = {
   'เฉพาะกิจกรรมที่ยังไม่มีลิงก์ประชุม': 'Only for activities without a meeting link',
   'กฎแปลงประเภทตามคำในชื่อนัด และกฎสถานะ ตั้งได้ในเว็บ': 'Keyword type rules and status rules are set on the web',  'รวมแล้ว': 'Total',
   'ประมาณ': 'Estimate',
+  'สีธีมกำหนดเอง': 'Custom theme colour',
+  'ลากบนวงล้อ หรือพิมพ์รหัส HEX': 'Drag on the wheel or type a HEX code',
+  'วงล้อสี': 'Colour wheel',
+  'ความสว่าง': 'Brightness',
+  'รหัสสีไม่ถูกต้อง': 'Invalid colour code',
+  'สีแนะนำ': 'Suggested colours',
+  'ล่าสุด และแนะนำ': 'Recent and suggested',
+  'ปุ่มหลัก': 'Primary button',
+  'ใช้สีนี้': 'Use this colour',
+  'กำหนดเอง (RGB / HEX)': 'Custom (RGB / HEX)',
+  'เลือกสีเอง': 'Pick a custom colour',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
