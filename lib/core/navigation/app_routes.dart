@@ -108,6 +108,8 @@ class AppRoutes {
   static const String calendar = '/calendar';
   /// Google / Outlook calendar sync — also the sign-in return `moainext://app/calendar-sync?setup=<id>`.
   static const String calendarSync = '/calendar-sync';
+  /// Admin: every account in the business.
+  static const String calendarSyncAdmin = '/calendar-sync/admin';
   static const String jobs = '/jobs';
   static const String files = '/files';
   static const String mail = '/mail';

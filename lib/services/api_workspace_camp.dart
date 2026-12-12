@@ -87,11 +87,13 @@ extension CalendarSyncApi on ApiClient {
   Future<Map<String, dynamic>> calendarSyncGet(String id) async => _dataMap(await _send('GET', '/api/calendar-sync/$id'));
 
   /// Starts sign-in for [provider] (`google` | `outlook`) → `{authUrl}`; `app: true` = come back to the app.
-  Future<Map<String, dynamic>> calendarSyncAuthStart(String provider, {String? reconnectId, String? loginHint}) async =>
+  /// [appCallback] `'session'` = signing in inside the app (returns to `moainext://calendar-oauth`).
+  Future<Map<String, dynamic>> calendarSyncAuthStart(String provider, {String? reconnectId, String? loginHint, String? appCallback}) async =>
       _dataMap(await _send('POST', '/api/calendar-sync/$provider/auth-start', data: {
         'app': true,
         'connectionId': ?reconnectId,
         'loginHint': ?loginHint,
+        'app_callback': ?appCallback,
       }));
 
   /// `PUT /:id/setup` — first save turns the account on and starts the import.
@@ -105,4 +107,32 @@ extension CalendarSyncApi on ApiClient {
   /// Disconnects; [deleteActivities] also removes the activities that came from this calendar.
   Future<Map<String, dynamic>> calendarSyncDisconnect(String id, {bool deleteActivities = false}) async =>
       _dataMap(await _send('POST', '/api/calendar-sync/$id/disconnect', data: {'delete_activities': deleteActivities}));
+
+  /// `POST /:id/resync` — `refresh` re-applies the rules, `rebuild` re-imports from scratch.
+  Future<Map<String, dynamic>> calendarSyncResync(String id, {String mode = 'refresh'}) async =>
+      _dataMap(await _send('POST', '/api/calendar-sync/$id/resync', data: {'mode': mode}));
+
+  /// Who did what to this account (owner or admin).
+  Future<List<Map<String, dynamic>>> calendarSyncHistory(String id) async {
+    final list = _dataMap(await _send('GET', '/api/calendar-sync/$id/history'))['list'];
+    return list is List ? [for (final e in list) ?asStringKeyedMap(e)] : const [];
+  }
+
+  /// Admin: ask the owner to reconnect (429 when asked within the last hour).
+  Future<Map<String, dynamic>> calendarSyncRemind(String id) async => _dataMap(await _send('POST', '/api/calendar-sync/$id/remind-reconnect'));
+
+  /// Admin: every account in the business — `{list, total, summary}`; [status] `all|active|error|pending_setup|paused|syncing`.
+  Future<Map<String, dynamic>> calendarSyncListAdmin({String? q, String? status, String? provider, int limit = 30, int offset = 0}) async =>
+      _dataMap(await _send('GET', '/api/calendar-sync', query: {
+        'all': '1',
+        if ((q ?? '').trim().isNotEmpty) 'q': q!.trim(),
+        if (status != null && status != 'all') 'status': status,
+        if (provider != null && provider != 'all') 'provider': provider,
+        'limit': '$limit',
+        'offset': '$offset',
+      }));
+
+  /// Admin: turn calendar sync on / off for the whole business.
+  Future<Map<String, dynamic>> calendarSyncSetBusinessEnabled(bool enabled) async =>
+      _dataMap(await _send('PUT', '/api/calendar-sync/business-settings', data: {'enabled': enabled}));
 }

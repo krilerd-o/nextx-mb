@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
+import '../../core/calendar_oauth_launcher.dart';
 import '../../core/calendar_sync_models.dart';
 import '../../core/i18n.dart';
 import '../../core/navigation/app_routes.dart';
@@ -26,6 +27,18 @@ String calOauthErrorText(String code) => switch (code) {
       _ => 'เชื่อมต่อไม่สำเร็จ — ลองอีกครั้ง',
     };
 
+/// Setup link for an account the user cannot open here (another business, or already removed).
+const calNotFoundText = 'ไม่พบบัญชีนี้ — อาจอยู่ในธุรกิจอื่น หรือถูกยกเลิกการเชื่อมต่อไปแล้ว';
+
+/// "แอดมิน สมชาย หยุดซิงก์" — Thai line (already translated).
+String calAdminActionText(CalAdminAction a) {
+  final who = a.actor?.display ?? '';
+  final verb = tr(calHistoryLabel(a.action));
+  return who.isEmpty ? '${tr('แอดมิน')} $verb' : '${tr('แอดมิน')} $who $verb';
+}
+
+String calWhenShort(String? raw) => _when(raw);
+
 String _when(String? raw) {
   final d = parseThai(raw);
   if (d == null) return 'ยังไม่เคยซิงก์';
@@ -37,10 +50,12 @@ String _when(String? raw) {
 /// Opened from the calendar's menu, or by the server after sign-in:
 /// `moainext://app/calendar-sync?setup=<id>` opens the setup sheet straight away.
 class CalendarSyncScreen extends StatefulWidget {
-  const CalendarSyncScreen({super.key, this.setupId, this.oauthError});
+  const CalendarSyncScreen({super.key, this.setupId, this.oauthError, this.focusId});
 
   final String? setupId;
   final String? oauthError;
+  /// `?id=` from a notification ("sync broke", "an admin paused it") → highlight that account.
+  final String? focusId;
 
   @override
   State<CalendarSyncScreen> createState() => _CalendarSyncScreenState();
@@ -58,6 +73,7 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _syncOff => _config?['enabled'] == false;
+  bool get _isAdmin => _config?['is_admin'] == true;
 
   @override
   void initState() {
@@ -136,20 +152,51 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
     }
   }
 
+  /// Sign-in in a window inside the app; the external browser when that is not available.
   Future<void> _connect(String provider, {CalConnection? reconnect}) async {
     setState(() => _busy = true);
     try {
-      final r = await _api.calendarSyncAuthStart(provider, reconnectId: reconnect?.id, loginHint: reconnect?.email);
+      final r = await _api.calendarSyncAuthStart(provider, reconnectId: reconnect?.id, loginHint: reconnect?.email, appCallback: 'session');
       final url = '${r['authUrl'] ?? ''}';
       if (url.isEmpty || !mounted) return;
-      _waitingBrowser = true;
-      setState(() => _notice = ('ล็อกอินและอนุญาตการเข้าถึงปฏิทินในเบราว์เซอร์ แล้วระบบจะพากลับมาที่แอป', true));
-      await nxLaunch(context, Uri.parse(url));
+      String callback;
+      try {
+        callback = await CalendarOAuthLauncher.instance.authenticate(url);
+      } on CalOAuthCancelled {
+        await _load(); // closed the window — nothing to say
+        return;
+      } catch (e) {
+        debugPrint('[calendar-sync] in-app sign-in unavailable: $e');
+        await _connectInBrowser(provider, reconnect: reconnect);
+        return;
+      }
+      if (!mounted) return;
+      final res = parseCalOAuthCallback(callback);
+      if (res.error != null) {
+        setState(() => _notice = (calOauthErrorText(res.error!), false));
+        await _load();
+        return;
+      }
+      await _load();
+      if (res.setup != null && mounted) {
+        setState(() => _notice = ('เชื่อมต่อสำเร็จ — ตั้งค่าการซิงก์ได้เลย', true));
+        await _openSetup(res.setup!);
+      }
     } catch (e) {
       if (mounted) setState(() => _notice = (formatApiError(e), false));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Fallback: the browser comes back through `moainext://app/calendar-sync`.
+  Future<void> _connectInBrowser(String provider, {CalConnection? reconnect}) async {
+    final r = await _api.calendarSyncAuthStart(provider, reconnectId: reconnect?.id, loginHint: reconnect?.email);
+    final url = '${r['authUrl'] ?? ''}';
+    if (url.isEmpty || !mounted) return;
+    _waitingBrowser = true;
+    setState(() => _notice = ('ล็อกอินและอนุญาตการเข้าถึงปฏิทินในเบราว์เซอร์ แล้วระบบจะพากลับมาที่แอป', true));
+    await nxLaunch(context, Uri.parse(url));
   }
 
   Future<void> _pickProvider() async {
@@ -163,13 +210,13 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(tr('เลือกผู้ให้บริการ — จะเปิดเบราว์เซอร์ให้ล็อกอิน'), style: Theme.of(ctx).textTheme.bodyMedium),
+            child: Text(tr('เลือกผู้ให้บริการ — จะเปิดหน้าล็อกอินให้'), style: Theme.of(ctx).textTheme.bodyMedium),
           ),
           for (final p in const [('google', 'Google Calendar', 'Gmail / Google Workspace'), ('outlook', 'Outlook Calendar', 'Microsoft 365 / Outlook.com')])
             ListTile(
               key: ValueKey('calsync-pick-${p.$1}'),
               enabled: configured(p.$1),
-              leading: _ProviderBadge(provider: p.$1),
+              leading: CalProviderBadge(provider: p.$1),
               title: Text(p.$2),
               subtitle: Text(configured(p.$1) ? p.$3 : tr('ผู้ดูแลระบบยังไม่ได้ตั้งค่าการเชื่อมต่อนี้')),
               trailing: const Icon(NxI.arrowSquareOut, size: 18),
@@ -187,17 +234,13 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
     try {
       conn = CalConnection.fromJson(await _api.calendarSyncGet(id));
     } catch (e) {
-      if (mounted) setState(() => _notice = (formatApiError(e), false));
+      final code = calErrorStatus(e);
+      final missing = code == 404 || code == 403;
+      if (mounted) setState(() => _notice = (missing ? calNotFoundText : formatApiError(e), false));
       return;
     }
     if (!mounted) return;
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useRootNavigator: true,
-      builder: (_) => _SetupSheet(conn: conn, api: _api),
-    );
+    final saved = await showCalSetupSheet(context, conn: conn, api: _api);
     if (saved == true && mounted) {
       setState(() {
         _notice = ('บันทึกแล้ว — กำลังซิงก์นัดหมาย นัดจะขึ้นในปฏิทินเมื่อซิงก์เสร็จ', true);
@@ -208,19 +251,7 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
   }
 
   Future<void> _disconnect(CalConnection c) async {
-    final choice = await showDialog<String>(
-      context: context,
-      useRootNavigator: true,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr('ยกเลิกการเชื่อมต่อ')),
-        content: Text('${c.email}\n\n${tr('กิจกรรมที่ซิงก์มาจากปฏิทินนี้จะทำอย่างไร?')}'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ยกเลิก'))),
-          TextButton(key: const ValueKey('calsync-disc-delete'), onPressed: () => Navigator.pop(ctx, 'delete'), child: Text(tr('ลบกิจกรรมด้วย'), style: const TextStyle(color: Color(0xFFDC2626)))),
-          FilledButton(key: const ValueKey('calsync-disc-keep'), onPressed: () => Navigator.pop(ctx, 'keep'), child: Text(tr('เก็บกิจกรรมไว้'))),
-        ],
-      ),
-    );
+    final choice = await showCalDisconnectDialog(context, c);
     if (choice == null || !mounted) return;
     await _run(() => _api.calendarSyncDisconnect(c.id, deleteActivities: choice == 'delete'), ok: 'ยกเลิกการเชื่อมต่อแล้ว');
   }
@@ -233,7 +264,7 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
       useRootNavigator: true,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(c.email, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(c.providerName), leading: _ProviderBadge(provider: c.provider)),
+          ListTile(title: Text(c.email, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(c.providerName), leading: CalProviderBadge(provider: c.provider)),
           const Divider(height: 1),
           if (!off) ...[
             ListTile(key: const ValueKey('calsync-act-setup'), leading: const Icon(NxI.gear), title: Text(tr('ตั้งค่าการซิงก์')), onTap: () => Navigator.pop(ctx, 'setup')),
@@ -242,8 +273,10 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
               ListTile(key: const ValueKey('calsync-act-resume'), leading: const Icon(NxI.play), title: Text(tr('ซิงก์ต่อ')), onTap: () => Navigator.pop(ctx, 'resume'))
             else if (!c.needsSetup)
               ListTile(key: const ValueKey('calsync-act-pause'), leading: const Icon(NxI.pause), title: Text(tr('หยุดชั่วคราว')), onTap: () => Navigator.pop(ctx, 'pause')),
+            if (c.status == 'active') ListTile(key: const ValueKey('calsync-act-resync'), leading: const Icon(NxI.arrowCounterClockwise), title: Text(tr('ซิงก์ใหม่ทั้งหมด…')), onTap: () => Navigator.pop(ctx, 'resync')),
             ListTile(leading: const Icon(NxI.link), title: Text(tr('เชื่อมต่อใหม่')), onTap: () => Navigator.pop(ctx, 'reconnect')),
           ],
+          ListTile(key: const ValueKey('calsync-act-history'), leading: const Icon(NxI.clockCounterClockwise), title: Text(tr('ประวัติการจัดการ')), onTap: () => Navigator.pop(ctx, 'history')),
           ListTile(
             key: const ValueKey('calsync-act-disconnect'),
             leading: const Icon(NxI.trash, color: Color(0xFFDC2626)),
@@ -264,6 +297,11 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
         await _run(() => _api.calendarSyncPause(c.id), ok: 'หยุดซิงก์ชั่วคราวแล้ว');
       case 'resume':
         await _run(() => _api.calendarSyncResume(c.id), ok: 'ซิงก์ต่อแล้ว');
+      case 'resync':
+        final mode = await showCalResyncDialog(context);
+        if (mode != null && mounted) await _run(() => _api.calendarSyncResync(c.id, mode: mode), ok: 'เริ่มซิงก์ใหม่แล้ว');
+      case 'history':
+        await showCalHistorySheet(context, api: _api, conn: c);
       case 'reconnect':
         await _connect(c.provider, reconnect: c);
       case 'disconnect':
@@ -315,18 +353,23 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
     final cs = theme.colorScheme;
     final (label, color) = calStatusLook(c);
     final enabled = c.sources.where((s) => s.enabled).toList();
+    final focused = widget.focusId != null && widget.focusId == c.id;
+    final act = c.lastAdminAction;
     return Card(
       key: ValueKey('calsync-account-${c.id}'),
       margin: const EdgeInsets.only(bottom: 10),
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: focused ? BorderSide(color: cs.primary, width: 1.5) : BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () => _actions(c),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _ProviderBadge(provider: c.provider),
+            CalProviderBadge(provider: c.provider),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -356,6 +399,27 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
                 if (c.lastError != null && !c.needsSetup) ...[
                   const SizedBox(height: 8),
                   Text(c.lastError!, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFFDC2626))),
+                ],
+                if (act != null) ...[
+                  const SizedBox(height: 8),
+                  Row(key: const ValueKey('calsync-admin-action'), children: [
+                    Icon(NxI.shieldCheck, size: 14, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${calAdminActionText(act)} · ${tr(_when(act.at))}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                    TextButton(
+                      key: const ValueKey('calsync-history-link'),
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32)),
+                      onPressed: () => showCalHistorySheet(context, api: _api, conn: c),
+                      child: Text(tr('ดูประวัติ')),
+                    ),
+                  ]),
                 ],
               ]),
             ),
@@ -408,6 +472,24 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
                 decoration: BoxDecoration(color: const Color(0xFFF59E0B).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
                 child: Text(tr('ผู้ดูแลระบบปิดการซิงก์ปฏิทินของธุรกิจนี้ไว้ — ตอนนี้เชื่อมต่อหรือซิงก์ปฏิทินไม่ได้'), style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFFB45309), fontWeight: FontWeight.w600)),
               ),
+            if (_isAdmin)
+              Card(
+                key: const ValueKey('calsync-admin-entry'),
+                margin: const EdgeInsets.only(bottom: 12),
+                elevation: 0,
+                color: cs.primary.withValues(alpha: 0.06),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: cs.primary.withValues(alpha: 0.25))),
+                child: ListTile(
+                  leading: Icon(NxI.users, color: cs.primary),
+                  title: Text(tr('การเชื่อมต่อของทุกคนในธุรกิจ'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(tr('ผู้ดูแล: ดูสถานะ เปิด/ปิดซิงก์ และจัดการบัญชีของแต่ละคน')),
+                  trailing: const Icon(NxI.caretRight, size: 18),
+                  onTap: () async {
+                    await GoRouter.of(context).push(AppRoutes.calendarSyncAdmin);
+                    if (mounted) await _load();
+                  },
+                ),
+              ),
             if (list == null && _error == null)
               const NxSkeletonList(rows: 2)
             else if (list == null)
@@ -420,9 +502,9 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
                   padding: const EdgeInsets.symmetric(vertical: 20),
                   child: Column(children: [
                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const _ProviderBadge(provider: 'google', size: 44),
+                      const CalProviderBadge(provider: 'google', size: 44),
                       Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('⇄', style: theme.textTheme.titleLarge?.copyWith(color: cs.outline))),
-                      const _ProviderBadge(provider: 'outlook', size: 44),
+                      const CalProviderBadge(provider: 'outlook', size: 44),
                     ]),
                     const SizedBox(height: 14),
                     Text(tr('เชื่อมปฏิทินของคุณ'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -451,7 +533,7 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
                 label: Text(tr('กลับไปยังปฏิทิน')),
               ),
               const SizedBox(height: 14),
-              Text(tr('ตั้งค่าละเอียด (กฎแปลงประเภท สถานะ ลิงก์ประชุม) ทำได้ในเว็บ ที่ ปฏิทิน › ปฏิทินที่เชื่อมต่อ'), textAlign: TextAlign.center, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+              Text(tr('กฎแปลงประเภทตามคำในชื่อนัด และกฎสถานะ ตั้งได้ในเว็บ ที่ ปฏิทิน › ปฏิทินที่เชื่อมต่อ'), textAlign: TextAlign.center, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
             ],
           ],
         ),
@@ -460,8 +542,8 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
   }
 }
 
-class _ProviderBadge extends StatelessWidget {
-  const _ProviderBadge({required this.provider, this.size = 40});
+class CalProviderBadge extends StatelessWidget {
+  const CalProviderBadge({super.key, required this.provider, this.size = 40});
 
   final String provider;
   final double size;
@@ -480,12 +562,176 @@ class _ProviderBadge extends StatelessWidget {
   }
 }
 
-/// Short version of the web setup wizard: calendars, direction, default type, range.
+/// Setup sheet (calendars + types, direction, range, interval, private events, meeting link).
+/// [ownerName]: an admin editing someone else's account.
+Future<bool?> showCalSetupSheet(BuildContext context, {required CalConnection conn, required ApiClient api, String? ownerName}) => showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useRootNavigator: true,
+      builder: (_) => _SetupSheet(conn: conn, api: api, ownerName: ownerName),
+    );
+
+/// `'keep'` / `'delete'` (activities synced from it), null = cancelled.
+Future<String?> showCalDisconnectDialog(BuildContext context, CalConnection c) => showDialog<String>(
+      context: context,
+      useRootNavigator: true,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('ยกเลิกการเชื่อมต่อ')),
+        content: Text('${c.email}\n\n${tr('กิจกรรมที่ซิงก์มาจากปฏิทินนี้จะทำอย่างไร?')}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ยกเลิก'))),
+          TextButton(key: const ValueKey('calsync-disc-delete'), onPressed: () => Navigator.pop(ctx, 'delete'), child: Text(tr('ลบกิจกรรมด้วย'), style: const TextStyle(color: Color(0xFFDC2626)))),
+          FilledButton(key: const ValueKey('calsync-disc-keep'), onPressed: () => Navigator.pop(ctx, 'keep'), child: Text(tr('เก็บกิจกรรมไว้'))),
+        ],
+      ),
+    );
+
+/// Re-sync choice: `'refresh'` (re-apply rules) or `'rebuild'` (re-import), null = cancelled.
+Future<String?> showCalResyncDialog(BuildContext context) => showDialog<String>(
+      context: context,
+      useRootNavigator: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        Widget option(String key, String title, String hint, IconData icon) => ListTile(
+              key: ValueKey('calsync-resync-$key'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(icon),
+              title: Text(tr(title), style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(tr(hint), style: theme.textTheme.bodySmall),
+              onTap: () => Navigator.pop(ctx, key),
+            );
+        return AlertDialog(
+          title: Text(tr('ซิงก์ใหม่ทั้งหมด')),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            option('refresh', 'ใช้กฎใหม่กับนัดเดิม', 'อัปเดตประเภท สถานะ และการผูกลูกค้าของนัดที่นำเข้าแล้ว — ไม่สร้างซ้ำ', NxI.arrowsClockwise),
+            option('rebuild', 'นำเข้าใหม่ตั้งแต่ต้น', 'ลบกิจกรรมที่ซิงก์มาแล้วนำเข้าใหม่ — กิจกรรมที่สร้างในระบบไม่ถูกลบ', NxI.arrowCounterClockwise),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ยกเลิก')))],
+        );
+      },
+    );
+
+/// Who did what to this account (`GET /:id/history`).
+Future<void> showCalHistorySheet(BuildContext context, {required ApiClient api, required CalConnection conn}) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useRootNavigator: true,
+      builder: (_) => _HistorySheet(api: api, conn: conn),
+    );
+
+class _HistorySheet extends StatefulWidget {
+  const _HistorySheet({required this.api, required this.conn});
+
+  final ApiClient api;
+  final CalConnection conn;
+
+  @override
+  State<_HistorySheet> createState() => _HistorySheetState();
+}
+
+class _HistorySheetState extends State<_HistorySheet> {
+  List<CalHistoryItem>? _items;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.calendarSyncHistory(widget.conn.id).then((list) {
+      if (mounted) setState(() => _items = [for (final m in list) CalHistoryItem.fromJson(m)]);
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = e);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final items = _items;
+    final owner = widget.conn.owner?.display ?? '';
+    return SafeArea(
+      child: ConstrainedBox(
+        key: const ValueKey('calsync-history'),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Row(children: [
+              CalProviderBadge(provider: widget.conn.provider, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(tr('ประวัติการจัดการ'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    owner.isEmpty || widget.conn.isMine ? widget.conn.email : '${widget.conn.email} · ${tr('ของ $owner')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+          const Divider(height: 1),
+          Flexible(
+            child: items == null
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: _error != null ? Text(tr(formatApiError(_error!)), textAlign: TextAlign.center) : const Center(child: CircularProgressIndicator()),
+                  )
+                : items.isEmpty
+                    ? Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(tr('ยังไม่มีประวัติ'), style: theme.textTheme.bodySmall)))
+                    : ListView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                        itemCount: items.length,
+                        itemBuilder: (_, i) {
+                          final it = items[i];
+                          final dot = it.byAdmin ? const Color(0xFFF59E0B) : cs.primary;
+                          return Padding(
+                            key: const ValueKey('calsync-history-row'),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Container(margin: const EdgeInsets.only(top: 5), width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                                    Text(
+                                      '${it.actor?.display ?? tr('ระบบ')} ${tr(calHistoryLabel(it.action))}',
+                                      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                                    ),
+                                    if (it.byAdmin)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                        decoration: BoxDecoration(color: const Color(0xFFF59E0B).withValues(alpha: 0.16), borderRadius: BorderRadius.circular(999)),
+                                        child: Text(tr('แอดมิน'), style: theme.textTheme.labelSmall?.copyWith(color: const Color(0xFFB45309), fontWeight: FontWeight.w700)),
+                                      ),
+                                  ]),
+                                  const SizedBox(height: 2),
+                                  Text(_when(it.at), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                                ]),
+                              ),
+                            ]),
+                          );
+                        },
+                      ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Setup sheet body — the web wizard's main choices.
 class _SetupSheet extends StatefulWidget {
-  const _SetupSheet({required this.conn, required this.api});
+  const _SetupSheet({required this.conn, required this.api, this.ownerName});
 
   final CalConnection conn;
   final ApiClient api;
+  final String? ownerName;
 
   @override
   State<_SetupSheet> createState() => _SetupSheetState();
@@ -497,6 +743,9 @@ class _SetupSheetState extends State<_SetupSheet> {
   late String _type;
   late int _past;
   late int _future;
+  late String _private;
+  late bool _autoMeeting;
+  late Object _interval;
   bool _saving = false;
   String? _error;
 
@@ -523,6 +772,10 @@ class _SetupSheetState extends State<_SetupSheet> {
 
     _past = pick(st['past_days'], _pastOptions, 30);
     _future = pick(st['future_days'], _futureOptions, 180);
+    _private = calPrivateModes.any((m) => m.$1 == st['private_mode']) ? '${st['private_mode']}' : 'busy';
+    _autoMeeting = st['auto_meeting'] == calMeetingFor(c.provider).$1;
+    final iv = st['sync_interval'];
+    _interval = calIntervals.firstWhere((o) => '${o.$1}' == '$iv', orElse: () => calIntervals[2]).$1;
   }
 
   Future<void> _save() async {
@@ -535,7 +788,17 @@ class _SetupSheetState extends State<_SetupSheet> {
       _error = null;
     });
     try {
-      final body = calSetupBody(widget.conn, sources: _sources, direction: _direction, defaultType: _type, pastDays: _past, futureDays: _future);
+      final body = calSetupBody(
+        widget.conn,
+        sources: _sources,
+        direction: _direction,
+        defaultType: _type,
+        pastDays: _past,
+        futureDays: _future,
+        privateMode: _private,
+        autoMeeting: _autoMeeting ? calMeetingFor(widget.conn.provider).$1 : 'none',
+        syncInterval: _interval,
+      );
       await widget.api.calendarSyncSetup(widget.conn.id, settings: Map<String, dynamic>.from(body['settings'] as Map), sources: List<Map<String, dynamic>>.from(body['sources'] as List));
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -557,12 +820,17 @@ class _SetupSheetState extends State<_SetupSheet> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
             child: Row(children: [
-              _ProviderBadge(provider: widget.conn.provider, size: 36),
+              CalProviderBadge(provider: widget.conn.provider, size: 36),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${tr('ตั้งค่า')} ${widget.conn.providerName}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  Text(widget.conn.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  Text(
+                    (widget.ownerName ?? '').isEmpty ? widget.conn.email : '${widget.conn.email} · ${tr('ของ ${widget.ownerName}')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
                 ]),
               ),
             ]),
@@ -571,7 +839,7 @@ class _SetupSheetState extends State<_SetupSheet> {
             child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), children: [
               section('เลือกปฏิทินที่จะซิงก์'),
               if (_sources.isEmpty) Text(tr('ไม่พบปฏิทินในบัญชีนี้'), style: theme.textTheme.bodySmall),
-              for (var i = 0; i < _sources.length; i++)
+              for (var i = 0; i < _sources.length; i++) ...[
                 SwitchListTile(
                   key: ValueKey('calsync-src-${_sources[i].id}'),
                   contentPadding: EdgeInsets.zero,
@@ -581,6 +849,28 @@ class _SetupSheetState extends State<_SetupSheet> {
                   subtitle: _sources[i].isPrimary ? Text(tr('ปฏิทินหลัก')) : null,
                   onChanged: (v) => setState(() => _sources[i] = _sources[i].copyWith(enabled: v)),
                 ),
+                if (_sources[i].enabled)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(children: [
+                      Expanded(child: Text(tr('นัดจากปฏิทินนี้เป็นประเภท'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+                      DropdownButton<String>(
+                        key: ValueKey('calsync-src-type-${_sources[i].id}'),
+                        value: _sources[i].activityType ?? '',
+                        isDense: true,
+                        underline: const SizedBox.shrink(),
+                        icon: const Padding(padding: EdgeInsets.only(left: 4), child: Icon(NxI.caretDown, size: 14)),
+                        borderRadius: BorderRadius.circular(12),
+                        style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: cs.onSurface),
+                        items: [
+                          DropdownMenuItem(value: '', child: Text(tr('ตามค่าเริ่มต้น'))),
+                          for (final t in calActivityTypes) DropdownMenuItem(value: t.$1, child: Text(tr(t.$2))),
+                        ],
+                        onChanged: (v) => setState(() => _sources[i] = _sources[i].copyWith(activityType: v ?? '')),
+                      ),
+                    ]),
+                  ),
+              ],
               section('ทิศทางการซิงก์'),
               RadioGroup<String>(
                 groupValue: _direction,
@@ -614,8 +904,39 @@ class _SetupSheetState extends State<_SetupSheet> {
               Wrap(spacing: 6, runSpacing: 6, children: [
                 for (final d in _futureOptions) ChoiceChip(label: Text('$d ${tr('วัน')}'), selected: _future == d, onSelected: (_) => setState(() => _future = d)),
               ]),
+              section('ความถี่ในการซิงก์'),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final o in calIntervals)
+                  ChoiceChip(key: ValueKey('calsync-interval-${o.$1}'), label: Text(tr(o.$2)), selected: '$_interval' == '${o.$1}', onSelected: (_) => setState(() => _interval = o.$1)),
+              ]),
+              section('นัดส่วนตัว'),
+              RadioGroup<String>(
+                groupValue: _private,
+                onChanged: (v) => setState(() => _private = v ?? _private),
+                child: Column(children: [
+                  for (final m in calPrivateModes)
+                    RadioListTile<String>(
+                      key: ValueKey('calsync-private-${m.$1}'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: m.$1,
+                      title: Text(tr(m.$2)),
+                      subtitle: Text(tr(m.$3)),
+                    ),
+                ]),
+              ),
+              const SizedBox(height: 4),
+              SwitchListTile(
+                key: const ValueKey('calsync-auto-meeting'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _autoMeeting,
+                title: Text(tr('สร้างลิงก์ ${calMeetingFor(widget.conn.provider).$2} ให้กิจกรรมใหม่อัตโนมัติ')),
+                subtitle: Text(tr('เฉพาะกิจกรรมที่ยังไม่มีลิงก์ประชุม')),
+                onChanged: (v) => setState(() => _autoMeeting = v),
+              ),
               const SizedBox(height: 12),
-              Text(tr('ตั้งค่าละเอียด (กฎแปลงประเภท สถานะ ลิงก์ประชุม) ทำได้ในเว็บ'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+              Text(tr('กฎแปลงประเภทตามคำในชื่อนัด และกฎสถานะ ตั้งได้ในเว็บ'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
               if (_error != null) ...[
                 const SizedBox(height: 10),
                 Text(tr(_error!), style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFFDC2626))),

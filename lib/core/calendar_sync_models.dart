@@ -3,6 +3,8 @@ library;
 
 import 'dart:ui' show Color;
 
+import '../services/api_exceptions.dart';
+
 class CalSource {
   const CalSource({required this.id, required this.name, this.color, this.enabled = false, this.isPrimary = false, this.activityType});
 
@@ -22,7 +24,15 @@ class CalSource {
         activityType: (j['activity_type'] as String?)?.trim().isEmpty ?? true ? null : j['activity_type'] as String,
       );
 
-  CalSource copyWith({bool? enabled}) => CalSource(id: id, name: name, color: color, enabled: enabled ?? this.enabled, isPrimary: isPrimary, activityType: activityType);
+  /// [activityType]: `''` clears the per-calendar type (uses the default one).
+  CalSource copyWith({bool? enabled, String? activityType}) => CalSource(
+        id: id,
+        name: name,
+        color: color,
+        enabled: enabled ?? this.enabled,
+        isPrimary: isPrimary,
+        activityType: activityType == null ? this.activityType : (activityType.isEmpty ? null : activityType),
+      );
 }
 
 class CalConnection {
@@ -37,6 +47,9 @@ class CalConnection {
     this.settings = const {},
     this.jobStatus,
     this.jobDone = 0,
+    this.isMine = true,
+    this.owner,
+    this.lastAdminAction,
   });
 
   final String id;
@@ -49,6 +62,12 @@ class CalConnection {
   final Map<String, dynamic> settings;
   final String? jobStatus;
   final int jobDone;
+  /// `is_mine` from the list (rows from `?all=1` can belong to other people).
+  final bool isMine;
+  /// Owner (admin list only).
+  final CalActor? owner;
+  /// Latest thing an admin (not the owner) did to this account.
+  final CalAdminAction? lastAdminAction;
 
   bool get syncing => jobStatus == 'queued' || jobStatus == 'running';
   bool get needsSetup => status == 'pending_setup';
@@ -69,6 +88,9 @@ class CalConnection {
       settings: settings is Map ? Map<String, dynamic>.from(settings) : const {},
       jobStatus: job is Map ? job['status']?.toString() : null,
       jobDone: job is Map ? int.tryParse('${job['done'] ?? 0}') ?? 0 : 0,
+      isMine: j['is_mine'] != false,
+      owner: j['owner'] is Map ? CalActor.fromJson(Map<String, dynamic>.from(j['owner'] as Map)) : null,
+      lastAdminAction: j['last_admin_action'] is Map ? CalAdminAction.fromJson(Map<String, dynamic>.from(j['last_admin_action'] as Map)) : null,
     );
   }
 }
@@ -103,13 +125,27 @@ const calDirections = <(String, String, String)>[
 ];
 
 /// Body for `PUT /api/calendar-sync/:id/setup` — keeps every setting the app does not show.
-Map<String, dynamic> calSetupBody(CalConnection c, {required List<CalSource> sources, required String direction, required String defaultType, required int pastDays, required int futureDays}) => {
+Map<String, dynamic> calSetupBody(
+  CalConnection c, {
+  required List<CalSource> sources,
+  required String direction,
+  required String defaultType,
+  required int pastDays,
+  required int futureDays,
+  String? privateMode,
+  String? autoMeeting,
+  Object? syncInterval,
+}) =>
+    {
       'settings': {
         ...c.settings,
         'direction': direction,
         'default_activity_type': defaultType,
         'past_days': pastDays,
         'future_days': futureDays,
+        'private_mode': ?privateMode,
+        'auto_meeting': ?autoMeeting,
+        'sync_interval': ?syncInterval,
       },
       'sources': [
         for (final s in sources)
@@ -120,3 +156,120 @@ Map<String, dynamic> calSetupBody(CalConnection c, {required List<CalSource> sou
           },
       ],
     };
+
+/// Private events: (value, label, hint) — same options as the web wizard.
+const calPrivateModes = <(String, String, String)>[
+  ('busy', 'นำเข้าแบบ "ไม่ว่าง"', 'คนอื่นเห็นแค่ช่วงเวลา ไม่เห็นรายละเอียด'),
+  ('full', 'นำเข้าครบ', 'แสดงรายละเอียดตามสิทธิ์การมองเห็นปกติ'),
+  ('skip', 'ไม่นำเข้า', 'ข้ามนัดส่วนตัวทั้งหมด'),
+];
+
+/// Sync interval: value sent as-is (`'realtime'` or minutes).
+const calIntervals = <(Object, String)>[
+  ('realtime', 'ทันที (เรียลไทม์)'),
+  (5, 'ทุก 5 นาที'),
+  (15, 'ทุก 15 นาที'),
+  (60, 'ทุกชั่วโมง'),
+];
+
+/// Online meeting the provider can add to new activities: (auto_meeting value, label).
+(String, String) calMeetingFor(String provider) => provider == 'outlook' ? ('teams', 'Microsoft Teams') : ('meet', 'Google Meet');
+
+/// Someone in the history / owner of an account.
+class CalActor {
+  const CalActor({required this.id, this.name, this.email});
+
+  final int id;
+  final String? name;
+  final String? email;
+
+  String get display => (name ?? '').trim().isNotEmpty ? name!.trim() : (email ?? '').trim();
+
+  factory CalActor.fromJson(Map<String, dynamic> j) => CalActor(
+        id: int.tryParse('${j['id']}') ?? 0,
+        name: (j['name']?.toString().trim().isEmpty ?? true) ? null : j['name'].toString(),
+        email: (j['email']?.toString().trim().isEmpty ?? true) ? null : j['email'].toString(),
+      );
+}
+
+/// What an admin did: `last_admin_action` on a row.
+class CalAdminAction {
+  const CalAdminAction({required this.action, this.actor, this.at});
+
+  final String action;
+  final CalActor? actor;
+  final String? at;
+
+  factory CalAdminAction.fromJson(Map<String, dynamic> j) => CalAdminAction(
+        action: '${j['action'] ?? ''}',
+        actor: j['actor'] is Map ? CalActor.fromJson(Map<String, dynamic>.from(j['actor'] as Map)) : null,
+        at: j['at']?.toString(),
+      );
+}
+
+/// One row of `GET /:id/history`.
+class CalHistoryItem extends CalAdminAction {
+  const CalHistoryItem({required this.id, required super.action, super.actor, super.at, this.byAdmin = false});
+
+  final int id;
+  final bool byAdmin;
+
+  factory CalHistoryItem.fromJson(Map<String, dynamic> j) {
+    final a = CalAdminAction.fromJson(j);
+    return CalHistoryItem(id: int.tryParse('${j['id']}') ?? 0, action: a.action, actor: a.actor, at: a.at, byAdmin: j['by_admin'] == true);
+  }
+}
+
+/// Admin KPIs (`summary` of `GET /?all=1`).
+class CalSummary {
+  const CalSummary({this.total = 0, this.active = 0, this.error = 0, this.pendingSetup = 0, this.paused = 0, this.syncing = 0});
+
+  final int total;
+  final int active;
+  final int error;
+  final int pendingSetup;
+  final int paused;
+  final int syncing;
+
+  factory CalSummary.fromJson(Map<String, dynamic>? j) {
+    int n(String k) => int.tryParse('${j?[k] ?? 0}') ?? 0;
+    return CalSummary(total: n('total'), active: n('active'), error: n('error'), pendingSetup: n('pending_setup'), paused: n('paused'), syncing: n('syncing'));
+  }
+
+  int of(String key) => switch (key) {
+        'active' => active,
+        'error' => error,
+        'pending_setup' => pendingSetup,
+        'paused' => paused,
+        'syncing' => syncing,
+        _ => total,
+      };
+}
+
+/// KPI chips / status filter: (key, Thai label) — keys match the server `status` filter.
+const calAdminKpis = <(String, String)>[
+  ('all', 'ทั้งหมด'),
+  ('active', 'ใช้งาน'),
+  ('error', 'มีปัญหา'),
+  ('pending_setup', 'รอตั้งค่า'),
+  ('paused', 'หยุดชั่วคราว'),
+  ('syncing', 'กำลังซิงก์'),
+];
+
+/// History action → Thai verb (tr() at render).
+String calHistoryLabel(String action) => switch (action) {
+      'connect' => 'เชื่อมต่อบัญชี',
+      'setup' => 'เปลี่ยนการตั้งค่าซิงก์',
+      'pause' => 'หยุดซิงก์',
+      'resume' => 'เปิดซิงก์ต่อ',
+      'resync' => 'สั่งซิงก์ใหม่ทั้งหมด',
+      'disconnect' => 'ยกเลิกการเชื่อมต่อ',
+      'remind' => 'ขอให้เชื่อมต่อใหม่',
+      _ => action,
+    };
+
+/// Admin can ask the owner to reconnect: someone else's account that is broken.
+bool calCanRemind(CalConnection c) => !c.isMine && (c.status == 'error' || c.lastError != null);
+
+/// HTTP status of an API error (envelope or plain), null for anything else.
+int? calErrorStatus(Object e) => e is ApiEnvelopeException ? e.statusCode : (e is ApiException ? e.statusCode : null);
