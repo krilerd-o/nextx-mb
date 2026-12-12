@@ -955,12 +955,24 @@ class _WsReadMoreState extends State<WsReadMore> {
   bool _open = false;
   double? _full;
 
+  /// Once the content proved long it stays folded: switching between folded and
+  /// open layouts must never feed back into the measurement (that made the
+  /// Task page shake every frame when a picture's height followed its width).
+  bool _wasLong = false;
+
   double get _max => widget.lines * widget.lineHeight;
+
+  @override
+  void didUpdateWidget(covariant WsReadMore old) {
+    super.didUpdateWidget(old);
+    if (old.lines != widget.lines || old.lineHeight != widget.lineHeight) _wasLong = false;
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final long = (_full ?? 0) > _max + widget.lineHeight * 0.5;
+    final long = _wasLong || (_full ?? 0) > _max + widget.lineHeight * 0.5;
+    if (long) _wasLong = true;
     final measured = _MeasureSize(
       onSize: (sz) {
         if (_full == null || (sz.height - _full!).abs() > 1) setState(() => _full = sz.height);
@@ -975,7 +987,9 @@ class _WsReadMoreState extends State<WsReadMore> {
         child: _open || !long
             ? ConstrainedBox(constraints: BoxConstraints(maxHeight: _open || _full == null ? double.infinity : _max + widget.lineHeight), child: measured)
             : Stack(children: [
+                // Full width (a Stack loosens it): the folded child lays out like the open one.
                 SizedBox(
+                  width: double.infinity,
                   height: _max,
                   child: ClipRect(
                     child: OverflowBox(alignment: Alignment.topCenter, maxHeight: double.infinity, child: measured),
