@@ -252,7 +252,7 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
   Future<void> _addMember(List<Map<String, dynamic>> current) async {
     List<Map<String, dynamic>> users;
     try {
-      users = await _api.getUsers(limit: 200);
+      users = await _api.getAllUsers();
     } catch (e) {
       _snack(formatApiError(e));
       return;

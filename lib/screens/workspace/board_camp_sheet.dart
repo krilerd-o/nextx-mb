@@ -39,7 +39,7 @@ class CampMembersPicker extends StatefulWidget {
 class _CampMembersPickerState extends State<CampMembersPicker> {
   Future<List<Map<String, dynamic>>>? _users;
 
-  Future<List<Map<String, dynamic>>> _loadUsers() => _users ??= context.read<AppConfig>().apiClient.getUsers(limit: 300);
+  Future<List<Map<String, dynamic>>> _loadUsers() => _users ??= context.read<AppConfig>().apiClient.getAllUsers();
 
   Future<void> _pick() async {
     final users = await _loadUsers().catchError((_) => <Map<String, dynamic>>[]);

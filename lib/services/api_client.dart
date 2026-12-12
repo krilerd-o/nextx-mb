@@ -1124,6 +1124,13 @@ class ApiClient {
     });
   }
 
+  /// Every user of the business (no limit) — people pickers must list everyone,
+  /// not only the first N alphabetically.
+  Future<List<Map<String, dynamic>>> getAllUsers() async {
+    final env = await _send('GET', '/api/users');
+    return extractMapList(env['data']);
+  }
+
   Future<List<Map<String, dynamic>>> getUsers({String? q, int limit = 80}) async {
     final env = await _send('GET', '/api/users', query: {
       if (q != null && q.trim().isNotEmpty) 'q': q.trim(),

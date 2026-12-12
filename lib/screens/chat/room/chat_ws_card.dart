@@ -205,7 +205,7 @@ class _ChatWsItemCardState extends State<ChatWsItemCard> {
   }
 
   Future<void> _pickAssignee(Map<String, dynamic> item) async {
-    final users = await _api.getUsers(limit: 200).catchError((_) => <Map<String, dynamic>>[]);
+    final users = await _api.getAllUsers().catchError((_) => <Map<String, dynamic>>[]);
     if (!mounted) return;
     String name(Map u) => ['${u['first_name'] ?? ''}', '${u['last_name'] ?? ''}'].join(' ').trim().isNotEmpty
         ? ['${u['first_name'] ?? ''}', '${u['last_name'] ?? ''}'].join(' ').trim()

@@ -133,7 +133,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
 
   Future<void> _loadUsers() async {
     try {
-      final users = await _api.getUsers(limit: 200);
+      final users = await _api.getAllUsers();
       if (!mounted) return;
       setState(() => _usersById = {for (final u in users) '${u['id']}': u});
       _filterPeople();
