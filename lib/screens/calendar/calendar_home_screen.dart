@@ -68,7 +68,7 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
   DateTime _date = calDay(thaiNow());
   _CalMode _mode = _CalMode.calendar;
   Future<List<CalEvent>>? _special;
-  NxListQuery _lq = const NxListQuery();
+  NxListQuery _lq = kCalDefaultFilter;
   Alignment _zoomAt = Alignment.center;
   bool _fromTile = false;
   int _jump = 0; // bumps page-based views back to [_date]
@@ -91,8 +91,9 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
     final filterKey = _filterKey;
     SharedPreferences.getInstance().then((p) {
       if (p.getBool(bdayKey) == false) _store.birthdays.setEnabled(false);
-      final savedFilter = calFilterFromJson(p.getString(filterKey));
-      if (mounted && savedFilter.activeFilterCount > 0) _applyFilter(savedFilter.copyWith(q: _lq.q), save: false);
+      // Saved before (even "no filters") → respect it; otherwise keep the "ของฉัน" default.
+      final rawFilter = p.getString(filterKey);
+      if (mounted && rawFilter != null) _applyFilter(calFilterFromJson(rawFilter).copyWith(q: _lq.q), save: false);
       final saved = CalView.values.where((v) => v.name == p.getString(key)).firstOrNull;
       if (saved != null && mounted && saved != _view) {
         setState(() {

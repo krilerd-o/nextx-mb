@@ -6895,6 +6895,9 @@ const Map<String, String> enStrings = {
   'ล่วงหน้า': 'Ahead',
   'ตั้งค่าละเอียด (กฎแปลงประเภท สถานะ ลิงก์ประชุม) ทำได้ในเว็บ': 'Detailed rules (type mapping, statuses, meeting links) are on the web',
   'เริ่มซิงก์': 'Start sync',
+  'การประชุมออนไลน์': 'Online meeting',
+  'เริ่มแล้ว': 'Starting now',
+  'เริ่มใน {n} นาที': 'Starts in {n} min',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

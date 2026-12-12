@@ -90,6 +90,8 @@ void main() {
     });
     final config = AppConfig();
     config.debugOverrideSession(const SessionState(accessToken: 't', userId: '1', businessId: '1', menusLoaded: true, menuKeys: ['calendar']));
+    // Saved "no filters" → see everyone's events (first open defaults to "ของฉัน").
+    await (await SharedPreferences.getInstance()).setString('nx_cal_filter_${config.prefsScope}', '{}');
     config.apiClient.debugSetHttpAdapter(adapter);
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;

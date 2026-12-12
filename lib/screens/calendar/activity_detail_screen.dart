@@ -13,6 +13,7 @@ import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_html_view.dart';
 import '../../widgets/nx_hero_cta.dart';
 import '../../widgets/nx_surface_card.dart';
+import '../../widgets/meeting_join_card.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_confirm_sheet.dart';
 import '../../core/error_reporting.dart';
@@ -567,6 +568,16 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             KeyedSubtree(key: _tabsAnchor, child: _tabBar()),
             // ภาพรวม: approval, description and outcome sit with the visit, not above every tab.
             if (_tab == 0) ...[
+              // Online meeting link — like the web's MeetingJoinCard under the title.
+              if ('${row['video_conference_url'] ?? ''}'.trim().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                MeetingJoinCard(
+                  url: '${row['video_conference_url']}'.trim(),
+                  provider: row['meeting_provider']?.toString(),
+                  start: row['date_start'],
+                  end: row['date_end'],
+                ),
+              ],
               if ('${row['approval_state'] ?? ''}' == 'pending') ...[
                 const SizedBox(height: 12),
                 _approvalCard(context, row),

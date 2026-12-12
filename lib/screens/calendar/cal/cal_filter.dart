@@ -131,6 +131,9 @@ bool calMatches(CalEvent e, NxListQuery q, {required String me, DateTime? now}) 
 int calFilterCount(NxListQuery q) => q.activeFilterCount - q.values(CalF.not).length;
 
 /// Filters as JSON for the device (remembered per business).
+/// First open (nothing saved yet) → "ของฉัน", like the web calendar.
+const kCalDefaultFilter = NxListQuery(filters: {CalF.quick: {'mine'}});
+
 String calFilterToJson(NxListQuery q) => jsonEncode({for (final e in q.filters.entries) if (e.value.isNotEmpty) e.key: e.value.toList()});
 
 NxListQuery calFilterFromJson(String? raw) {
