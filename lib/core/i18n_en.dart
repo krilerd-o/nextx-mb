@@ -6951,7 +6951,8 @@ const Map<String, String> enStrings = {
   'ความถี่ในการซิงก์': 'Sync frequency',
   'นัดส่วนตัว': 'Private events',
   'เฉพาะกิจกรรมที่ยังไม่มีลิงก์ประชุม': 'Only for activities without a meeting link',
-  'กฎแปลงประเภทตามคำในชื่อนัด และกฎสถานะ ตั้งได้ในเว็บ': 'Keyword type rules and status rules are set on the web',
+  'กฎแปลงประเภทตามคำในชื่อนัด และกฎสถานะ ตั้งได้ในเว็บ': 'Keyword type rules and status rules are set on the web',  'รวมแล้ว': 'Total',
+  'ประมาณ': 'Estimate',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

@@ -262,6 +262,17 @@ class _WsTaskTimerState extends State<WsTaskTimer> {
 }
 
 /// Result of the log-time sheet.
+/// ปุ่มเวลาด่วนในหน้าลงเวลา — ชุดเดียวกับเว็บ (TimeTrackingModal): 15m 30m 1h 2h 4h 8h 1d
+const wsLogQuickPresets = <(int, String)>[
+  (15, '15m'),
+  (30, '30m'),
+  (60, '1h'),
+  (120, '2h'),
+  (240, '4h'),
+  (480, '8h'),
+  (1440, '1d'),
+];
+
 class WsWorklogInput {
   const WsWorklogInput({required this.minutes, this.description, this.remaining, this.startedAt, this.statusId, this.updateComment = false});
   final int minutes;
@@ -394,11 +405,11 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
     _remain.text = formatMinutes(math.max(0, base - spent));
   }
 
+  /// ปุ่มเวลาด่วน — เหมือนเว็บ: กดแล้ว "ตั้งค่า" เป็นค่านั้น (ไม่บวกเพิ่ม)
   void _chip(int m) {
     HapticFeedback.selectionClick();
-    final cur = parseDuration(_spent.text) ?? 0;
     setState(() {
-      _spent.text = formatMinutes(_spent.text.trim().isEmpty ? m : cur + m);
+      _spent.text = formatMinutes(m);
       _error = null;
       _autoRemain();
     });
@@ -498,24 +509,41 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
           ),
           const SizedBox(height: 8),
           Row(children: [
-            for (final (m, l) in const [(15, '+15m'), (30, '+30m'), (60, '+1h'), (120, '+2h'), (240, '+4h')])
+            for (final (m, l) in wsLogQuickPresets)
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: InkWell(
-                    key: ValueKey('ws-log-add-$m'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => _chip(m),
-                    child: Container(
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.8)),
+                  child: Builder(builder: (context) {
+                    final on = parseDuration(_spent.text) == m;
+                    return InkWell(
+                      key: ValueKey('ws-log-add-$m'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _chip(m),
+                      child: Container(
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: on ? cs.primary.withValues(alpha: 0.12) : null,
+                          border: Border.all(
+                            color: on ? cs.primary : cs.outlineVariant.withValues(alpha: 0.8),
+                            width: on ? 1.4 : 1,
+                          ),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            l,
+                            key: on ? ValueKey('ws-log-add-on-$m') : null,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: on ? cs.primary : null,
+                            ),
+                          ),
+                        ),
                       ),
-                      child: Text(l, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600)),
-                    ),
-                  ),
+                    );
+                  }),
                 ),
               ),
           ]),
