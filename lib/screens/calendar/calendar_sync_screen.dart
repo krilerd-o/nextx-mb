@@ -71,6 +71,11 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
   bool _noticeToCalendar = false;
   Timer? _poll;
 
+  /// Out-of-range events per account (endless recurring events pulled before the range filter).
+  final Map<String, Map<String, dynamic>> _outOfRange = {};
+  final Set<String> _pruning = {};
+  String _oorKey = '';
+
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _syncOff => _config?['enabled'] == false;
   bool get _isAdmin => _config?['is_admin'] == true;
@@ -119,8 +124,46 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
         _error = null;
       });
       _schedulePoll();
+      _loadOutOfRange();
     } catch (e) {
       if (mounted) setState(() => _error = e);
+    }
+  }
+
+  /// Once per sync / range change: how many events sit beyond each account's range.
+  Future<void> _loadOutOfRange() async {
+    final list = [
+      for (final c in _list ?? const <CalConnection>[])
+        if (c.status == 'active' && c.settings['direction'] != 'push' && !c.syncing) c,
+    ];
+    final key = [for (final c in list) '${c.id}|${c.lastSyncAt}|${c.settings['future_days']}|${c.settings['future_until']}'].join(',');
+    if (key == _oorKey || _syncOff) return;
+    _oorKey = key;
+    for (final c in list) {
+      try {
+        final r = await _api.calendarSyncOutOfRange(c.id);
+        if (mounted) setState(() => _outOfRange[c.id] = r);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _pruneOutOfRange(CalConnection c) async {
+    setState(() => _pruning.add(c.id));
+    try {
+      final r = await _api.calendarSyncPruneOutOfRange(c.id);
+      if (!mounted) return;
+      final kept = int.tryParse('${r['kept'] ?? 0}') ?? 0;
+      setState(() {
+        _outOfRange[c.id] = {...?_outOfRange[c.id], 'count': 0};
+        _notice = (
+          '${tr('ล้างนัดที่เกินช่วงแล้ว')} ${r['removed'] ?? 0} ${tr('รายการ')}${kept > 0 ? ' · ${tr('เก็บไว้')} $kept ${tr('รายการที่มีการแก้ไขหรือคอมเมนต์')}' : ''}',
+          true,
+        );
+      });
+    } catch (e) {
+      if (mounted) setState(() => _notice = (formatApiError(e), false));
+    } finally {
+      if (mounted) setState(() => _pruning.remove(c.id));
     }
   }
 
@@ -395,6 +438,28 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> with WidgetsBin
                   Text('${tr('กำลังซิงก์')} · ${c.jobDone} ${tr('นัด')}', style: theme.textTheme.bodySmall?.copyWith(color: cs.primary)),
                   const SizedBox(height: 4),
                   const LinearProgressIndicator(minHeight: 3),
+                ],
+                if ((int.tryParse('${_outOfRange[c.id]?['count'] ?? 0}') ?? 0) > 0 && !_syncOff) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: ValueKey('calsync-out-of-range-${c.id}'),
+                    padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                    decoration: BoxDecoration(color: const Color(0xFFF59E0B).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                    child: Row(children: [
+                      Expanded(
+                        child: Text(
+                          '${tr('พบนัดที่ดึงมาเกินช่วง')} ${_outOfRange[c.id]!['count']} ${tr('รายการ')} — ${tr('ส่วนใหญ่มาจากนัดประจำที่ไม่มีวันสิ้นสุด')}',
+                          style: theme.textTheme.bodySmall?.copyWith(color: theme.brightness == Brightness.dark ? const Color(0xFFFCD34D) : const Color(0xFF92400E)),
+                        ),
+                      ),
+                      TextButton(
+                        key: ValueKey('calsync-prune-${c.id}'),
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32)),
+                        onPressed: _pruning.contains(c.id) ? null : () => _pruneOutOfRange(c),
+                        child: Text(_pruning.contains(c.id) ? tr('กำลังล้าง…') : tr('ล้าง')),
+                      ),
+                    ]),
+                  ),
                 ],
                 if (c.lastError != null && !c.needsSetup) ...[
                   const SizedBox(height: 8),
@@ -750,7 +815,23 @@ class _SetupSheetState extends State<_SetupSheet> {
   String? _error;
 
   static const _pastOptions = [0, 7, 30, 90, 365];
-  static const _futureOptions = [30, 90, 180, 365];
+  static const _futureOptions = [30, 90, 180, 365, 730];
+  static const _futureLabels = {30: '1 เดือน', 90: '3 เดือน', 180: '6 เดือน', 365: '1 ปี', 730: '2 ปี'};
+
+  /// "ถึงวันที่" (YYYY-MM-DD, Bangkok) — null = ใช้จำนวนวัน
+  String? _until;
+
+  Future<void> _pickUntil() async {
+    final now = DateTime.now();
+    final first = DateTime(now.year, now.month, now.day).add(const Duration(days: 7));
+    final last = DateTime(now.year, now.month, now.day).add(const Duration(days: 730));
+    final cur = calRangeEnd(futureDays: _future, futureUntil: _until);
+    var initial = DateTime(cur.year, cur.month, cur.day);
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(last)) initial = last;
+    final d = await showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last, helpText: tr('ดึงล่วงหน้าถึงวันที่'));
+    if (d != null && mounted) setState(() => _until = calYmd(d));
+  }
 
   @override
   void initState() {
@@ -772,6 +853,8 @@ class _SetupSheetState extends State<_SetupSheet> {
 
     _past = pick(st['past_days'], _pastOptions, 30);
     _future = pick(st['future_days'], _futureOptions, 180);
+    final u = '${st['future_until'] ?? ''}';
+    _until = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(u) ? u : null;
     _private = calPrivateModes.any((m) => m.$1 == st['private_mode']) ? '${st['private_mode']}' : 'busy';
     _autoMeeting = st['auto_meeting'] == calMeetingFor(c.provider).$1;
     final iv = st['sync_interval'];
@@ -795,6 +878,7 @@ class _SetupSheetState extends State<_SetupSheet> {
         defaultType: _type,
         pastDays: _past,
         futureDays: _future,
+        futureUntil: _until,
         privateMode: _private,
         autoMeeting: _autoMeeting ? calMeetingFor(widget.conn.provider).$1 : 'none',
         syncInterval: _interval,
@@ -902,8 +986,30 @@ class _SetupSheetState extends State<_SetupSheet> {
               Text(tr('ล่วงหน้า'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               const SizedBox(height: 4),
               Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final d in _futureOptions) ChoiceChip(label: Text('$d ${tr('วัน')}'), selected: _future == d, onSelected: (_) => setState(() => _future = d)),
+                for (final d in _futureOptions)
+                  ChoiceChip(
+                    key: ValueKey('calsync-future-$d'),
+                    label: Text(tr(_futureLabels[d]!) + (d == 180 ? ' · ${tr('แนะนำ')}' : '')),
+                    selected: _until == null && _future == d,
+                    onSelected: (_) => setState(() {
+                      _future = d;
+                      _until = null;
+                    }),
+                  ),
+                ChoiceChip(
+                  key: const ValueKey('calsync-future-date'),
+                  avatar: const Icon(NxI.calendarBlank, size: 16),
+                  label: Text(_until == null ? tr('ถึงวันที่…') : calThaiDate(DateTime.parse('${_until!}T00:00:00Z'))),
+                  selected: _until != null,
+                  onSelected: (_) => _pickUntil(),
+                ),
               ]),
+              const SizedBox(height: 8),
+              Text(
+                '${tr('ดึงนัดล่วงหน้าถึง')} ${calThaiDate(calRangeEnd(futureDays: _future, futureUntil: _until))} — ${tr('นัดประจำที่ไม่มีวันสิ้นสุดจะดึงเฉพาะครั้งที่อยู่ในช่วงนี้ ครั้งถัดไปเข้ามาเองเมื่อถึงช่วง')}',
+                key: const ValueKey('calsync-range-end'),
+                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
               section('ความถี่ในการซิงก์'),
               Wrap(spacing: 6, runSpacing: 6, children: [
                 for (final o in calIntervals)

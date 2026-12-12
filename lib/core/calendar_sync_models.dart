@@ -132,6 +132,7 @@ Map<String, dynamic> calSetupBody(
   required String defaultType,
   required int pastDays,
   required int futureDays,
+  String? futureUntil,
   String? privateMode,
   String? autoMeeting,
   Object? syncInterval,
@@ -143,6 +144,8 @@ Map<String, dynamic> calSetupBody(
         'default_activity_type': defaultType,
         'past_days': pastDays,
         'future_days': futureDays,
+        // "ถึงวันที่" (YYYY-MM-DD) — null = ใช้จำนวนวัน
+        'future_until': futureUntil,
         'private_mode': ?privateMode,
         'auto_meeting': ?autoMeeting,
         'sync_interval': ?syncInterval,
@@ -273,3 +276,20 @@ bool calCanRemind(CalConnection c) => !c.isMine && (c.status == 'error' || c.las
 
 /// HTTP status of an API error (envelope or plain), null for anything else.
 int? calErrorStatus(Object e) => e is ApiEnvelopeException ? e.statusCode : (e is ApiException ? e.statusCode : null);
+
+/// Last day pulled (Bangkok date): [futureUntil] or today + [futureDays], never under 7 days — same as the server.
+DateTime calRangeEnd({required int futureDays, String? futureUntil, DateTime? now}) {
+  final t = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 7));
+  final today = DateTime.utc(t.year, t.month, t.day);
+  final min = today.add(const Duration(days: 7));
+  final until = futureUntil == null ? null : DateTime.tryParse('${futureUntil}T00:00:00Z');
+  final end = until ?? today.add(Duration(days: futureDays));
+  return end.isBefore(min) ? min : end;
+}
+
+String calYmd(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+const _thMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+/// 12 มิ.ย. 2570
+String calThaiDate(DateTime d) => '${d.day} ${_thMonths[d.month - 1]} ${d.year + 543}';

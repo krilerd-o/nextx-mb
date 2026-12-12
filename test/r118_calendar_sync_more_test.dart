@@ -169,6 +169,20 @@ void main() {
       expect(calMeetingFor('google').$1, 'meet');
     });
 
+    test('range: until-date wins, never shorter than 7 days, Thai date, sent as future_until', () {
+      final now = DateTime.utc(2026, 12, 12, 3);
+      expect(calYmd(calRangeEnd(futureDays: 90, now: now)), '2027-03-12');
+      expect(calYmd(calRangeEnd(futureDays: 90, futureUntil: '2027-06-30', now: now)), '2027-06-30');
+      expect(calYmd(calRangeEnd(futureDays: 0, futureUntil: '2026-12-01', now: now)), '2026-12-19');
+      expect(calThaiDate(DateTime.utc(2027, 6, 30)), '30 มิ.ย. 2570');
+      final c = CalConnection.fromJson(Map<String, dynamic>.from(_conn()));
+      final body = calSetupBody(c, sources: c.sources, direction: 'both', defaultType: 'Meeting', pastDays: 30, futureDays: 180, futureUntil: '2027-06-30');
+      expect((body['settings'] as Map)['future_until'], '2027-06-30');
+      final days = calSetupBody(c, sources: c.sources, direction: 'both', defaultType: 'Meeting', pastDays: 30, futureDays: 365);
+      expect((days['settings'] as Map).containsKey('future_until'), isTrue);
+      expect((days['settings'] as Map)['future_until'], isNull, reason: 'back to days clears the date');
+    });
+
     test('admin rows: owner, last admin action, KPIs, who can be reminded', () {
       final c = CalConnection.fromJson(Map<String, dynamic>.from(_conn(
         mine: false,
@@ -188,6 +202,68 @@ void main() {
   });
 
   group('my accounts', () {
+    testWidgets('events pulled beyond the range: notice with count, clean up calls the server', (tester) async {
+      final a = await pump(tester, const CalendarSyncScreen(), {
+        'GET /api/calendar-sync/config': _cfg,
+        'GET /api/calendar-sync': {'list': [_conn()]},
+        'GET /api/calendar-sync/8/out-of-range': {'count': 54, 'kept': 0, 'until': '2027-06-10'},
+        'POST /api/calendar-sync/8/prune-out-of-range': {'removed': 52, 'kept': 2, 'until': '2027-06-10'},
+      });
+      await settle(tester, 4);
+      expect(find.byKey(const ValueKey('calsync-out-of-range-8')), findsOneWidget);
+      expect(find.textContaining('54'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('calsync-prune-8')));
+      await settle(tester, 6);
+      expect(a.calls.where((c) => c.method == 'POST' && c.path.endsWith('/prune-out-of-range')).length, 1);
+      expect(find.byKey(const ValueKey('calsync-out-of-range-8')), findsNothing);
+      expect(find.textContaining('52'), findsWidgets);
+      expect(find.textContaining('เก็บไว้ 2'), findsWidgets);
+      await drain(tester);
+    });
+
+    testWidgets('setup: ahead presets clear the date; "ถึงวันที่…" picks a date and sends future_until', (tester) async {
+      final a = await pump(tester, const CalendarSyncScreen(setupId: '8'), {
+        'GET /api/calendar-sync/config': _cfg,
+        'GET /api/calendar-sync': {'list': [_conn()]},
+        'GET /api/calendar-sync/8': _conn(),
+        'PUT /api/calendar-sync/8/setup': _conn(),
+      });
+      await settle(tester, 4);
+      expect(find.byKey(const ValueKey('calsync-save')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('calsync-future-date')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('calsync-future-date')));
+      await settle(tester, 3);
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await settle(tester, 3);
+      expect(find.byKey(const ValueKey('calsync-range-end')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('calsync-save')));
+      await settle(tester, 8);
+      var s = bodyOf(a.calls.lastWhere((c) => c.method == 'PUT'))['settings'] as Map;
+      expect(s['future_until'], matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
+      await drain(tester);
+
+      final b = await pump(tester, const CalendarSyncScreen(setupId: '8'), {
+        'GET /api/calendar-sync/config': _cfg,
+        'GET /api/calendar-sync': {'list': [_conn()]},
+        'GET /api/calendar-sync/8': {..._conn(), 'settings': {...(_conn()['settings'] as Map), 'future_until': '2027-06-30'}},
+        'PUT /api/calendar-sync/8/setup': _conn(),
+      });
+      await settle(tester, 4);
+      expect(find.text('30 มิ.ย. 2570'), findsOneWidget, reason: 'saved date shown on the chip');
+      await tester.ensureVisible(find.byKey(const ValueKey('calsync-future-365')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('calsync-future-365')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('calsync-save')));
+      await settle(tester, 8);
+      s = bodyOf(b.calls.lastWhere((c) => c.method == 'PUT'))['settings'] as Map;
+      expect(s['future_days'], 365);
+      expect(s['future_until'], isNull);
+      await drain(tester);
+    });
+
     testWidgets('a setup link for an account in another business shows a friendly message', (tester) async {
       await pump(tester, const CalendarSyncScreen(setupId: '99'), {
         'GET /api/calendar-sync/config': _cfg,
@@ -226,6 +302,7 @@ void main() {
       await settle(tester, 2);
       for (final k in ['calsync-interval-60', 'calsync-private-skip', 'calsync-auto-meeting']) {
         await tester.ensureVisible(find.byKey(ValueKey(k)));
+        await tester.pump(); // lay out the scrolled sheet before tapping
         await tester.tap(find.byKey(ValueKey(k)));
         await tester.pump();
       }

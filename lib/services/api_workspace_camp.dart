@@ -108,6 +108,12 @@ extension CalendarSyncApi on ApiClient {
   Future<Map<String, dynamic>> calendarSyncDisconnect(String id, {bool deleteActivities = false}) async =>
       _dataMap(await _send('POST', '/api/calendar-sync/$id/disconnect', data: {'delete_activities': deleteActivities}));
 
+  /// Events pulled beyond the account's range (endless recurring events): `{count, kept, until, sample}`.
+  Future<Map<String, dynamic>> calendarSyncOutOfRange(String id) async => _dataMap(await _send('GET', '/api/calendar-sync/$id/out-of-range'));
+
+  /// Removes them (only untouched ones that came from the calendar — restorable): `{removed, kept, until}`.
+  Future<Map<String, dynamic>> calendarSyncPruneOutOfRange(String id) async => _dataMap(await _send('POST', '/api/calendar-sync/$id/prune-out-of-range'));
+
   /// `POST /:id/resync` — `refresh` re-applies the rules, `rebuild` re-imports from scratch.
   Future<Map<String, dynamic>> calendarSyncResync(String id, {String mode = 'refresh'}) async =>
       _dataMap(await _send('POST', '/api/calendar-sync/$id/resync', data: {'mode': mode}));
