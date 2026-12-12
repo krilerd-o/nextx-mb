@@ -29,8 +29,10 @@ import '../../services/api_exceptions.dart';
 import '../../services/unread_service.dart';
 import '../app_bottom_sheet.dart';
 import '../business_switch_guard.dart';
+import '../nx_color_wheel_sheet.dart';
 import '../nx_icons.dart';
 import '../nx_logout.dart';
+import '../settings_tiles.dart';
 import 'drawer_sheets.dart';
 import 'server_sheets.dart';
 
@@ -452,8 +454,11 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
     final s = config.session;
     final pad = MediaQuery.paddingOf(context);
     final server = serverTitle(config, config.apiBaseUrl, spaceLabel: config.activeSpace?.label);
-    return ListView(
-      padding: EdgeInsets.fromLTRB(14, pad.top + 14, 14, pad.bottom + 16),
+    // Sign out stays pinned under the list so it never needs a scroll.
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(
+        child: ListView(
+      padding: EdgeInsets.fromLTRB(14, pad.top + 14, 14, 12),
       children: [
         // ── 1. Who: photo + status, name, QR.
         _ProfileCard(
@@ -511,16 +516,23 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
             onTap: () => showHelpSheet(context, host: widget.host),
           ),
         ]),
-
-        // ── 5. Sign out (of this server, or all of them).
-        const SizedBox(height: 18),
-        NxLogoutButton(
-          key: const ValueKey('drawer-logout'),
-          subtitle: config.spaces.length > 1 ? server : null,
-          onPressed: () => _closeThen(runLogout),
-        ),
       ],
-    );
+        ),
+      ),
+
+      // ── 5. Sign out (of this server, or all of them).
+      DecoratedBox(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.5)))),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(14, 10, 14, pad.bottom + 12),
+          child: NxLogoutButton(
+            key: const ValueKey('drawer-logout'),
+            subtitle: config.spaces.length > 1 ? server : null,
+            onPressed: () => _closeThen(runLogout),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 
@@ -906,6 +918,7 @@ class _QuickSettings extends StatelessWidget {
             },
           ),
         ),
+        const Padding(padding: EdgeInsets.symmetric(vertical: 5), child: _AccentStrip()),
         row(
           NxI.textSize,
           'ขนาดหน้าจอ',
@@ -960,6 +973,128 @@ class _QuickSettings extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+/// Theme colours in one row: as many presets as fit (the chosen one always
+/// shown), the colour-wheel swatch, and "more" for the full palette.
+class _AccentStrip extends StatelessWidget {
+  const _AccentStrip();
+
+  Future<void> _wheel(BuildContext context, AppConfig config) async {
+    final picked = await showNxColorWheelSheet(context, initial: config.accentColor, recent: config.customAccentRecent);
+    if (picked != null) {
+      HapticFeedback.selectionClick();
+      await config.setCustomAccent(picked);
+    }
+  }
+
+  void _more(BuildContext context, AppConfig config) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (sheet) => ChangeNotifierProvider.value(
+        value: config,
+        child: Consumer<AppConfig>(
+          builder: (c, cfg, _) => SingleChildScrollView(
+            key: const ValueKey('drawer-accent-sheet'),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr('สีธีม'), style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              AccentPalette(
+                selected: cfg.accentIsCustom ? -1 : cfg.accentIndex,
+                onSelect: (i) {
+                  HapticFeedback.selectionClick();
+                  cfg.setAccentIndex(i);
+                },
+                customColor: cfg.customAccent,
+                customSelected: cfg.accentIsCustom,
+                onCustom: () => _wheel(c, cfg),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final config = context.watch<AppConfig>();
+    const size = 26.0;
+    const gap = 6.0;
+    return LayoutBuilder(builder: (context, box) {
+      // Icon + label take ~88; the wheel and "more" take two more slots.
+      final fit = ((box.maxWidth - 88 - 2 * (size + gap)) / (size + gap)).floor().clamp(3, 8);
+      final all = List<int>.generate(AppConfig.accentOptions.length, (i) => i);
+      final shown = all.take(fit).toList();
+      final sel = config.accentIsCustom ? -1 : config.accentIndex;
+      if (sel >= 0 && !shown.contains(sel)) shown[shown.length - 1] = sel;
+      final hidden = AppConfig.accentOptions.length - shown.length;
+      Widget dot(int i) {
+        final on = i == sel;
+        final c = AppConfig.accentOptions[i];
+        return Semantics(
+          button: true,
+          selected: on,
+          label: tr(AppConfig.accentNames[i]),
+          child: GestureDetector(
+            key: ValueKey('drawer-accent-${AppConfig.accentKeys[i]}'),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              config.setAccentIndex(i);
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: size,
+              height: size,
+              padding: EdgeInsets.all(on ? 2.5 : 0),
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: on ? c : Colors.transparent, width: 2)),
+              child: DecoratedBox(
+                decoration: BoxDecoration(shape: BoxShape.circle, color: c),
+                child: on ? Icon(NxI.check, size: 12, color: nxOnColor(c)) : null,
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Row(key: const ValueKey('drawer-accent-row'), children: [
+        Icon(NxI.palette, size: 18, color: cs.onSurfaceVariant),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(tr('สีธีม'), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        ),
+        for (final i in shown) ...[dot(i), const SizedBox(width: gap)],
+        NxWheelSwatch(
+          size: size,
+          color: config.customAccent,
+          selected: config.accentIsCustom,
+          onTap: () => _wheel(context, config),
+        ),
+        const SizedBox(width: 2),
+        Tooltip(
+          message: tr('ดูเพิ่มเติม'),
+          child: InkResponse(
+            key: const ValueKey('drawer-accent-more'),
+            radius: 18,
+            onTap: () => _more(context, config),
+            child: SizedBox(
+              width: size + 4,
+              height: size,
+              child: Center(
+                child: Text('+$hidden', style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
+              ),
+            ),
+          ),
+        ),
+      ]);
+    });
   }
 }
 
