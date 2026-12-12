@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 
 import '../core/ai_fill.dart';
 import '../core/nx_swr_cache.dart';
+import '../core/i18n.dart' show L10n;
 import '../core/ai_assistant.dart';
 import 'package:flutter/foundation.dart';
 
@@ -1888,10 +1889,12 @@ class ApiClient {
     return ids is List ? [for (final i in ids) '$i'] : const [];
   }
 
-  /// Copies Task / Subtask rows (title + " (สำเนา)"); returns the new rows. Epics are skipped by the server.
+  /// Copies Task / Subtask rows (title + " (สำเนา)", or " (Copy)" in English); returns the new rows.
+  /// Epics are skipped by the server.
   Future<List<Map<String, dynamic>>> bulkDuplicateWorkspaceItems(String boardId, List<(String, String)> items) async {
     final res = await _send('POST', '/api/boards/$boardId/bulk-duplicate', data: {
       'item_ids': [for (final (k, id) in items) {'type': k, 'id': int.tryParse(id) ?? id}],
+      'locale': L10n.isEn ? 'en' : 'th',
     });
     final data = res['data'] is Map ? res['data'] as Map : res;
     return extractMapList(data['items']);

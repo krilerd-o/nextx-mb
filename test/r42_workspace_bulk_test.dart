@@ -233,6 +233,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('bulk-tool-duplicate')));
     await settle(tester);
     expect(adapter.callKeys, contains('POST /api/boards/1/bulk-duplicate'));
+    final dupCall = adapter.calls.lastWhere((c) => c.path.endsWith('/bulk-duplicate'));
+    expect((dupCall.data as Map)['locale'], 'th', reason: 'server picks " (สำเนา)" / " (Copy)" from this');
     expect(find.textContaining('ทำซ้ำ 1 รายการ'), findsOneWidget);
   });
 }
