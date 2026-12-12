@@ -17,7 +17,8 @@ import '../../core/thai_time.dart';
 import '../../services/api_exceptions.dart';
 import '../../services/realtime_service.dart';
 import '../../widgets/nx_app_header.dart';
-import '../../widgets/nx_avatar.dart' show nxRememberUserPhotos;
+import '../../widgets/nx_avatar.dart' show nxRememberUserPhotos, nxUserPhotos;
+import 'cal/cal_people_columns.dart';
 import '../../widgets/nx_create_fab.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_list_toolbar.dart';
@@ -79,6 +80,11 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
 
   String get _prefKey => 'nx_cal_view_${context.read<AppConfig>().prefsScope}';
   String get _bdayKey => 'nx_cal_birthdays_${context.read<AppConfig>().prefsScope}';
+  String get _splitKey => 'nx_cal_day_split_${context.read<AppConfig>().prefsScope}';
+
+  /// Day view: one column per person when 2+ people are shown (saved on the device).
+  bool _daySplit = true;
+  bool _usersRequested = false;
 
   @override
   void initState() {
@@ -89,8 +95,10 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
     final key = _prefKey;
     final bdayKey = _bdayKey;
     final filterKey = _filterKey;
+    final splitKey = _splitKey;
     SharedPreferences.getInstance().then((p) {
       if (p.getBool(bdayKey) == false) _store.birthdays.setEnabled(false);
+      if (p.getBool(splitKey) == false && mounted) setState(() => _daySplit = false);
       // Saved before (even "no filters") → respect it; otherwise keep the "ของฉัน" default.
       final rawFilter = p.getString(filterKey);
       if (mounted && rawFilter != null) _applyFilter(calFilterFromJson(rawFilter).copyWith(q: _lq.q), save: false);
@@ -284,12 +292,54 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
     } catch (_) {}
   }
 
-  Future<void> _create(DateTime at) async {
+  Future<void> _create(DateTime at, {CalPersonColumn? owner}) async {
     await nxPush<void>(
       context,
-      ActivityFormScreen(start: at),
+      // Tapped in a person's column (day view) → that person is the owner.
+      owner == null
+          ? ActivityFormScreen(start: at)
+          : ActivityFormScreen(start: at, initial: {
+              'smownerid': int.tryParse(owner.id) ?? owner.id,
+              'attendees': [
+                {'user_id': int.tryParse(owner.id) ?? owner.id, 'name': owner.name.startsWith('#') ? '' : owner.name},
+              ],
+            }),
     );
     if (mounted) _reload();
+  }
+
+  /// Who gets a column in the day view: the "ผู้รับผิดชอบ เป็น" filter with 2+
+  /// people, or (no owner filter, not "ของฉัน") the owners seen that day.
+  List<CalPersonColumn> _dayPeople(DateTime day, List<CalEvent> events) {
+    if (!_daySplit) return const [];
+    final owners = _lq.values(CalF.owner);
+    if (_lq.has(CalF.quick, 'mine') || (owners.isNotEmpty && _lq.has(CalF.not, CalF.owner))) return const [];
+    if (owners.length == 1) return const [];
+    if (_filterData.users.isEmpty && !_usersRequested) {
+      _usersRequested = true;
+      Future<void>(() async {
+        try {
+          await _loadFilterData();
+        } catch (_) {}
+        if (mounted) setState(() {});
+      });
+    }
+    return calPersonColumns(
+      events: events,
+      me: _me,
+      people: owners.toList(),
+      users: _filterData.users,
+      photoOf: (u) => nxUserPhotos['${u['id']}'],
+    );
+  }
+
+  Future<void> _toggleDaySplit() async {
+    final on = !_daySplit;
+    setState(() => _daySplit = on);
+    final key = _splitKey;
+    try {
+      (await SharedPreferences.getInstance()).setBool(key, on);
+    } catch (_) {}
   }
 
   Future<void> _open(CalEvent e) async {
@@ -413,6 +463,12 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
             icon: NxI.arrowsClockwise,
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CalendarSyncScreen())),
           ),
+          if (_mode == _CalMode.calendar && _view == CalView.day)
+            NxHeaderMenuItem(
+              label: _daySplit ? 'รวมเป็นคอลัมน์เดียว' : 'แยกคอลัมน์ตามคน',
+              icon: NxI.users,
+              onTap: _toggleDaySplit,
+            ),
           NxHeaderMenuItem(
             label: _store.birthdays.enabled ? 'ซ่อนวันเกิดลูกค้า' : 'แสดงวันเกิดลูกค้า',
             icon: NxI.cake,
@@ -533,6 +589,8 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
           onOpen: _open,
           onCreateAt: (at, {bool allDay = false}) => _create(at),
           onReschedule: _reschedule,
+          personColumns: _view == CalView.day ? _dayPeople : null,
+          onCreateFor: (at, person) => _create(at, owner: person),
           onOpenDay: (d) {
             _date = d;
             _setView(CalView.day);

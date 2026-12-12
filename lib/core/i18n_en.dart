@@ -1643,6 +1643,8 @@ const Map<String, String> enStrings = {
   'สุขสันต์วันเกิด': 'Happy birthday',
   'อวยพรวันเกิด': 'Birthday greeting for',
   'ซ่อนวันเกิดลูกค้า': 'Hide customer birthdays',
+  'รวมเป็นคอลัมน์เดียว': 'Merge into one column',
+  'แยกคอลัมน์ตามคน': 'One column per person',
   'แสดงวันเกิดลูกค้า': 'Show customer birthdays',
   'วันเกิดลูกค้าวันนี้': 'Customer birthdays today',
   'วันนี้ไม่มี': 'None today',
