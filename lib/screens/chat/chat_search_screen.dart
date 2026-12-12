@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
 import '../../core/chat_format.dart';
+import '../../core/chat_recent_searches.dart';
 import '../../core/entity_display.dart';
 import '../../core/html_display.dart';
 import '../../core/i18n.dart';
@@ -94,6 +95,10 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
   int _days = 0; // 0 = any time
   String _kind = ''; // '' | image | file | link | code
 
+  /// Searches I ran before (tap to run again).
+  List<String> _recent = const [];
+  late final _recentStore = ChatRecentSearches(context.read<AppConfig>().businessScope);
+
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _v3 => context.read<AppConfig>().serverInfo?.has('chat_v3') ?? false;
   bool get _inOneRoom => widget.roomId != null;
@@ -106,6 +111,9 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _loadUsers();
+      _recentStore.load().then((r) {
+        if (mounted) setState(() => _recent = r);
+      });
       if (widget.initialQuery.trim().length >= 2 || (_scope == ChatSearchScope.files && _v3)) {
         _run();
       } else {
@@ -125,7 +133,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
 
   Future<void> _loadUsers() async {
     try {
-      final users = await _api.getUsers(limit: 200);
+      final users = await _api.getAllUsers();
       if (!mounted) return;
       setState(() => _usersById = {for (final u in users) '${u['id']}': u});
       _filterPeople();
@@ -198,7 +206,20 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     return {'id': roomId, 'name': 'แชท'};
   }
 
+  void _remember() {
+    final next = ChatRecentSearches.push(_recent, _q.text);
+    if (identical(next, _recent)) return;
+    setState(() => _recent = next);
+    _recentStore.save(next);
+  }
+
+  void _clearRecent() {
+    setState(() => _recent = const []);
+    _recentStore.save(const []);
+  }
+
   void _open(Map<String, dynamic> room, [String? focus]) {
+    _remember();
     final open = widget.onOpenRoom;
     if (open != null) {
       open(context, room, focus);
@@ -303,6 +324,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
           },
           onSubmitted: (_) {
             _wait.cancel();
+            _remember();
             _run();
           },
         ),
@@ -473,7 +495,26 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
           if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(tr('$_error'), style: TextStyle(color: theme.colorScheme.error))),
-          if (n.isEmpty && _hits == null && !_busy)
+          if (n.isEmpty && _hits == null && !_busy && _recent.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 0, 0),
+              child: Row(children: [
+                Expanded(child: Text(tr('ค้นหาล่าสุด'), style: theme.textTheme.titleSmall)),
+                TextButton(key: const ValueKey('chat-search-recent-clear'), onPressed: _clearRecent, child: Text(tr('ล้าง'))),
+              ]),
+            ),
+            for (var i = 0; i < _recent.length; i++)
+              ListTile(
+                key: ValueKey('chat-search-recent-$i'),
+                leading: const Icon(NxI.clockCounterClockwise),
+                title: Text(_recent[i]),
+                onTap: () {
+                  _q.text = _recent[i];
+                  _remember();
+                  _run();
+                },
+              ),
+          ] else if (n.isEmpty && _hits == null && !_busy)
             Padding(
               padding: const EdgeInsets.all(32),
               child: Column(children: [

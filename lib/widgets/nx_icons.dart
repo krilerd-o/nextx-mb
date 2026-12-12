@@ -85,6 +85,7 @@ class NxI {
   static const shoppingBag = LucideIcons300.shoppingBag;
   static const arrowRight = LucideIcons300.arrowRight;
   static const arrowDown = LucideIcons300.arrowDown;
+  static const arrowUp = LucideIcons300.arrowUp;
   static const userCircle = LucideIcons300.circleUser;
   static const send = LucideIcons300.send;
   static const cake = LucideIcons300.cake;
@@ -150,6 +151,7 @@ class NxI {
   static const floppyDisk = LucideIcons300.save;
   static const subtask = LucideIcons300.listTree;
   static const listChecks = LucideIcons300.listChecks;
+  static const listPlus = LucideIcons300.listPlus;
   static const checkSquare = LucideIcons300.squareCheck;
   static const chevronsUp = LucideIcons300.chevronsUp;
   static const chevronsDown = LucideIcons300.chevronsDown;

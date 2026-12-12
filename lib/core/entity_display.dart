@@ -216,6 +216,19 @@ String pickRecordId(Map<String, dynamic> data, List<String> keys) {
   return strId(data['id']);
 }
 
+/// First letter of a word for initials. Thai: skips leading vowels (เ แ โ ใ ไ) and
+/// combining marks, so "ใจดี" → "จ" (not a lone vowel).
+String _initialOf(String word) {
+  for (final r in word.runes) {
+    final isLeadingVowel = r >= 0x0E40 && r <= 0x0E44;
+    final isMark = r == 0x0E31 || (r >= 0x0E33 && r <= 0x0E3A) || (r >= 0x0E47 && r <= 0x0E4E);
+    if (!isLeadingVowel && !isMark) return String.fromCharCode(r);
+  }
+  return word.isEmpty ? '' : String.fromCharCode(word.runes.first);
+}
+
+bool _isThai(String s) => s.runes.any((r) => r >= 0x0E00 && r <= 0x0E7F);
+
 String entityInitials(String title) {
   final parts = title
       .trim()
@@ -225,9 +238,11 @@ String entityInitials(String title) {
   if (parts.isEmpty) return '?';
   if (parts.length == 1) {
     final s = parts.first;
+    // Thai: one clean consonant (two code units would often be consonant + vowel mark).
+    if (_isThai(s)) return _initialOf(s);
     return s.substring(0, s.length >= 2 ? 2 : 1).toUpperCase();
   }
-  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  return '${_initialOf(parts.first)}${_initialOf(parts.last)}'.toUpperCase();
 }
 
 String? entityStatus(Map<String, dynamic> row) {

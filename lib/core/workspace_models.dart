@@ -27,6 +27,14 @@ class WsStatus {
   /// End states get the big buttons at the bottom of the "ย้ายไปที่" panel.
   bool get isTerminal => isDone || isCancelled;
 
+  /// The colour set in the board's status settings (#RGB / #RRGGBB), or null.
+  Color? get boardColor {
+    var hex = '${raw['color'] ?? ''}'.trim().replaceAll('#', '');
+    if (hex.length == 3) hex = hex.split('').map((c) => '$c$c').join();
+    final v = hex.length == 6 ? int.tryParse(hex, radix: 16) : null;
+    return v == null ? null : Color(0xFF000000 | v);
+  }
+
   Color get color {
     final hex = '${raw['color'] ?? ''}'.replaceAll('#', '');
     final v = int.tryParse(hex, radix: 16);

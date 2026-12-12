@@ -13,6 +13,7 @@ import '../../widgets/nx_icons.dart';
 import '../../core/thai_time.dart';
 import '../../core/i18n.dart';
 import '../../widgets/nx_refresh.dart';
+import 'attendance_records_screen.dart';
 
 String _ymd(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -131,7 +132,15 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen> {
     return NxScrollScaffold(
       header: NxAppHeader(
         title: 'รายงานลงเวลา',
-        actions: [IconButton(tooltip: tr('เลือกวัน'), icon: const Icon(NxI.calendarBlank), onPressed: _pickDay)],
+        actions: [
+          IconButton(
+            key: const ValueKey('att-records-open'),
+            tooltip: tr('รายการทั้งหมด (HR)'),
+            icon: const Icon(NxI.listChecks),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AttendanceRecordsScreen())),
+          ),
+          IconButton(tooltip: tr('เลือกวัน'), icon: const Icon(NxI.calendarBlank), onPressed: _pickDay),
+        ],
       ),
       body: NxRefresh(
         onRefresh: _load,

@@ -20,6 +20,8 @@ import '../../screens/commerce/commerce_home_screen.dart';
 import '../../screens/app_shell.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/calendar/calendar_home_screen.dart';
+import '../../screens/calendar/calendar_sync_admin_screen.dart';
+import '../../screens/calendar/calendar_sync_screen.dart';
 import '../../screens/camp/camp_home_screen.dart';
 import '../../screens/chat/chat_home_screen.dart';
 import '../../screens/omni/omni_channels_screen.dart';
@@ -62,6 +64,7 @@ import '../app_config.dart';
 import '../menu_access.dart';
 import '../push_navigation.dart';
 import 'app_routes.dart';
+import 'calendar_sync_link.dart';
 import 'onboarding_redirect.dart';
 import '../auth_redirect.dart';
 import '../invite_link.dart';
@@ -120,6 +123,14 @@ GoRouter createAppRouter(AppConfig config) {
       if (invite != null) {
         config.stashInvite(invite);
         return config.isLoggedIn ? AppRoutes.mainShell : AppRoutes.login;
+      }
+      // Calendar-sync sign-in return / notification: keep it through sign-in and Space switch.
+      final calStep = calendarSyncLinkStep(state.uri, loggedIn: config.isLoggedIn, businessId: config.session.businessId);
+      if (calStep != null) {
+        if (calStep.remember != null && PushNavigation.instance.pending != calStep.remember) {
+          PushNavigation.instance.remember(calStep.remember, businessId: calStep.rememberBusiness);
+        }
+        if (calStep.go != null) return calStep.go;
       }
       final loc = state.matchedLocation;
       if (kDebugMode &&
@@ -447,6 +458,18 @@ GoRouter createAppRouter(AppConfig config) {
         builder: (_, _) => const CalendarHomeScreen(),
       ),
       GoRoute(
+        path: AppRoutes.calendarSync,
+        builder: (_, state) => CalendarSyncScreen(
+          setupId: state.uri.queryParameters['setup'],
+          oauthError: state.uri.queryParameters['calendar_oauth_error'],
+          focusId: state.uri.queryParameters['id'],
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.calendarSyncAdmin,
+        builder: (_, _) => const CalendarSyncAdminScreen(),
+      ),
+      GoRoute(
         path: AppRoutes.jobs,
         builder: (_, _) => const MyJobsScreen(),
       ),
@@ -522,6 +545,9 @@ GoRouter createAppRouter(AppConfig config) {
         path: '/fsm/:module',
         builder: (_, state) => EntityListRoute(module: state.pathParameters['module'] ?? 'job'),
       ),
+      // Web page / notification link (`/calendar/calendar-sync?id=…`, `/settings/calendar-sync`).
+      GoRoute(path: '/calendar/calendar-sync', redirect: (_, state) => calendarSyncAppLocation(state.uri.queryParameters, keepBusiness: true)),
+      GoRoute(path: '/settings/calendar-sync', redirect: (_, state) => calendarSyncAppLocation(state.uri.queryParameters, keepBusiness: true)),
       GoRoute(
         path: '/calendar/:id',
         builder: (_, state) => ActivityByIdLoader(
@@ -547,7 +573,11 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: '/chat/:roomId',
-        builder: (_, state) => ChatByIdLoader(roomId: state.pathParameters['roomId'] ?? ''),
+        builder: (_, state) => ChatByIdLoader(
+          roomId: state.pathParameters['roomId'] ?? '',
+          focusMessageId: state.uri.queryParameters['mid'],
+          threadRootId: state.uri.queryParameters['thread'],
+        ),
       ),
       GoRoute(
         path: '/camp/:roomId',
@@ -555,6 +585,7 @@ GoRouter createAppRouter(AppConfig config) {
           roomId: state.pathParameters['roomId'] ?? '',
           camp: MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.camp),
           focusMessageId: state.uri.queryParameters['mid'],
+          threadRootId: state.uri.queryParameters['thread'],
         ),
       ),
     ],

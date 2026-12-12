@@ -63,6 +63,22 @@ const String _keyGettingStartedDone = 'getting_started_done';
 const String _keySearchHistory = 'search_history_json';
 const String _keyAccentIndex = 'accent_index';
 const String _keyAccentKey = 'accent_key';
+/// Custom theme colour (colour wheel / HEX) — used when accent_key == 'custom'.
+const String _keyAccentCustomHex = 'accent_custom_hex';
+const String _keyAccentCustomRecent = 'accent_custom_recent';
+const String kCustomAccentKey = 'custom';
+const int kCustomAccentRecentMax = 8;
+
+/// '#RRGGBB' of [c] (alpha dropped).
+String nxColorHex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+/// '#abc' / 'abc' / '#AABBCC' → opaque colour, else null.
+Color? nxParseHex(String? input) {
+  var s = (input ?? '').trim().replaceFirst('#', '');
+  if (RegExp(r'^[0-9a-fA-F]{3}$').hasMatch(s)) s = s.split('').map((c) => '$c$c').join();
+  if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(s)) return null;
+  return Color(0xFF000000 | int.parse(s, radix: 16));
+}
 
 /// Theme colour used until the user picks one: the app icon's deep navy.
 const String kDefaultAccentKey = 'navy';
@@ -163,6 +179,9 @@ class AppConfig extends ChangeNotifier {
   List<String> _searchHistory = [];
   bool _ready = false;
   int _accentIndex = 0; // navy — the app icon colour (app default)
+  Color? _customAccent;
+  bool _accentCustom = false;
+  List<String> _customAccentRecent = [];
   String _uiLocaleCode = 'th';
   String _uiFontId = kDefaultUiFontId;
   double _uiScale = kDefaultUiScale;
@@ -187,11 +206,19 @@ class AppConfig extends ChangeNotifier {
   bool get gettingStartedDone => _gettingStartedDone;
   List<String> get searchHistory => List.unmodifiable(_searchHistory);
   int get accentIndex => _accentIndex;
-  Color get accentColor =>
-      accentOptions[_accentIndex.clamp(0, accentOptions.length - 1)];
+  Color get accentColor => _accentCustom && _customAccent != null
+      ? _customAccent!
+      : accentOptions[_accentIndex.clamp(0, accentOptions.length - 1)];
+
+  /// The user picked their own colour (wheel / HEX) instead of a preset.
+  bool get accentIsCustom => _accentCustom && _customAccent != null;
+  Color? get customAccent => _customAccent;
+
+  /// Recently applied custom colours, newest first ('#RRGGBB').
+  List<String> get customAccentRecent => List.unmodifiable(_customAccentRecent);
   String get uiLocaleCode => _uiLocaleCode;
 
-  /// App font (this device only; same choices as the web). Default Bai Jamjuree.
+  /// App font (this device only; same choices as the web). Default Google Sans.
   String get uiFontId => _uiFontId;
   String get uiFontFamily => uiFontById(_uiFontId).family;
 
@@ -598,6 +625,12 @@ class AppConfig extends ChangeNotifier {
       final legacy = prefs.getInt(_keyAccentIndex);
       accentKey = legacy != null && legacy >= 0 && legacy < _legacyAccentKeys.length ? _legacyAccentKeys[legacy] : kDefaultAccentKey;
     }
+    _customAccent = nxParseHex(prefs.getString(_keyAccentCustomHex));
+    _customAccentRecent = [
+      for (final h in prefs.getStringList(_keyAccentCustomRecent) ?? const <String>[])
+        if (nxParseHex(h) != null) nxColorHex(nxParseHex(h)!),
+    ];
+    _accentCustom = accentKey == kCustomAccentKey && _customAccent != null;
     final ai = accentKeys.indexOf(accentKey);
     _accentIndex = ai < 0 ? accentKeys.indexOf(kDefaultAccentKey) : ai;
     _uiLocaleCode = prefs.getString(_keyUiLocale) == 'en' ? 'en' : 'th';
@@ -945,8 +978,23 @@ class AppConfig extends ChangeNotifier {
   Future<void> setAccentIndex(int index) async {
     final maxI = accentOptions.length - 1;
     _accentIndex = index < 0 ? 0 : (index > maxI ? maxI : index);
+    _accentCustom = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyAccentKey, accentKeys[_accentIndex]);
+    notifyListeners();
+  }
+
+  /// Use [color] (from the colour wheel / HEX) as the theme colour.
+  Future<void> setCustomAccent(Color color) async {
+    final c = color.withAlpha(0xFF);
+    final hex = nxColorHex(c);
+    _customAccent = c;
+    _accentCustom = true;
+    _customAccentRecent = [hex, ..._customAccentRecent.where((h) => h != hex)].take(kCustomAccentRecentMax).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyAccentCustomHex, hex);
+    await prefs.setStringList(_keyAccentCustomRecent, _customAccentRecent);
+    await prefs.setString(_keyAccentKey, kCustomAccentKey);
     notifyListeners();
   }
 

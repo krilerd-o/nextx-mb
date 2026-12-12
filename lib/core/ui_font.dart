@@ -14,7 +14,8 @@ class UiFont {
   final String label;
 }
 
-const String kDefaultUiFontId = 'bai_jamjuree';
+/// Default font — Google Sans, same as the web (covers Latin and Thai; IBM Plex Sans Thai as fallback).
+const String kDefaultUiFontId = 'google_sans';
 
 const List<UiFont> kUiFonts = [
   UiFont('google_sans', 'GoogleSans', 'Google Sans'),
@@ -23,9 +24,12 @@ const List<UiFont> kUiFonts = [
   UiFont('sarabun', 'Sarabun', 'Sarabun'),
   UiFont('bai_jamjuree', 'BaiJamjuree', 'Bai Jamjuree'),
   UiFont('maitree', 'Maitree', 'Maitree'),
+  UiFont('kanit', 'Kanit', 'Kanit'),
+  UiFont('noto_sans_thai_looped', 'NotoSansThaiLooped', 'Noto Sans Thai Looped'),
+  UiFont('playpen_sans_thai', 'PlaypenSansThai', 'Playpen Sans Thai'),
 ];
 
-/// Known id or the default (Bai Jamjuree).
+/// Known id or the default (Google Sans).
 String resolveUiFontId(String? id) =>
     kUiFonts.any((f) => f.id == id) ? id! : kDefaultUiFontId;
 

@@ -26,6 +26,7 @@ List<String>? requiredMenusFor(String path) {
       if (segs.length >= 2) return [EntityModules.menuKeyOf(segs[1])];
       return null;
     case 'calendar':
+    case 'calendar-sync':
       return const [MenuAccess.calendar, MenuAccess.incoming, MenuAccess.pending];
     case 'jobs':
       return const [MenuAccess.job];

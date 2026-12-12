@@ -13,6 +13,7 @@ import '../../core/shell_tabs.dart';
 import '../../core/thai_time.dart';
 import '../../core/ui_font.dart';
 import '../../widgets/nx_appearance_controls.dart';
+import '../../widgets/nx_color_wheel_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_sliding_segmented.dart';
 import '../../widgets/settings_tiles.dart';
@@ -95,12 +96,27 @@ class ThemeSettingsScreen extends StatelessWidget {
                 icon: NxI.palette,
                 tint: config.accentColor,
                 title: 'สีธีม',
-                subtitle: AppConfig.accentNames[config.accentIndex.clamp(0, AppConfig.accentNames.length - 1)],
+                subtitle: config.accentIsCustom
+                    ? '${tr('กำหนดเอง')} · ${nxColorHex(config.accentColor)}'
+                    : AppConfig.accentNames[config.accentIndex.clamp(0, AppConfig.accentNames.length - 1)],
                 below: AccentPalette(
-                  selected: config.accentIndex,
+                  selected: config.accentIsCustom ? -1 : config.accentIndex,
                   onSelect: (i) {
                     HapticFeedback.selectionClick();
                     config.setAccentIndex(i);
+                  },
+                  customColor: config.customAccent,
+                  customSelected: config.accentIsCustom,
+                  onCustom: () async {
+                    final picked = await showNxColorWheelSheet(
+                      context,
+                      initial: config.accentColor,
+                      recent: config.customAccentRecent,
+                    );
+                    if (picked != null) {
+                      HapticFeedback.selectionClick();
+                      await config.setCustomAccent(picked);
+                    }
                   },
                 ),
               ),

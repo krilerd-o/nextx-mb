@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/chat_blocks.dart' show chatRememberRooms;
 import '../../core/app_config.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_list_filter.dart';
@@ -10,6 +11,7 @@ import '../../core/i18n.dart';
 import '../../core/nx_breakpoint.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/nx_swr_cache.dart';
+import '../../services/chat_outbox.dart';
 import '../../services/api_client.dart';
 import '../../services/chat_presence.dart';
 import '../../services/realtime_service.dart';
@@ -67,6 +69,8 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
   @override
   void initState() {
     super.initState();
+    // Chat messages kept on the phone go out again (network back / app restarted).
+    ChatOutbox.instance.attach(_api, context.read<AppConfig>().businessScope);
     _sub = RealtimeService.instance.events.where(isChatListEvent).listen((_) {
       _debounce?.cancel();
       _debounce = Timer(const Duration(milliseconds: 1200), _reload);
@@ -585,6 +589,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
             });
           }
           _rooms = all;
+          chatRememberRooms(all, chatRoomTitle);
           return NxSplitView(
             onClose: () => setState(() => _selected = null),
             list: _list(all),

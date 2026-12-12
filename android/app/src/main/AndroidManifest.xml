@@ -84,6 +84,18 @@
                 <data android:scheme="https" android:host="moainext.moai-crm.com" android:pathPrefix="/share/ai"/>
             </intent-filter>
         </activity>
+        <!-- Calendar sync sign-in inside the app (flutter_web_auth_2): closes the Custom Tab on moainext://calendar-oauth -->
+        <activity
+            android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter android:label="flutter_web_auth_2">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="moainext" android:host="calendar-oauth"/>
+            </intent-filter>
+        </activity>
         <!-- Home-screen widgets (วิดเจ็ตบนหน้าจอ): one picker entry per Home section — widgets/NxWidgets.kt -->
         <receiver
             android:name=".widgets.NxTodayWidget"

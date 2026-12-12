@@ -63,7 +63,16 @@ class AppRoutes {
   static const String campHome = '/camp';
 
   /// A Camp channel / DM, optionally at message [mid].
-  static String campRoom(String id, {String? mid}) => Uri(path: '/camp/$id', queryParameters: mid == null || mid.isEmpty ? null : {'mid': mid}).toString();
+  static String campRoom(String id, {String? mid, String? thread}) => _roomLink('/camp/$id', mid, thread);
+
+  /// `?mid=` scrolls to that message, `&thread=` opens its thread.
+  static String _roomLink(String path, String? mid, String? thread) {
+    final q = {
+      if (mid != null && mid.isNotEmpty) 'mid': mid,
+      if (thread != null && thread.isNotEmpty) 'thread': thread,
+    };
+    return q.isEmpty ? path : Uri(path: path, queryParameters: q).toString();
+  }
   static const String aiChat = '/ai';
   static String aiShared(String token) => '/share/ai/${Uri.encodeComponent(token)}';
 
@@ -97,6 +106,10 @@ class AppRoutes {
   static const String profile = '/profile';
   static const String profileSecurity = '/profile/security';
   static const String calendar = '/calendar';
+  /// Google / Outlook calendar sync — also the sign-in return `moainext://app/calendar-sync?setup=<id>`.
+  static const String calendarSync = '/calendar-sync';
+  /// Admin: every account in the business.
+  static const String calendarSyncAdmin = '/calendar-sync/admin';
   static const String jobs = '/jobs';
   static const String files = '/files';
   static const String mail = '/mail';
@@ -137,7 +150,7 @@ class AppRoutes {
   static String job(String id) => '/jobs/$id';
   static String board(String id) => '/workspace/$id';
   static String task(String boardId, String taskId) => '/workspace/$boardId/$taskId';
-  static String chatRoom(String id) => '/chat/$id';
+  static String chatRoom(String id, {String? mid, String? thread}) => _roomLink('/chat/$id', mid, thread);
 
   /// Omni Chat (customer chats): inbox, one conversation, channels.
   static const String omniChat = '/omni-chat';

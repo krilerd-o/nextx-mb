@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 
 import '../core/ai_fill.dart';
 import '../core/nx_swr_cache.dart';
+import '../core/i18n.dart' show L10n;
 import '../core/ai_assistant.dart';
 import 'package:flutter/foundation.dart';
 
@@ -22,6 +23,7 @@ part 'notebook/notebook_api.dart';
 part 'minutes/minutes_api.dart';
 part 'omni/omni_api.dart';
 part 'review_api.dart';
+part 'api_workspace_camp.dart';
 
 /// Default production CRM API. Override with `--dart-define=API_BASE_URL=` or Settings.
 const String kDefaultApiBaseUrl = String.fromEnvironment(
@@ -140,6 +142,48 @@ class EntityListPage {
   bool get hasMore {
     if (total != null) return offset + items.length < total!;
     return items.length >= limit;
+  }
+}
+
+/// One window of chat messages with the server's paging hints.
+class ChatMessagePage {
+  ChatMessagePage({
+    required this.items,
+    required this.readers,
+    required this.hasMoreBefore,
+    required this.hasMoreAfter,
+    this.myLastReadMessageId,
+    this.threadFollowing,
+  });
+
+  final List<Map<String, dynamic>> items;
+  final Map<String, List<String>> readers;
+  final bool hasMoreBefore;
+  final bool hasMoreAfter;
+  final String? myLastReadMessageId;
+  final bool? threadFollowing;
+
+  /// Older servers send no hints: a full page means there may be more before it.
+  factory ChatMessagePage.fromData(dynamic data, {int limit = 50}) {
+    final items = extractMapList(data);
+    final readers = <String, List<String>>{};
+    final map = data is Map ? data : const {};
+    final rr = map['read_receipts'];
+    if (rr is Map) {
+      rr.forEach((k, v) {
+        if (v is List) readers['$k'] = [for (final r in v) if (r is Map && r['user_id'] != null) '${r['user_id']}'];
+      });
+    }
+    bool? flag(String k) => map[k] is bool ? map[k] as bool : null;
+    final last = map['my_last_read_message_id'];
+    return ChatMessagePage(
+      items: items,
+      readers: readers,
+      hasMoreBefore: flag('has_more_before') ?? items.length >= limit,
+      hasMoreAfter: flag('has_more_after') ?? false,
+      myLastReadMessageId: last == null || '$last' == '0' ? null : '$last',
+      threadFollowing: flag('thread_following'),
+    );
   }
 }
 
@@ -661,6 +705,16 @@ class ApiClient {
   Future<Map<String, dynamic>> getAnnouncement(String id) async =>
       _dataMap(await _send('GET', '/api/announcements/${Uri.encodeComponent(id)}'));
 
+  /// `GET /api/announcements/popups?channel=app` → announcements to show as a
+  /// popup in the app (`[{id, title, body, url, link_url, send_at}]`).
+  Future<List<Map<String, dynamic>>> getAnnouncementPopups() async =>
+      extractMapList((await _send('GET', '/api/announcements/popups', query: const {'channel': 'app'}))['data']);
+
+  /// `POST /api/announcements/:id/popup-seen` — the popup was closed in the app.
+  Future<void> markAnnouncementPopupSeen(String id) async {
+    await _send('POST', '/api/announcements/${Uri.encodeComponent(id)}/popup-seen', data: const {'channel': 'app'});
+  }
+
   /// `PUT /api/me/language {lang}`: the language the server writes my
   /// notifications in (`th` | `en`). 404 on older servers.
   Future<void> setMyLanguage(String lang) async {
@@ -1069,6 +1123,13 @@ class ApiClient {
       _usersCache = (at: DateTime.now(), biz: biz, users: users);
       return users;
     });
+  }
+
+  /// Every user of the business (no limit) — people pickers must list everyone,
+  /// not only the first N alphabetically.
+  Future<List<Map<String, dynamic>>> getAllUsers() async {
+    final env = await _send('GET', '/api/users');
+    return extractMapList(env['data']);
   }
 
   Future<List<Map<String, dynamic>>> getUsers({String? q, int limit = 80}) async {
@@ -1574,6 +1635,44 @@ class ApiClient {
     });
   }
 
+  /// Pinned (★) board ids in display order — stored on the server and shared with the web.
+  /// Every call returns the latest list.
+  Future<List<String>> getBoardFavorites({String? businessId}) async =>
+      _boardFavIds(await _send('GET', '/api/me/board-favorites', query: {'business_id': ?businessId}));
+
+  /// Pin a board (new pins go to the top, like the web).
+  Future<List<String>> addBoardFavorite(String boardId, {String? businessId}) async =>
+      _boardFavIds(await _send('POST', '/api/me/board-favorites', data: {
+        'board_id': int.tryParse(boardId) ?? boardId,
+        'position': 'first',
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  Future<List<String>> removeBoardFavorite(String boardId, {String? businessId}) async =>
+      _boardFavIds(await _send('DELETE', '/api/me/board-favorites/${Uri.encodeComponent(boardId)}',
+          query: {'business_id': ?businessId}));
+
+  /// New order of the pins (only reorders; never adds or removes).
+  Future<List<String>> reorderBoardFavorites(List<String> ids, {String? businessId}) async =>
+      _boardFavIds(await _send('PUT', '/api/me/board-favorites/order', data: {
+        'ids': [for (final id in ids) int.tryParse(id) ?? id],
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  /// One-time move of pins saved on this phone to the server (union — nothing is removed).
+  Future<List<String>> mergeBoardFavorites(List<String> ids, {String? businessId}) async =>
+      _boardFavIds(await _send('POST', '/api/me/board-favorites/merge', data: {
+        'ids': [for (final id in ids) int.tryParse(id) ?? id],
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  static List<String> _boardFavIds(Map<String, dynamic> env) {
+    final d = env['data'];
+    final ids = d is Map ? d['ids'] : env['ids'];
+    if (ids is! List) return <String>[];
+    return [for (final x in ids) if (x != null && '$x'.isNotEmpty) '$x'];
+  }
+
   Future<List<Map<String, dynamic>>> getWorkspaceItems({
     String? boardIds,
     String? q,
@@ -1790,10 +1889,12 @@ class ApiClient {
     return ids is List ? [for (final i in ids) '$i'] : const [];
   }
 
-  /// Copies Task / Subtask rows (title + " (สำเนา)"); returns the new rows. Epics are skipped by the server.
+  /// Copies Task / Subtask rows (title + " (สำเนา)", or " (Copy)" in English); returns the new rows.
+  /// Epics are skipped by the server.
   Future<List<Map<String, dynamic>>> bulkDuplicateWorkspaceItems(String boardId, List<(String, String)> items) async {
     final res = await _send('POST', '/api/boards/$boardId/bulk-duplicate', data: {
       'item_ids': [for (final (k, id) in items) {'type': k, 'id': int.tryParse(id) ?? id}],
+      'locale': L10n.isEn ? 'en' : 'th',
     });
     final data = res['data'] is Map ? res['data'] as Map : res;
     return extractMapList(data['items']);
@@ -2002,6 +2103,8 @@ class ApiClient {
       if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       if (category != null && category != 'all') 'category': category,
       if (unreadOnly) 'unread': '1',
+      // Announcements the sender did not send to the app are left out.
+      'channel': 'app',
     });
     final data = env['data'];
     final next = data is Map ? data['next_cursor']?.toString() : null;
@@ -2172,7 +2275,7 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> getNotificationSummary() async {
-    return _dataMap(await _send('GET', '/api/notifications/summary'));
+    return _dataMap(await _send('GET', '/api/notifications/summary', query: const {'channel': 'app'}));
   }
 
   Future<void> markNotificationRead(String id) async {
@@ -2470,9 +2573,10 @@ class ApiClient {
   Future<List<int>> getInspectionPdf(String inspectionId) =>
       _downloadBytes('/api/field-service/inspections/$inspectionId/pdf');
 
-  Future<Map<String, dynamic>> postBoardTask(String boardId, {required String title, String? description}) async {
+  Future<Map<String, dynamic>> postBoardTask(String boardId, {required String title, String? description, String? type}) async {
     return _dataMap(await _send('POST', '/api/boards/$boardId/tasks', data: {
       'title': title,
+      'type': ?type,
       if (description != null) 'description': description,
     }));
   }
@@ -3080,12 +3184,15 @@ class ApiClient {
     List<int>? mentionIds,
     String sourceUi = 'community-chat',
     bool alsoToChannel = false,
+    String? clientMsgId,
   }) async {
     return _dataMap(await _send(
       'POST',
       '/api/chat/rooms/$roomId/messages',
       data: {
         'body': body,
+        // Same id on a retry → the server returns the first copy instead of storing a second one.
+        'client_msg_id': ?clientMsgId,
         if (attachments != null && attachments.isNotEmpty) 'attachments': attachments,
         if (replyToId != null) 'reply_to_id': int.tryParse(replyToId) ?? replyToId,
         if (threadRootId != null) 'thread_root_id': int.tryParse(threadRootId) ?? threadRootId,
@@ -3130,6 +3237,45 @@ class ApiClient {
   Future<void> setChatRoomMuted(String roomId, bool muted) async {
     await _send('PATCH', '/api/chat/rooms/$roomId/me', data: {'muted': muted});
   }
+
+  /// My per-room settings: muted, notify level (`all` / `mentions` / `none`).
+  Future<Map<String, dynamic>> setChatRoomPrefs(String roomId, {bool? muted, String? notifyLevel}) async =>
+      _dataMap(await _send('PATCH', '/api/chat/rooms/$roomId/me', data: {
+        'muted': ?muted,
+        'notify_level': ?notifyLevel,
+      }));
+
+  /// Mark unread from [messageId] on → `{room_id, last_read_message_id, unread_count}`.
+  Future<Map<String, dynamic>> markChatUnread(String roomId, String messageId) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/unread', data: {'message_id': int.tryParse(messageId) ?? messageId}));
+
+  /// One window of messages: newest page, [before] / [after] a time, around [focusMessageId], or one thread.
+  Future<ChatMessagePage> getChatMessageWindow(
+    String roomId, {
+    int limit = 50,
+    String? before,
+    String? after,
+    String? threadRoot,
+    String? focusMessageId,
+  }) async {
+    final env = await _send('GET', '/api/chat/rooms/$roomId/messages', query: {
+      'limit': '$limit',
+      if (before != null && before.isNotEmpty) 'before': before,
+      if (after != null && after.isNotEmpty) 'after': after,
+      if (threadRoot != null && threadRoot.isNotEmpty) 'thread_root': threadRoot,
+      if (focusMessageId != null && focusMessageId.isNotEmpty) 'focus_message_id': focusMessageId,
+    });
+    return ChatMessagePage.fromData(env['data'], limit: limit);
+  }
+
+  /// One message (member only). The server answers `{message, room}`.
+  Future<Map<String, dynamic>> getChatMessage(String roomId, String messageId) async {
+    final data = _dataMap(await _send('GET', '/api/chat/rooms/$roomId/messages/$messageId'));
+    return asStringKeyedMap(data['message']) ?? data;
+  }
+
+  /// Bytes of a chat attachment (for the in-app viewer).
+  Future<List<int>> downloadChatFile(String url) => _downloadBytes(url);
 
   Future<void> setChatRoomStarred(String roomId, bool starred) async {
     await _send(starred ? 'POST' : 'DELETE', '/api/chat/stars/$roomId');

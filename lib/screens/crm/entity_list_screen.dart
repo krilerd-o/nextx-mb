@@ -760,7 +760,12 @@ class _EntityListScreenState extends State<EntityListScreen> {
       cv = (await SharedPreferences.getInstance()).getString(_cvPrefKey);
     } catch (_) {}
     if (!mounted) return;
-    if (saved != null) _query = saved;
+    if (saved != null) {
+      _query = saved;
+    } else if (widget.module == 'activity' && cv == null && _showMine && context.read<AppConfig>().session.userId != null) {
+      // First open of activities (nothing saved yet) → "ของฉัน", like the calendar.
+      _query = const NxListQuery(filters: {'scope': {'mine'}});
+    }
     _cvId = cv;
     // Opened before (this view / search): show that first page now; views,
     // schema and page 1 refresh it underneath.

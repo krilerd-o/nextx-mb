@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../entity_modules.dart';
 import '../omni/omni.dart';
 import 'app_routes.dart';
+import 'calendar_sync_link.dart';
 
 const _workspaceReserved = {
   'reports',
@@ -167,6 +168,10 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     return AppRoutes.crmModule(module);
   }
 
+  // Calendar sync broke / an admin changed your account → the connected-calendars screen.
+  if (segs.length >= 2 && (segs.first == 'calendar' || segs.first == 'settings') && segs[1] == 'calendar-sync') {
+    return calendarSyncAppLocation(uri?.queryParameters ?? const {});
+  }
   if (segs.isNotEmpty && segs.first == 'calendar') {
     // "X shared their calendar": link_id is the owner's user id, not an activity → open the calendar.
     if ((uri?.queryParameters['show_person'] ?? '').isNotEmpty && segs.length < 2 && (open == null || open.isEmpty)) {
@@ -266,12 +271,12 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   final chatId = (room != null && room.isNotEmpty) ? room : linkId;
   // Camp links open in Camp (channel tools, threads in Camp) at the message.
   if (path.contains('camp') && chatId != null && chatId.isNotEmpty) {
-    return AppRoutes.campRoom(chatId, mid: uri?.queryParameters['mid'] ?? uri?.queryParameters['message']);
+    return AppRoutes.campRoom(chatId, mid: uri?.queryParameters['mid'] ?? uri?.queryParameters['message'], thread: uri?.queryParameters['thread']);
   }
   if ((path.contains('chat') || path.contains('community-chat')) &&
       chatId != null &&
       chatId.isNotEmpty) {
-    return AppRoutes.chatRoom(chatId);
+    return AppRoutes.chatRoom(chatId, mid: uri?.queryParameters['mid'] ?? uri?.queryParameters['message'], thread: uri?.queryParameters['thread']);
   }
   if (path.contains('hr')) return AppRoutes.attendance;
   if (path.contains('chat') || path.contains('camp') || path.contains('community-chat')) {

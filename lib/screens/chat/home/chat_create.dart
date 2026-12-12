@@ -19,7 +19,7 @@ class ChatCreate {
     final me = cfg.session.userId;
     List<Map<String, dynamic>> users;
     try {
-      users = (await cfg.apiClient.getUsers(limit: 200)).where((u) => u['id']?.toString() != me && !exclude.contains('${u['id']}')).toList();
+      users = (await cfg.apiClient.getAllUsers()).where((u) => u['id']?.toString() != me && !exclude.contains('${u['id']}')).toList();
     } catch (e) {
       if (context.mounted) _snack(context, formatApiError(e));
       return const [];
@@ -30,7 +30,7 @@ class ChatCreate {
       isScrollControlled: true,
       useRootNavigator: true,
       showDragHandle: true,
-      builder: (ctx) => ChatUserPickerSheet(users: users, multi: multi, confirmLabel: confirmLabel),
+      builder: (ctx) => ChatUserPickerSheet(users: users, multi: multi, confirmLabel: confirmLabel, exclude: {...exclude, ?me}, api: cfg.apiClient),
     );
     return picked ?? const [];
   }
