@@ -91,9 +91,14 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
   static const _kSort = 'ws_home_sort';
   static const _kGrid = 'ws_home_grid';
 
-  /// Pinned board ids (per server + user + business, like the web's browser storage).
+  /// Pinned board ids — stored on the server (`/api/me/board-favorites`, shared with the web).
+  /// The phone keeps a copy per server + user + business for instant display.
   List<String> _pins = [];
-  String get _pinKey => 'ws_board_pins_${context.read<AppConfig>().prefsScope}';
+  String get _pinKey => 'ws_board_pins_${context.read<AppConfig>().businessScope}';
+  /// Older app versions kept pins per server + user only (not per business) — moved to the server once.
+  String get _legacyPinKey => 'ws_board_pins_${context.read<AppConfig>().prefsScope}';
+  String get _pinMigratedKey => 'ws_board_pins_server_${context.read<AppConfig>().businessScope}';
+  String? get _businessId => context.read<AppConfig>().session.businessId;
 
   /// Recently opened board ids, newest first (`/api/me/recent-boards`, shared with the web).
   List<String> _recent = [];
@@ -107,7 +112,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     try {
       final p = await SharedPreferences.getInstance();
       final v = p.getBool(_kMyOpen);
-      final pins = p.getString(_pinKey);
+      final pins = p.getString(_pinKey) ?? p.getString(_legacyPinKey);
       if (!mounted) return;
       setState(() {
         if (v != null) _myOpen = v;
@@ -148,19 +153,53 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
     ids.insert(to, ids.removeAt(from));
     final rest = [for (final id in _pins) if (!ids.contains(id)) id];
     setState(() => _pins = [...ids, ...rest]);
+    _savePinsLocal();
+    _api
+        .reorderBoardFavorites([..._pins], businessId: _businessId)
+        .then(_applyServerPins)
+        .catchError((_) => _syncPins());
+  }
+
+  void _savePinsLocal() {
     final key = _pinKey;
     final pins = [..._pins];
     _savePref((p) => p.setString(key, jsonEncode(pins)));
   }
 
+  void _applyServerPins(List<String> ids) {
+    if (!mounted) return;
+    setState(() => _pins = ids);
+    _savePinsLocal();
+  }
+
+  /// Load pins from the server; the first time, move the pins saved on this phone up (union).
+  Future<void> _syncPins() async {
+    final businessId = _businessId;
+    final migratedKey = _pinMigratedKey;
+    try {
+      final p = await SharedPreferences.getInstance();
+      final migrated = p.getBool(migratedKey) ?? false;
+      final local = [..._pins];
+      final ids = !migrated && local.isNotEmpty
+          ? await _api.mergeBoardFavorites(local, businessId: businessId)
+          : await _api.getBoardFavorites(businessId: businessId);
+      await p.setBool(migratedKey, true);
+      _applyServerPins(ids);
+    } catch (_) {
+      // Older server or offline: keep the pins on screen.
+    }
+  }
+
   void _togglePin(Map<String, dynamic> b) {
     final id = '${b['id']}';
     HapticFeedback.selectionClick();
-    setState(() => _pins.contains(id) ? _pins.remove(id) : _pins.insert(0, id));
-    final key = _pinKey;
-    final pins = [..._pins];
-    _savePref((p) => p.setString(key, jsonEncode(pins)));
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(_pins.contains(id) ? 'ปักหมุดบอร์ดแล้ว' : 'เลิกปักหมุดแล้ว')), duration: const Duration(seconds: 2)));
+    final pinning = !_pins.contains(id);
+    setState(() => pinning ? _pins.insert(0, id) : _pins.remove(id));
+    _savePinsLocal();
+    (pinning ? _api.addBoardFavorite(id, businessId: _businessId) : _api.removeBoardFavorite(id, businessId: _businessId))
+        .then(_applyServerPins)
+        .catchError((_) => _syncPins());
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(pinning ? 'ปักหมุดบอร์ดแล้ว' : 'เลิกปักหมุดแล้ว')), duration: const Duration(seconds: 2)));
   }
 
   Future<void> _setArchived(Map<String, dynamic> b, bool archived) async {
@@ -189,13 +228,16 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadPrefs();
+    _loadPrefs().then((_) {
+      if (mounted) _syncPins();
+    });
     _load();
   }
 
   Future<void> _load() async {
     final me = context.read<AppConfig>().session.userId;
     if (_boards != null) setState(() => _refreshing = true);
+    if (_boards != null) _syncPins();
     // Recently opened boards (optional; older servers have no such route).
     _api
         .getRecentBoards(businessId: context.read<AppConfig>().session.businessId)

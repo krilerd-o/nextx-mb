@@ -1617,6 +1617,44 @@ class ApiClient {
     });
   }
 
+  /// Pinned (★) board ids in display order — stored on the server and shared with the web.
+  /// Every call returns the latest list.
+  Future<List<String>> getBoardFavorites({String? businessId}) async =>
+      _boardFavIds(await _send('GET', '/api/me/board-favorites', query: {'business_id': ?businessId}));
+
+  /// Pin a board (new pins go to the top, like the web).
+  Future<List<String>> addBoardFavorite(String boardId, {String? businessId}) async =>
+      _boardFavIds(await _send('POST', '/api/me/board-favorites', data: {
+        'board_id': int.tryParse(boardId) ?? boardId,
+        'position': 'first',
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  Future<List<String>> removeBoardFavorite(String boardId, {String? businessId}) async =>
+      _boardFavIds(await _send('DELETE', '/api/me/board-favorites/${Uri.encodeComponent(boardId)}',
+          query: {'business_id': ?businessId}));
+
+  /// New order of the pins (only reorders; never adds or removes).
+  Future<List<String>> reorderBoardFavorites(List<String> ids, {String? businessId}) async =>
+      _boardFavIds(await _send('PUT', '/api/me/board-favorites/order', data: {
+        'ids': [for (final id in ids) int.tryParse(id) ?? id],
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  /// One-time move of pins saved on this phone to the server (union — nothing is removed).
+  Future<List<String>> mergeBoardFavorites(List<String> ids, {String? businessId}) async =>
+      _boardFavIds(await _send('POST', '/api/me/board-favorites/merge', data: {
+        'ids': [for (final id in ids) int.tryParse(id) ?? id],
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  static List<String> _boardFavIds(Map<String, dynamic> env) {
+    final d = env['data'];
+    final ids = d is Map ? d['ids'] : env['ids'];
+    if (ids is! List) return <String>[];
+    return [for (final x in ids) if (x != null && '$x'.isNotEmpty) '$x'];
+  }
+
   Future<List<Map<String, dynamic>>> getWorkspaceItems({
     String? boardIds,
     String? q,
