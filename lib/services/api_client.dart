@@ -704,6 +704,16 @@ class ApiClient {
   Future<Map<String, dynamic>> getAnnouncement(String id) async =>
       _dataMap(await _send('GET', '/api/announcements/${Uri.encodeComponent(id)}'));
 
+  /// `GET /api/announcements/popups?channel=app` → announcements to show as a
+  /// popup in the app (`[{id, title, body, url, link_url, send_at}]`).
+  Future<List<Map<String, dynamic>>> getAnnouncementPopups() async =>
+      extractMapList((await _send('GET', '/api/announcements/popups', query: const {'channel': 'app'}))['data']);
+
+  /// `POST /api/announcements/:id/popup-seen` — the popup was closed in the app.
+  Future<void> markAnnouncementPopupSeen(String id) async {
+    await _send('POST', '/api/announcements/${Uri.encodeComponent(id)}/popup-seen', data: const {'channel': 'app'});
+  }
+
   /// `PUT /api/me/language {lang}`: the language the server writes my
   /// notifications in (`th` | `en`). 404 on older servers.
   Future<void> setMyLanguage(String lang) async {
@@ -2083,6 +2093,8 @@ class ApiClient {
       if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       if (category != null && category != 'all') 'category': category,
       if (unreadOnly) 'unread': '1',
+      // Announcements the sender did not send to the app are left out.
+      'channel': 'app',
     });
     final data = env['data'];
     final next = data is Map ? data['next_cursor']?.toString() : null;
@@ -2253,7 +2265,7 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> getNotificationSummary() async {
-    return _dataMap(await _send('GET', '/api/notifications/summary'));
+    return _dataMap(await _send('GET', '/api/notifications/summary', query: const {'channel': 'app'}));
   }
 
   Future<void> markNotificationRead(String id) async {

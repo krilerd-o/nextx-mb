@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -10,7 +12,9 @@ import '../core/nx_breakpoint.dart';
 import '../core/nav_dock.dart';
 import '../core/nx_motion.dart';
 import '../services/offline_queue.dart';
+import '../services/realtime_service.dart';
 import '../services/unread_service.dart';
+import '../widgets/nx_announcement_popup.dart';
 import '../widgets/nx_scroll_scaffold.dart';
 import '../widgets/nx_back_handler.dart';
 import '../widgets/nx_icons.dart';
@@ -97,6 +101,31 @@ const _hubTabs = {kMenuTabId};
 
 class _AppShellState extends State<AppShell> {
   String _current = '';
+
+  /// Announcement popups: waiting ones on open, new ones as they arrive.
+  StreamSubscription<RealtimeEvent>? _annSub;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAnnouncements());
+    _annSub = RealtimeService.instance.on('notification').listen((e) {
+      if (announcementWantsPopup(e.data)) _checkAnnouncements();
+    });
+  }
+
+  Future<void> _checkAnnouncements() async {
+    if (!mounted) return;
+    final config = context.read<AppConfig>();
+    if (!config.isLoggedIn) return;
+    await AnnouncementPopups.instance.check(context, config.apiClient);
+  }
+
+  @override
+  void dispose() {
+    _annSub?.cancel();
+    super.dispose();
+  }
 
   /// Tabs opened at least once — others stay unbuilt so launch only loads
   /// the visible tab instead of every tab's API at once.

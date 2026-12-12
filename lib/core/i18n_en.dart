@@ -7877,6 +7877,7 @@ const Map<String, String> enHistory = {
   '<p><a href="{}" target="_blank" rel="noopener noreferrer">เปิดแชทต้นทาง</a></p>': '<p><a href="{}" target="_blank" rel="noopener noreferrer">Open the source chat</a></p>',
   'สร้างลิงก์ {} ให้กิจกรรมใหม่อัตโนมัติ': 'Add {} to new activities automatically',
   'กำลังล้าง…': 'Cleaning up…',
+  'ประกาศจากบริษัท': 'Company announcement',
   '1 เดือน': '1 month',
   '3 เดือน': '3 months',
   '1 ปี': '1 year',
