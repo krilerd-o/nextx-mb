@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 
 import '../core/ai_fill.dart';
 import '../core/nx_swr_cache.dart';
+import '../core/i18n.dart' show L10n;
 import '../core/ai_assistant.dart';
 import 'package:flutter/foundation.dart';
 
@@ -22,6 +23,7 @@ part 'notebook/notebook_api.dart';
 part 'minutes/minutes_api.dart';
 part 'omni/omni_api.dart';
 part 'review_api.dart';
+part 'api_workspace_camp.dart';
 
 /// Default production CRM API. Override with `--dart-define=API_BASE_URL=` or Settings.
 const String kDefaultApiBaseUrl = String.fromEnvironment(
@@ -703,6 +705,16 @@ class ApiClient {
   Future<Map<String, dynamic>> getAnnouncement(String id) async =>
       _dataMap(await _send('GET', '/api/announcements/${Uri.encodeComponent(id)}'));
 
+  /// `GET /api/announcements/popups?channel=app` → announcements to show as a
+  /// popup in the app (`[{id, title, body, url, link_url, send_at}]`).
+  Future<List<Map<String, dynamic>>> getAnnouncementPopups() async =>
+      extractMapList((await _send('GET', '/api/announcements/popups', query: const {'channel': 'app'}))['data']);
+
+  /// `POST /api/announcements/:id/popup-seen` — the popup was closed in the app.
+  Future<void> markAnnouncementPopupSeen(String id) async {
+    await _send('POST', '/api/announcements/${Uri.encodeComponent(id)}/popup-seen', data: const {'channel': 'app'});
+  }
+
   /// `PUT /api/me/language {lang}`: the language the server writes my
   /// notifications in (`th` | `en`). 404 on older servers.
   Future<void> setMyLanguage(String lang) async {
@@ -1111,6 +1123,13 @@ class ApiClient {
       _usersCache = (at: DateTime.now(), biz: biz, users: users);
       return users;
     });
+  }
+
+  /// Every user of the business (no limit) — people pickers must list everyone,
+  /// not only the first N alphabetically.
+  Future<List<Map<String, dynamic>>> getAllUsers() async {
+    final env = await _send('GET', '/api/users');
+    return extractMapList(env['data']);
   }
 
   Future<List<Map<String, dynamic>>> getUsers({String? q, int limit = 80}) async {
@@ -1616,6 +1635,44 @@ class ApiClient {
     });
   }
 
+  /// Pinned (★) board ids in display order — stored on the server and shared with the web.
+  /// Every call returns the latest list.
+  Future<List<String>> getBoardFavorites({String? businessId}) async =>
+      _boardFavIds(await _send('GET', '/api/me/board-favorites', query: {'business_id': ?businessId}));
+
+  /// Pin a board (new pins go to the top, like the web).
+  Future<List<String>> addBoardFavorite(String boardId, {String? businessId}) async =>
+      _boardFavIds(await _send('POST', '/api/me/board-favorites', data: {
+        'board_id': int.tryParse(boardId) ?? boardId,
+        'position': 'first',
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  Future<List<String>> removeBoardFavorite(String boardId, {String? businessId}) async =>
+      _boardFavIds(await _send('DELETE', '/api/me/board-favorites/${Uri.encodeComponent(boardId)}',
+          query: {'business_id': ?businessId}));
+
+  /// New order of the pins (only reorders; never adds or removes).
+  Future<List<String>> reorderBoardFavorites(List<String> ids, {String? businessId}) async =>
+      _boardFavIds(await _send('PUT', '/api/me/board-favorites/order', data: {
+        'ids': [for (final id in ids) int.tryParse(id) ?? id],
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  /// One-time move of pins saved on this phone to the server (union — nothing is removed).
+  Future<List<String>> mergeBoardFavorites(List<String> ids, {String? businessId}) async =>
+      _boardFavIds(await _send('POST', '/api/me/board-favorites/merge', data: {
+        'ids': [for (final id in ids) int.tryParse(id) ?? id],
+        if (businessId != null) 'business_id': int.tryParse(businessId) ?? businessId,
+      }));
+
+  static List<String> _boardFavIds(Map<String, dynamic> env) {
+    final d = env['data'];
+    final ids = d is Map ? d['ids'] : env['ids'];
+    if (ids is! List) return <String>[];
+    return [for (final x in ids) if (x != null && '$x'.isNotEmpty) '$x'];
+  }
+
   Future<List<Map<String, dynamic>>> getWorkspaceItems({
     String? boardIds,
     String? q,
@@ -1832,10 +1889,12 @@ class ApiClient {
     return ids is List ? [for (final i in ids) '$i'] : const [];
   }
 
-  /// Copies Task / Subtask rows (title + " (สำเนา)"); returns the new rows. Epics are skipped by the server.
+  /// Copies Task / Subtask rows (title + " (สำเนา)", or " (Copy)" in English); returns the new rows.
+  /// Epics are skipped by the server.
   Future<List<Map<String, dynamic>>> bulkDuplicateWorkspaceItems(String boardId, List<(String, String)> items) async {
     final res = await _send('POST', '/api/boards/$boardId/bulk-duplicate', data: {
       'item_ids': [for (final (k, id) in items) {'type': k, 'id': int.tryParse(id) ?? id}],
+      'locale': L10n.isEn ? 'en' : 'th',
     });
     final data = res['data'] is Map ? res['data'] as Map : res;
     return extractMapList(data['items']);
@@ -2044,6 +2103,8 @@ class ApiClient {
       if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       if (category != null && category != 'all') 'category': category,
       if (unreadOnly) 'unread': '1',
+      // Announcements the sender did not send to the app are left out.
+      'channel': 'app',
     });
     final data = env['data'];
     final next = data is Map ? data['next_cursor']?.toString() : null;
@@ -2214,7 +2275,7 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> getNotificationSummary() async {
-    return _dataMap(await _send('GET', '/api/notifications/summary'));
+    return _dataMap(await _send('GET', '/api/notifications/summary', query: const {'channel': 'app'}));
   }
 
   Future<void> markNotificationRead(String id) async {
@@ -2512,9 +2573,10 @@ class ApiClient {
   Future<List<int>> getInspectionPdf(String inspectionId) =>
       _downloadBytes('/api/field-service/inspections/$inspectionId/pdf');
 
-  Future<Map<String, dynamic>> postBoardTask(String boardId, {required String title, String? description}) async {
+  Future<Map<String, dynamic>> postBoardTask(String boardId, {required String title, String? description, String? type}) async {
     return _dataMap(await _send('POST', '/api/boards/$boardId/tasks', data: {
       'title': title,
+      'type': ?type,
       if (description != null) 'description': description,
     }));
   }

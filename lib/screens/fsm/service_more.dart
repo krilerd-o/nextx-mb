@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../workspace/board_camp_sheet.dart' show CampMembersPicker, CampMembersValue;
 import '../../widgets/nx_skeleton.dart';
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
@@ -608,7 +610,9 @@ Future<bool> showDealWorkspaceHandoff(BuildContext context, String dealId, {Stri
     builder: (_) => _DealHandoffSheet(dealId: dealId, ws: ws, mode: initialMode, afterWon: afterWon),
   );
   if (r == null || !context.mounted) return false;
-  _snack(context, '${r['created'] == true ? tr('สร้างบอร์ดแล้ว') : tr('ผูกบอร์ดแล้ว')} · ${r['board_name'] ?? ''}');
+  final camp = r['camp_room'] is Map ? r['camp_room'] as Map : null;
+  final campNote = camp != null ? ' · ${tr('ห้อง Camp')} #${camp['name']}' : (r['camp_room_error'] != null ? ' · ${tr('สร้างห้อง Camp ไม่สำเร็จ')}' : '');
+  _snack(context, '${r['created'] == true ? tr('สร้างบอร์ดแล้ว') : tr('ผูกบอร์ดแล้ว')} · ${r['board_name'] ?? ''}$campNote');
   openWorkspaceResult(context, {'board_id': r['board_id']});
   return true;
 }
@@ -632,6 +636,51 @@ class _DealHandoffSheetState extends State<_DealHandoffSheet> {
   bool _busy = false;
   String? _error;
 
+  /// Live board-code check: null = not checked yet / checking.
+  ({bool available, String? suggestion})? _codeState;
+  Timer? _codeTimer;
+  var _codeSeq = 0;
+  bool _camp = false;
+  var _campMembers = const CampMembersValue(mode: 'all');
+
+  @override
+  void initState() {
+    super.initState();
+    _code.addListener(_onCode);
+    _checkCode();
+  }
+
+  @override
+  void dispose() {
+    _codeTimer?.cancel();
+    _code.removeListener(_onCode);
+    _name.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _onCode() {
+    _codeTimer?.cancel();
+    setState(() => _codeState = null);
+    _codeTimer = Timer(const Duration(milliseconds: 300), _checkCode);
+  }
+
+  Future<void> _checkCode() async {
+    final code = _code.text.trim();
+    if (code.isEmpty) return;
+    final seq = ++_codeSeq;
+    try {
+      final r = await context.read<AppConfig>().apiClient.checkBoardCode(code);
+      if (!mounted || seq != _codeSeq) return;
+      setState(() => _codeState = (available: r['available'] == true, suggestion: r['suggestion']?.toString()));
+    } catch (_) {
+      // Older server without the check: the create call still refuses a taken code.
+      if (mounted && seq == _codeSeq) setState(() => _codeState = (available: true, suggestion: null));
+    }
+  }
+
+  bool get _codeTaken => _mode == 'create' && _code.text.trim().isNotEmpty && _codeState?.available == false;
+
   Future<void> _submit() async {
     if (_mode == 'link' && _board == null) return setState(() => _error = tr('เลือกบอร์ด'));
     setState(() {
@@ -641,7 +690,13 @@ class _DealHandoffSheetState extends State<_DealHandoffSheet> {
     try {
       final r = await context.read<AppConfig>().apiClient.linkDealWorkspace(widget.dealId, _mode == 'link'
           ? {'mode': 'link', 'board_id': _board!.id}
-          : {'mode': 'create', if (_name.text.trim().isNotEmpty) 'name': _name.text.trim(), if (_code.text.trim().isNotEmpty) 'code': _code.text.trim(), 'seed_kickoff': _kickoff});
+          : {
+              'mode': 'create',
+              if (_name.text.trim().isNotEmpty) 'name': _name.text.trim(),
+              if (_code.text.trim().isNotEmpty) 'code': _code.text.trim(),
+              'seed_kickoff': _kickoff,
+              if (_camp) 'camp': {'enabled': true, 'member_mode': _campMembers.mode, 'member_ids': _campMembers.ids},
+            });
       HapticFeedback.mediumImpact();
       if (mounted) Navigator.pop(context, r);
     } catch (e) {
@@ -672,8 +727,40 @@ class _DealHandoffSheetState extends State<_DealHandoffSheet> {
           if (_mode == 'create') ...[
             TextField(key: const ValueKey('deal-ws-name'), controller: _name, decoration: InputDecoration(labelText: tr('ชื่อบอร์ด'))),
             const SizedBox(height: 8),
-            TextField(controller: _code, textCapitalization: TextCapitalization.characters, decoration: InputDecoration(labelText: tr('รหัสบอร์ด'))),
+            TextField(
+              key: const ValueKey('deal-ws-code'),
+              controller: _code,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                labelText: tr('รหัสบอร์ด'),
+                helperText: tr('ค่าเริ่มต้นคือรหัสดีล · ห้ามซ้ำกับบอร์ดอื่น'),
+                errorText: _codeTaken ? tr('รหัสนี้ถูกใช้แล้ว') : null,
+                suffixIcon: _code.text.trim().isEmpty
+                    ? null
+                    : _codeState == null
+                        ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)))
+                        : Icon(_codeState!.available ? NxI.checkCircle : NxI.xCircle, color: _codeState!.available ? const Color(0xFF16A34A) : theme.colorScheme.error),
+              ),
+            ),
+            if (_codeTaken && (_codeState?.suggestion ?? '').isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const ValueKey('deal-ws-code-suggest'),
+                  onPressed: () => _code.text = _codeState!.suggestion!,
+                  child: Text(tr('ใช้ ${_codeState!.suggestion}')),
+                ),
+              ),
             CheckboxListTile(contentPadding: EdgeInsets.zero, value: _kickoff, onChanged: (v) => setState(() => _kickoff = v ?? true), title: Text(tr('สร้างงานเริ่มต้นโครงการ (Kickoff)'))),
+            CheckboxListTile(
+              key: const ValueKey('deal-ws-camp'),
+              contentPadding: EdgeInsets.zero,
+              value: _camp,
+              onChanged: (v) => setState(() => _camp = v ?? false),
+              title: Text(tr('สร้างห้อง Camp ตามรหัสบอร์ด')),
+              subtitle: Text(tr(_code.text.trim().isEmpty ? 'ห้องแชททีมของงานนี้' : 'ห้อง #${_code.text.trim().toLowerCase()}')),
+            ),
+            if (_camp) CampMembersPicker(value: _campMembers, allowBoard: false, onChanged: (v) => setState(() => _campMembers = v)),
           ] else
             OutlinedButton.icon(
               key: const ValueKey('deal-ws-pick'),
@@ -689,7 +776,7 @@ class _DealHandoffSheetState extends State<_DealHandoffSheet> {
           FilledButton(
             key: const ValueKey('deal-ws-ok'),
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            onPressed: _busy ? null : _submit,
+            onPressed: _busy || _codeTaken || (_mode == 'create' && _camp && !_campMembers.valid) ? null : _submit,
             child: Text(_mode == 'create' ? tr('สร้างบอร์ด') : tr('ผูกบอร์ด')),
           ),
           if (widget.afterWon) TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('ภายหลัง'))),

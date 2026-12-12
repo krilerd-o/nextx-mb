@@ -19,6 +19,7 @@ import '../../widgets/nx_list_toolbar.dart';
 import '../../widgets/nx_overlay_panel.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_skeleton.dart';
+import 'board_camp_sheet.dart';
 import 'task_detail_screen.dart';
 import 'workspace_item_form.dart';
 import 'ws_board_look_sheet.dart';
@@ -466,6 +467,7 @@ class _WorkspaceBoardScreenState extends State<WorkspaceBoardScreen> {
               NxHeaderMenuItem(label: 'สร้าง Task', icon: NxI.checkSquare, onTap: () => _create()),
               NxHeaderMenuItem(label: 'สร้าง Epic', icon: NxI.lightning, onTap: () => _create(kind: 'epic')),
               NxHeaderMenuItem(label: 'รูปปกและไอคอน', icon: NxI.image, onTap: _editLook),
+              NxHeaderMenuItem(label: 'ห้อง Camp ของบอร์ด', icon: NxI.chatsCircle, onTap: () => showBoardCampSheet(context, {..._board, 'code': _code})),
             ],
           );
     final toolbar = NxListToolbar(

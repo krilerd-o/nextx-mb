@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../widgets/nx_announcement_popup.dart' show announcementHiddenInApp;
 import '../../widgets/nx_scroll_scaffold.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -98,6 +99,8 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
       if (!mounted) return;
       final id = e.data['id']?.toString();
       if (id == null || _items.any((n) => n['id']?.toString() == id)) return;
+      // Announcement the sender did not send to the app (web / push only).
+      if (announcementHiddenInApp(e.data)) return;
       setState(() => _items = [e.data, ..._items]);
     });
     _reload();

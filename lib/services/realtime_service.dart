@@ -133,12 +133,17 @@ class RealtimeService extends ChangeNotifier {
   /// A socket exists (connected or reconnecting on its own).
   bool get isActive => _socket != null;
 
+  /// Business id of the current connection (for business-wide Workspace events).
+  String? _connBusinessId;
+  int _wsBusinessRefs = 0;
+
   void connect({
     required String baseUrl,
     required String token,
     String? businessId,
   }) {
     disconnect();
+    _connBusinessId = businessId;
     final origin = baseUrl.replaceAll(RegExp(r'/+$'), '');
     final socket = io.io(
       origin,
@@ -161,6 +166,7 @@ class RealtimeService extends ChangeNotifier {
       // The server forgets room membership on reconnect.
       final room = _currentRoomId;
       if (room != null) socket.emit('join_room', room);
+      if (_wsBusinessRefs > 0 && bid != null) socket.emit('workspace:join', {'businessId': bid});
       notifyListeners();
       if (!_events.isClosed) _events.add(RealtimeEvent(connectedEvent, const {}));
     });
@@ -212,6 +218,21 @@ class RealtimeService extends ChangeNotifier {
       'businessId': int.tryParse(businessId ?? '') ?? 0,
       'viewType': 'board',
     });
+  }
+
+  /// Business-wide `workspace:item_*` events (chat cards stay live). Reference-counted: the first
+  /// user joins, the last one leaves; re-joined after a reconnect. The server checks membership.
+  void retainWorkspaceBusiness() {
+    _wsBusinessRefs++;
+    final bid = int.tryParse(_connBusinessId ?? '');
+    if (_wsBusinessRefs == 1 && bid != null) _socket?.emit('workspace:join', {'businessId': bid});
+  }
+
+  void releaseWorkspaceBusiness() {
+    if (_wsBusinessRefs == 0) return;
+    _wsBusinessRefs--;
+    final bid = int.tryParse(_connBusinessId ?? '');
+    if (_wsBusinessRefs == 0 && bid != null) _socket?.emit('workspace:leave', {'businessId': bid});
   }
 
   void leaveWorkspaceBoard(String boardId, {String? businessId}) {

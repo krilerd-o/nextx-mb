@@ -85,6 +85,36 @@ void main() {
     expect(tester.widget<NxCancelStage>(find.byType(NxCancelStage)).active, isTrue);
   });
 
+  testWidgets('workspace stage: current in the board status colour, passed green, fallbacks without one', (tester) async {
+    final statuses = [
+      for (final r in [
+        {'id': 1, 'name': 'todo', 'label_th': 'รอทำ', 'sequence': 1, 'is_initial': 1},
+        {'id': 2, 'name': 'in_progress', 'label_th': 'กำลังทำ', 'sequence': 2},
+        {'id': 3, 'name': 'evaluation', 'label_th': 'รอประเมิน', 'sequence': 3, 'color': '#7C3AED'},
+        {'id': 4, 'name': 'done', 'label_th': 'เสร็จแล้ว', 'sequence': 4, 'is_done': 1},
+        {'id': 5, 'name': 'cancel', 'label_th': 'ยกเลิก', 'sequence': 5},
+      ])
+        WsStatus(r),
+    ];
+    const blue = kNxStageInitialBlue;
+    const passed = Color(0xFFD1FAE5);
+    const orange = kWsStageProgressOrange;
+    await pump(tester, WsStatusStepper(statuses: statuses, current: '1', onPick: (_) {}));
+    expect(bgOf(tester, 'ws-step-1'), blue, reason: 'no board colour: initial is blue');
+    await pump(tester, WsStatusStepper(statuses: statuses, current: '2', onPick: (_) {}));
+    expect(bgOf(tester, 'ws-step-1'), passed);
+    expect(bgOf(tester, 'ws-step-2'), orange, reason: 'no board colour: in progress is orange');
+    await pump(tester, WsStatusStepper(statuses: statuses, current: '3', onPick: (_) {}));
+    expect(bgOf(tester, 'ws-step-3'), const Color(0xFF7C3AED), reason: 'board colour wins');
+    expect(bgOf(tester, 'ws-step-2'), passed);
+    expect(bgOf(tester, 'ws-step-4'), const Color(0xFFF1F5F9), reason: 'not reached yet stays grey');
+    await pump(tester, WsStatusStepper(statuses: statuses, current: '4', onPick: (_) {}));
+    expect(bgOf(tester, 'ws-step-4'), kNxStepPassedGreen, reason: 'done is solid green');
+    expect(bgOf(tester, 'ws-step-2'), passed);
+    await pump(tester, WsStatusStepper(statuses: statuses, current: '5', onPick: (_) {}));
+    expect(bgOf(tester, 'ws-step-5'), kNxStageCancelRed, reason: 'cancelled is solid red');
+  });
+
   test('cancel statuses are recognised', () {
     expect(isCancelStatus('Cancelled', 'ยกเลิก'), isTrue);
     expect(isCancelStatus('cancel', 'Cancel'), isTrue);

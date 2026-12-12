@@ -15,6 +15,7 @@ import '../../../core/chat_blocks.dart';
 import 'chat_attachments.dart';
 import 'chat_blocks_view.dart';
 import 'chat_rich.dart';
+import 'chat_ws_card.dart';
 import 'chat_v4.dart' show chatRecordLinksToHtml, chatRecordLinkTarget;
 
 String chatSenderName(Map<String, dynamic> m) {
@@ -257,6 +258,7 @@ class ChatMessageBubble extends StatelessWidget {
               },
             ),
           if (blocks.isNotEmpty) ChatBlocks(blocks: blocks, fg: fg, onOpenUrl: NxHtmlView.openExternal),
+          if (rich != null && rich.workspace.isNotEmpty) ChatWsItemList(items: rich.workspace),
           for (final r in rich?.records ?? const <ChatRecordRef>[]) ChatRecordCard(record: r),
           if (rich?.geo != null) ChatLocationCard(geo: rich!.geo!),
           if (atts.isNotEmpty)

@@ -46,6 +46,9 @@ Future<bool> confirmWsStatus(
   return ok != null;
 }
 
+/// Orange of a current step in progress when the board gives the status no colour.
+const kWsStageProgressOrange = Color(0xFFEA580C);
+
 /// Status stepper: the board's statuses in order, the current one filled.
 /// Tapping another step changes the status (with a haptic tick).
 class WsStatusStepper extends StatelessWidget {
@@ -58,11 +61,27 @@ class WsStatusStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Current step (and an active ยกเลิก) in the colour set in the board's status
+    // settings; passed steps green. With no board colour: initial blue, in
+    // progress orange, done green, ยกเลิก red.
+    final flow = [for (final s in statuses) if (!s.isCancelled) s];
+    final hasInitial = flow.any((s) => s.isInitial);
+    bool initial(WsStatus s) => hasInitial ? s.isInitial : (flow.isNotEmpty && flow.first.id == s.id);
+    Color? colorOf(WsStatus s) {
+      final c = s.boardColor;
+      if (c != null) return c;
+      if (s.isCancelled) return kNxStageCancelRed;
+      if (s.isDone || initial(s) || (flow.isNotEmpty && flow.last.id == s.id)) return null;
+      return kWsStageProgressOrange;
+    }
+
     return NxStatusStepper(
-      // Blue current / green done like the web; ยกเลิก apart as the red capsule.
-      steps: [for (final s in statuses) NxStep(id: s.id, label: s.label, isDone: s.isDone, isCancel: s.isCancelled)],
+      steps: [
+        for (final s in statuses) NxStep(id: s.id, label: s.label, isDone: s.isDone, isCancel: s.isCancelled, color: colorOf(s)),
+      ],
       current: statuses.indexWhere((s) => s.id == current),
       busy: busy,
+      solid: true,
       stepKeyPrefix: 'ws-step-',
       doneKeyPrefix: 'ws-step-done-',
       onPick: onPick == null ? null : (i) => onPick!(statuses[i]),
@@ -262,6 +281,17 @@ class _WsTaskTimerState extends State<WsTaskTimer> {
 }
 
 /// Result of the log-time sheet.
+/// ปุ่มเวลาด่วนในหน้าลงเวลา — ชุดเดียวกับเว็บ (TimeTrackingModal): 15m 30m 1h 2h 4h 8h 1d
+const wsLogQuickPresets = <(int, String)>[
+  (15, '15m'),
+  (30, '30m'),
+  (60, '1h'),
+  (120, '2h'),
+  (240, '4h'),
+  (480, '8h'),
+  (1440, '1d'),
+];
+
 class WsWorklogInput {
   const WsWorklogInput({required this.minutes, this.description, this.remaining, this.startedAt, this.statusId, this.updateComment = false});
   final int minutes;
@@ -394,11 +424,11 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
     _remain.text = formatMinutes(math.max(0, base - spent));
   }
 
+  /// ปุ่มเวลาด่วน — เหมือนเว็บ: กดแล้ว "ตั้งค่า" เป็นค่านั้น (ไม่บวกเพิ่ม)
   void _chip(int m) {
     HapticFeedback.selectionClick();
-    final cur = parseDuration(_spent.text) ?? 0;
     setState(() {
-      _spent.text = formatMinutes(_spent.text.trim().isEmpty ? m : cur + m);
+      _spent.text = formatMinutes(m);
       _error = null;
       _autoRemain();
     });
@@ -498,24 +528,41 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
           ),
           const SizedBox(height: 8),
           Row(children: [
-            for (final (m, l) in const [(15, '+15m'), (30, '+30m'), (60, '+1h'), (120, '+2h'), (240, '+4h')])
+            for (final (m, l) in wsLogQuickPresets)
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: InkWell(
-                    key: ValueKey('ws-log-add-$m'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => _chip(m),
-                    child: Container(
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.8)),
+                  child: Builder(builder: (context) {
+                    final on = parseDuration(_spent.text) == m;
+                    return InkWell(
+                      key: ValueKey('ws-log-add-$m'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _chip(m),
+                      child: Container(
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: on ? cs.primary.withValues(alpha: 0.12) : null,
+                          border: Border.all(
+                            color: on ? cs.primary : cs.outlineVariant.withValues(alpha: 0.8),
+                            width: on ? 1.4 : 1,
+                          ),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            l,
+                            key: on ? ValueKey('ws-log-add-on-$m') : null,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: on ? cs.primary : null,
+                            ),
+                          ),
+                        ),
                       ),
-                      child: Text(l, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600)),
-                    ),
-                  ),
+                    );
+                  }),
                 ),
               ),
           ]),
@@ -955,12 +1002,24 @@ class _WsReadMoreState extends State<WsReadMore> {
   bool _open = false;
   double? _full;
 
+  /// Once the content proved long it stays folded: switching between folded and
+  /// open layouts must never feed back into the measurement (that made the
+  /// Task page shake every frame when a picture's height followed its width).
+  bool _wasLong = false;
+
   double get _max => widget.lines * widget.lineHeight;
+
+  @override
+  void didUpdateWidget(covariant WsReadMore old) {
+    super.didUpdateWidget(old);
+    if (old.lines != widget.lines || old.lineHeight != widget.lineHeight) _wasLong = false;
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final long = (_full ?? 0) > _max + widget.lineHeight * 0.5;
+    final long = _wasLong || (_full ?? 0) > _max + widget.lineHeight * 0.5;
+    if (long) _wasLong = true;
     final measured = _MeasureSize(
       onSize: (sz) {
         if (_full == null || (sz.height - _full!).abs() > 1) setState(() => _full = sz.height);
@@ -975,7 +1034,9 @@ class _WsReadMoreState extends State<WsReadMore> {
         child: _open || !long
             ? ConstrainedBox(constraints: BoxConstraints(maxHeight: _open || _full == null ? double.infinity : _max + widget.lineHeight), child: measured)
             : Stack(children: [
+                // Full width (a Stack loosens it): the folded child lays out like the open one.
                 SizedBox(
+                  width: double.infinity,
                   height: _max,
                   child: ClipRect(
                     child: OverflowBox(alignment: Alignment.topCenter, maxHeight: double.infinity, child: measured),

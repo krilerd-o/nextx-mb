@@ -6,6 +6,7 @@ import '../../../core/i18n.dart';
 import '../../../core/thai_time.dart';
 import 'cal_birthdays.dart';
 import 'cal_model.dart';
+import 'cal_people_columns.dart';
 import 'cal_store.dart';
 import 'cal_widgets.dart';
 import 'cal_year_view.dart' show calPageBase;
@@ -26,6 +27,8 @@ class CalTimeGrid extends StatefulWidget {
     required this.onCreateAt,
     required this.onReschedule,
     required this.onOpenDay,
+    this.personColumns,
+    this.onCreateFor,
   });
 
   final CalStore store;
@@ -36,6 +39,16 @@ class CalTimeGrid extends StatefulWidget {
   final void Function(DateTime at, {bool allDay}) onCreateAt;
   final Future<void> Function(CalEvent e, DateTime start, DateTime end) onReschedule;
   final ValueChanged<DateTime> onOpenDay;
+
+  /// Day view: one column per person (`[]` / fewer than 2 → one column).
+  final List<CalPersonColumn> Function(DateTime day, List<CalEvent> events)? personColumns;
+
+  /// Tap an empty slot in a person's column → new appointment for them.
+  final void Function(DateTime at, CalPersonColumn person)? onCreateFor;
+
+  /// Person columns wider than this fill the screen; more scroll sideways.
+  static const double personColMin = 110;
+  static const int personColsFit = 3;
 
   static const double hourH = 56;
   static const double gutter = 46;
@@ -124,6 +137,13 @@ class _GridPageState extends State<_GridPage> {
   late final _scroll = ScrollController(initialScrollOffset: widget.parent._vOffset);
   final _stackKey = GlobalKey();
   final _viewportKey = GlobalKey();
+  // Person columns (day view): sideways scroll, headers follow the body.
+  final _hBody = ScrollController();
+  final _hHead = ScrollController();
+  final _hAll = ScrollController();
+  int _nCols = 1;
+  bool _split = false;
+  int _dragCol = 0;
 
   CalEvent? _drag;
   _DragKind? _kind;
@@ -135,8 +155,25 @@ class _GridPageState extends State<_GridPage> {
   static const hH = CalTimeGrid.hourH;
 
   @override
+  void initState() {
+    super.initState();
+    _hBody.addListener(_syncHeads);
+  }
+
+  void _syncHeads() {
+    final x = _hBody.offset;
+    for (final c in [_hHead, _hAll]) {
+      if (c.hasClients && c.offset != x) c.jumpTo(x.clamp(0, c.position.maxScrollExtent));
+    }
+  }
+
+  @override
   void dispose() {
     _scroll.dispose();
+    _hBody.removeListener(_syncHeads);
+    _hBody.dispose();
+    _hHead.dispose();
+    _hAll.dispose();
     super.dispose();
   }
 
@@ -147,7 +184,7 @@ class _GridPageState extends State<_GridPage> {
 
   double get _colW {
     final box = _stackKey.currentContext?.findRenderObject() as RenderBox?;
-    return (box?.size.width ?? 300) / widget.days.length;
+    return (box?.size.width ?? 300) / (_split ? _nCols : widget.days.length);
   }
 
   int _snap(double minutes, int step) => ((minutes / step).round() * step).clamp(0, 24 * 60);
@@ -162,7 +199,8 @@ class _GridPageState extends State<_GridPage> {
     if (dy != 0) _scroll.jumpTo((_scroll.offset + dy).clamp(0, _scroll.position.maxScrollExtent));
   }
 
-  void _startMove(CalEvent e, Offset global) {
+  void _startMove(CalEvent e, Offset global, [int col = 0]) {
+    _dragCol = col;
     final p = _local(global);
     if (p == null) return;
     final dayIdx = widget.days.indexWhere((d) => sameDay(d, e.start)).clamp(0, widget.days.length - 1);
@@ -197,7 +235,8 @@ class _GridPageState extends State<_GridPage> {
 
   double _resizeFromY = 0;
 
-  void _startResize(CalEvent e, Offset global) {
+  void _startResize(CalEvent e, Offset global, [int col = 0]) {
+    _dragCol = col;
     _resizeFromY = _local(global)?.dy ?? 0;
     HapticFeedback.mediumImpact();
     setState(() {
@@ -249,93 +288,180 @@ class _GridPageState extends State<_GridPage> {
       listenable: w.store,
       builder: (context, _) {
         final perDay = [for (final d in days) w.store.on(d)];
-        final allDay = [for (final l in perDay) [for (final e in l) if (e.allDay || e.multiDay) e]];
-        final bdays = [for (final d in days) w.store.birthdays.on(d)];
+        // Day view with 2+ people → one column per person (same day in each).
+        final people = w.view == CalView.day && w.personColumns != null ? w.personColumns!(days.first, perDay.first) : const <CalPersonColumn>[];
+        final split = people.length >= 2;
+        final colDays = split ? [for (var i = 0; i < people.length; i++) days.first] : days;
+        final colEvents = split ? [for (final p in people) p.events] : perDay;
+        _split = split;
+        _nCols = colDays.length;
+        final allDay = [for (final l in colEvents) [for (final e in l) if (e.allDay || e.multiDay) e]];
+        final bdays = [for (final d in colDays) w.store.birthdays.on(d)];
         final hasAllDay = allDay.any((l) => l.isNotEmpty) || bdays.any((l) => l.isNotEmpty);
-        return Column(
-          children: [
-            if (w.view == CalView.day) _weekStrip(context, days.first, today) else _dayHeaders(context, days, today),
-            if (hasAllDay) _allDayRow(context, days, allDay, bdays),
-            Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.6)),
-            Expanded(
-              child: NotificationListener<ScrollUpdateNotification>(
-                onNotification: (n) {
-                  if (n.metrics.axis == Axis.vertical) widget.parent._vOffset = n.metrics.pixels;
-                  return false;
-                },
-                child: SingleChildScrollView(
-                  key: _viewportKey,
-                  controller: _scroll,
-                  physics: _drag != null ? const NeverScrollableScrollPhysics() : null,
-                  padding: const EdgeInsets.only(bottom: 120),
-                  child: SizedBox(
-                    height: 24 * hH,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: CalTimeGrid.gutter,
-                          child: Stack(children: [
-                            for (var h = 1; h < 24; h++)
-                              Positioned(
-                                top: h * hH - 7,
-                                right: 6,
-                                child: Text('${h.toString().padLeft(2, '0')}:00', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontSize: 10)),
-                              ),
-                          ]),
-                        ),
-                        Expanded(
-                          child: LayoutBuilder(builder: (context, box) {
-                            final colW = box.maxWidth / days.length;
-                            return Stack(
-                              key: _stackKey,
-                              clipBehavior: Clip.none,
-                              children: [
-                                Positioned.fill(
-                                  child: GestureDetector(
-                                    key: const ValueKey('cal-grid-empty'),
-                                    behavior: HitTestBehavior.opaque,
-                                    onTapUp: (d) {
-                                      final i = (d.localPosition.dx / colW).floor().clamp(0, days.length - 1);
-                                      final m = _snap(d.localPosition.dy / hH * 60 - 15, 30).clamp(0, 23 * 60 + 30);
-                                      HapticFeedback.selectionClick();
-                                      w.onCreateAt(days[i].add(Duration(minutes: m)));
-                                    },
-                                    child: CustomPaint(painter: _GridPainter(days: days.length, hourH: hH, color: cs.outlineVariant.withValues(alpha: 0.45))),
-                                  ),
+        return LayoutBuilder(builder: (context, outer) {
+          final avail = (outer.maxWidth - CalTimeGrid.gutter).clamp(1.0, double.infinity);
+          final scrollH = split && colDays.length > CalTimeGrid.personColsFit;
+          final fixedW = scrollH ? CalTimeGrid.personColMin : null;
+          return Column(
+            children: [
+              if (w.view == CalView.day) _weekStrip(context, days.first, today) else _dayHeaders(context, days, today),
+              if (split) _personHeaders(context, people, fixedW),
+              if (hasAllDay) _allDayRow(context, colDays, allDay, bdays, colEvents, fixedW),
+              Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.6)),
+              Expanded(
+                child: NotificationListener<ScrollUpdateNotification>(
+                  onNotification: (n) {
+                    if (n.metrics.axis == Axis.vertical) widget.parent._vOffset = n.metrics.pixels;
+                    return false;
+                  },
+                  child: SingleChildScrollView(
+                    key: _viewportKey,
+                    controller: _scroll,
+                    physics: _drag != null ? const NeverScrollableScrollPhysics() : null,
+                    padding: const EdgeInsets.only(bottom: 120),
+                    child: SizedBox(
+                      height: 24 * hH,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: CalTimeGrid.gutter,
+                            child: Stack(children: [
+                              for (var h = 1; h < 24; h++)
+                                Positioned(
+                                  top: h * hH - 7,
+                                  right: 6,
+                                  child: Text('${h.toString().padLeft(2, '0')}:00', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontSize: 10)),
                                 ),
-                                for (var i = 0; i < days.length; i++) ..._blocks(context, days[i], i, colW, perDay[i]),
-                                // Now line
-                                for (var i = 0; i < days.length; i++)
-                                  if (sameDay(days[i], today)) ...[
-                                    Positioned(
-                                      left: i * colW,
-                                      width: colW,
-                                      top: (today.hour * 60 + today.minute) / 60 * hH - 1,
-                                      child: IgnorePointer(child: Container(height: 2, color: const Color(0xFFEF4444))),
+                            ]),
+                          ),
+                          Expanded(
+                            child: scrollH
+                                ? SingleChildScrollView(
+                                    key: const ValueKey('cal-person-hscroll'),
+                                    controller: _hBody,
+                                    scrollDirection: Axis.horizontal,
+                                    physics: _drag != null ? const NeverScrollableScrollPhysics() : const ClampingScrollPhysics(),
+                                    child: SizedBox(
+                                      width: colDays.length * CalTimeGrid.personColMin,
+                                      child: _canvas(context, colDays, colEvents, CalTimeGrid.personColMin, today, split ? people : null),
                                     ),
-                                    Positioned(
-                                      left: i * colW - 4,
-                                      top: (today.hour * 60 + today.minute) / 60 * hH - 4,
-                                      child: IgnorePointer(
-                                        child: Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle)),
-                                      ),
-                                    ),
-                                  ],
-                                if (_drag != null && _gStart != null && _gEnd != null) _ghost(context, colW),
-                              ],
-                            );
-                          }),
-                        ),
-                      ],
+                                  )
+                                : _canvas(context, colDays, colEvents, avail / colDays.length, today, split ? people : null),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
+            ],
+          );
+        });
+      },
+    );
+  }
+
+  /// The 24-hour canvas: empty-slot taps, blocks, now line, drag ghost.
+  Widget _canvas(BuildContext context, List<DateTime> days, List<List<CalEvent>> perDay, double colW, DateTime today, List<CalPersonColumn>? people) {
+    final cs = Theme.of(context).colorScheme;
+    return Stack(
+      key: _stackKey,
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            key: const ValueKey('cal-grid-empty'),
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) {
+              final i = (d.localPosition.dx / colW).floor().clamp(0, days.length - 1);
+              final m = _snap(d.localPosition.dy / hH * 60 - 15, 30).clamp(0, 23 * 60 + 30);
+              HapticFeedback.selectionClick();
+              final at = days[i].add(Duration(minutes: m));
+              if (people != null && w.onCreateFor != null) {
+                w.onCreateFor!(at, people[i]);
+              } else {
+                w.onCreateAt(at);
+              }
+            },
+            child: CustomPaint(painter: _GridPainter(days: days.length, hourH: hH, color: cs.outlineVariant.withValues(alpha: 0.45))),
+          ),
+        ),
+        for (var i = 0; i < days.length; i++) ..._blocks(context, days[i], i, colW, perDay[i]),
+        // Now line
+        for (var i = 0; i < days.length; i++)
+          if (sameDay(days[i], today)) ...[
+            Positioned(
+              left: i * colW,
+              width: colW,
+              top: (today.hour * 60 + today.minute) / 60 * hH - 1,
+              child: IgnorePointer(child: Container(height: 2, color: const Color(0xFFEF4444))),
+            ),
+            Positioned(
+              left: i * colW - 4,
+              top: (today.hour * 60 + today.minute) / 60 * hH - 4,
+              child: IgnorePointer(
+                child: Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle)),
+              ),
             ),
           ],
-        );
-      },
+        if (_drag != null && _gStart != null && _gEnd != null) _ghost(context, colW),
+      ],
+    );
+  }
+
+  /// Day view, one column per person: photo / initials + name + count.
+  Widget _personHeaders(BuildContext context, List<CalPersonColumn> people, double? fixedW) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    Widget head(CalPersonColumn p) {
+      final n = p.events.length;
+      return Padding(
+        key: ValueKey('cal-person-head-${p.id}'),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CircleAvatar(
+            radius: 13,
+            backgroundColor: cs.primaryContainer,
+            foregroundImage: p.photo != null && p.photo!.isNotEmpty ? NetworkImage(p.photo!) : null,
+            onForegroundImageError: p.photo != null && p.photo!.isNotEmpty ? (_, _) {} : null,
+            child: Text(calInitials(p.name), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: cs.onPrimaryContainer)),
+          ),
+          const SizedBox(height: 2),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Flexible(
+              child: Text(
+                p.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface),
+              ),
+            ),
+            const SizedBox(width: 3),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+              child: Text('$n', key: ValueKey('cal-person-count-${p.id}'), style: theme.textTheme.labelSmall?.copyWith(fontSize: 9.5, color: cs.onSurfaceVariant)),
+            ),
+          ]),
+        ]),
+      );
+    }
+
+    final row = Row(children: [
+      for (final p in people) fixedW == null ? Expanded(child: head(p)) : SizedBox(width: fixedW, child: head(p)),
+    ]);
+    return Container(
+      key: const ValueKey('cal-person-headers'),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)))),
+      child: Row(children: [
+        const SizedBox(width: CalTimeGrid.gutter),
+        Expanded(
+          child: fixedW == null
+              ? row
+              : SingleChildScrollView(controller: _hHead, scrollDirection: Axis.horizontal, physics: const NeverScrollableScrollPhysics(), child: row),
+        ),
+      ]),
     );
   }
 
@@ -351,7 +477,8 @@ class _GridPageState extends State<_GridPage> {
           final width = colW / (n == 0 ? 1 : n);
           final dragging = _drag?.id == e.id;
           return Positioned(
-            key: ValueKey('cal-block-${e.id}'),
+            // Same event in two person columns (owner + invited) → keys stay unique.
+            key: ValueKey(_split && i > 0 ? 'cal-block-${e.id}-c$i' : 'cal-block-${e.id}'),
             left: i * colW + col * width + 1,
             width: width - 2,
             top: top + 1,
@@ -360,12 +487,12 @@ class _GridPageState extends State<_GridPage> {
               opacity: dragging ? 0.35 : 1,
               child: _EventBlock(
                 event: e,
-                compact: widget.days.length > 3,
+                compact: widget.days.length > 3 || _nCols > 3,
                 onTap: () => w.onOpen(e),
-                onLongPressStart: (d) => _startMove(e, d.globalPosition),
+                onLongPressStart: (d) => _startMove(e, d.globalPosition, i),
                 onLongPressMove: (d) => _updateMove(d.globalPosition),
                 onLongPressEnd: (_) => _finish(),
-                onResizeStart: (d) => _startResize(e, d.globalPosition),
+                onResizeStart: (d) => _startResize(e, d.globalPosition, i),
                 onResizeUpdate: (d) => _updateResize(d.globalPosition),
                 onResizeEnd: _finish,
               ),
@@ -379,7 +506,7 @@ class _GridPageState extends State<_GridPage> {
     final e = _drag!;
     final s = _gStart!;
     final en = _gEnd!;
-    final i = widget.days.indexWhere((d) => sameDay(d, s)).clamp(0, widget.days.length - 1);
+    final i = _split ? _dragCol : widget.days.indexWhere((d) => sameDay(d, s)).clamp(0, widget.days.length - 1);
     final top = (s.hour * 60 + s.minute) / 60 * hH;
     final h = (en.difference(s).inMinutes / 60 * hH).clamp(20.0, 24 * hH - top);
     final cs = Theme.of(context).colorScheme;
@@ -481,7 +608,7 @@ class _GridPageState extends State<_GridPage> {
     );
   }
 
-  Widget _allDayRow(BuildContext context, List<DateTime> days, List<List<CalEvent>> allDay, List<List<CalBirthday>> bdays) {
+  Widget _allDayRow(BuildContext context, List<DateTime> days, List<List<CalEvent>> allDay, List<List<CalBirthday>> bdays, List<List<CalEvent>> colEvents, [double? fixedW]) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     const maxShown = 2; // two chips, then "+N" (as in the reference)
@@ -497,9 +624,12 @@ class _GridPageState extends State<_GridPage> {
               child: Text(tr('ทั้งวัน'), textAlign: TextAlign.right, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontSize: 10)),
             ),
           ),
+          Expanded(child: () {
+            final cells = <Widget>[
           for (var i = 0; i < days.length; i++)
-            Expanded(
-              child: Column(
+            _cell(
+              fixedW,
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Birthdays (pink, first) then all-day activities; past two → "+N".
@@ -531,7 +661,7 @@ class _GridPageState extends State<_GridPage> {
                               showCalDayPopover(
                                 context,
                                 day: days[i],
-                                events: w.store.on(days[i]),
+                                events: colEvents[i],
                                 birthdays: bdays[i],
                                 onBirthday: (b) => w.store.onBirthday?.call(b, days[i], null),
                                 onOpen: w.onOpen,
@@ -547,10 +677,18 @@ class _GridPageState extends State<_GridPage> {
                 ],
               ),
             ),
+            ];
+            final row = Row(crossAxisAlignment: CrossAxisAlignment.start, children: cells);
+            return fixedW == null
+                ? row
+                : SingleChildScrollView(controller: _hAll, scrollDirection: Axis.horizontal, physics: const NeverScrollableScrollPhysics(), child: row);
+          }()),
         ],
       ),
     );
   }
+
+  Widget _cell(double? fixedW, Widget child) => fixedW == null ? Expanded(child: child) : SizedBox(width: fixedW, child: child);
 
   Widget _chip(BuildContext context, String text, Color color, VoidCallback onTap, {Key? key, bool center = false}) {
     return Padding(

@@ -16,6 +16,7 @@ import '../../core/html_display.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/thai_time.dart';
+import '../../core/workspace_chat.dart';
 import '../../core/workspace_models.dart';
 import '../../services/api_client.dart';
 import '../../services/realtime_service.dart';
@@ -33,6 +34,7 @@ import '../../widgets/nx_skeleton.dart';
 import '../../widgets/nx_overlay_panel.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../crm/entity_detail_parts.dart' show PendingEntityDeletes;
+import '../chat/room/chat_message_actions.dart' show showChatShareWorkspaceSheet;
 import 'smart_checklist_section.dart';
 import 'workspace_item_form.dart';
 import 'ws_activity_panel.dart';
@@ -905,6 +907,12 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return base.replace(path: key.contains('-') ? '/workspace/$key' : '/workspace/$_boardId', query: null).toString();
   }
 
+  Future<void> _sendToCamp() async {
+    final key = wsLinkKey(_item, boardCode: _code);
+    final n = await showChatShareWorkspaceSheet(context, items: [WsShareItem(key: key, title: wsTitle(_item), url: _webUrl, boardCode: _code ?? '')]);
+    if (n != null && n > 0 && mounted) _snack(n > 1 ? 'ส่งไป $n ห้องแล้ว' : 'ส่งไปห้อง Camp แล้ว');
+  }
+
   void _copyKey() {
     Clipboard.setData(ClipboardData(text: wsLinkKey(_item, boardCode: _code)));
     HapticFeedback.selectionClick();
@@ -961,6 +969,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               item(NxI.arrowsLeftRight, 'ย้ายไปบอร์ดอื่น', _moveBoard),
               item(NxI.hash, 'คัดลอกรหัส', _copyKey),
               item(NxI.shareNetwork, 'แชร์ลิงก์', () => Share.share(wsShareText(_item, _webUrl, boardCode: _code))),
+              item(NxI.chatShare, 'ส่งไปห้อง Camp', _sendToCamp),
               item(NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: 'workspace_item', id: _id, title: '${wsKey(_item, boardCode: _code)} ${_item['title'] ?? ''}'.trim()))),
               item(NxI.trash, _isEpic ? 'ลบ Epic' : 'ลบงาน', _delete, color: cs.error),
             ],
@@ -1000,6 +1009,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       NxDockItem('duplicate', NxI.copySimple, 'ทำซ้ำ', _duplicate, moreOnly: true),
       NxDockItem('move', NxI.arrowsLeftRight, 'ย้ายไปบอร์ดอื่น', _moveBoard, moreOnly: true),
       NxDockItem('copy-key', NxI.hash, 'คัดลอกรหัส', _copyKey, moreOnly: true),
+      NxDockItem('send-camp', NxI.chatShare, 'ส่งไปห้อง Camp', _sendToCamp, moreOnly: true),
       NxDockItem('share', NxI.shareNetwork, 'แชร์ลิงก์', () => Share.share(wsShareText(_item, _webUrl, boardCode: _code)), moreOnly: true),
       NxDockItem('ask', NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: 'workspace_item', id: _id, title: '${wsKey(_item, boardCode: _code)} ${_item['title'] ?? ''}'.trim())), moreOnly: true),
       NxDockItem('delete', NxI.trash, _isEpic ? 'ลบ Epic' : 'ลบงาน', _delete, danger: true),

@@ -7,6 +7,7 @@ import '../../core/navigation/push_tap.dart';
 import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
 import '../../services/unread_service.dart';
+import '../../widgets/nx_announcement_popup.dart' show openAnnouncementLink;
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_notification_view.dart' show boldSpans;
 import '../../widgets/nx_skeleton.dart';
@@ -186,6 +187,19 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
           ],
         ]),
       ));
+      final link = '${a['link_url'] ?? ''}'.trim();
+      if (link.isNotEmpty) {
+        children.add(Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: FilledButton.tonalIcon(
+            key: const ValueKey('ann-link'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: () => openAnnouncementLink(link),
+            icon: const Icon(NxI.arrowSquareOut, size: 18),
+            label: Text(tr('เปิดลิงก์')),
+          ),
+        ));
+      }
       if (store != null) {
         children.add(Padding(
           padding: const EdgeInsets.only(top: 16),

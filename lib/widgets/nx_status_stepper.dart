@@ -7,6 +7,10 @@ import 'nx_icons.dart';
 /// Green for passed steps (same as the web stepper).
 const kNxStepPassedGreen = Color(0xFF16A34A);
 
+/// Solid colours of the workspace stage (fixed on every board, like the web).
+const kNxStageInitialBlue = Color(0xFF2563EB);
+const kNxStageCancelRed = Color(0xFFDC2626);
+
 /// One step of [NxStatusStepper].
 class NxStep {
   const NxStep({
@@ -30,8 +34,12 @@ class NxStep {
 }
 
 /// Colours of the web's chevron status strip (`CaseStatusStage.jsx`).
+/// Dark or white text, whichever reads on [bg].
+Color nxReadableOn(Color bg) => bg.computeLuminance() > 0.4 ? const Color(0xFF1F2937) : Colors.white;
+
 class _Tone {
   const _Tone(this.bg, this.fg);
+  static _Tone solid(Color c) => _Tone(c, nxReadableOn(c));
   final Color bg;
   final Color fg;
 
@@ -54,7 +62,7 @@ class _Tone {
 
 /// Red capsule for a stop status (ยกเลิก), after the bar like the web.
 class NxCancelStage extends StatelessWidget {
-  const NxCancelStage({super.key, required this.label, required this.active, this.onTap, this.tapKey, this.icon = true});
+  const NxCancelStage({super.key, required this.label, required this.active, this.onTap, this.tapKey, this.icon = true, this.solid = false, this.color});
   final String label;
   final bool active;
   final VoidCallback? onTap;
@@ -63,19 +71,30 @@ class NxCancelStage extends StatelessWidget {
   final Key? tapKey;
   final bool icon;
 
+  /// Active stage drawn solid red with white text (workspace stage colours).
+  final bool solid;
+
+  /// Solid colour when active (the board's status colour); null = red.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = active ? (dark ? const Color(0xFF450A0A) : const Color(0xFFFEE2E2)) : (dark ? const Color(0xFF2A1215) : const Color(0xFFFEF2F2));
     final fg = active ? (dark ? const Color(0xFFFECACA) : const Color(0xFFB91C1C)) : (dark ? const Color(0xFFFCA5A5) : const Color(0xFFDC2626));
     final border = active ? (dark ? const Color(0xFF991B1B) : const Color(0xFFFECACA)) : (dark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA).withValues(alpha: 0.8));
+    final strong = solid && active;
+    final solidBg = color ?? kNxStageCancelRed;
+    final bgC = strong ? solidBg : bg;
+    final fgC = strong ? nxReadableOn(solidBg) : fg;
+    final borderC = strong ? solidBg : border;
     return Semantics(
       button: onTap != null && !active,
       selected: active,
       label: label,
       child: Material(
-        color: bg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: border)),
+        color: bgC,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: borderC)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: tapKey,
@@ -92,8 +111,8 @@ class NxCancelStage extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (icon && active) ...[Icon(NxI.prohibit, size: 13, color: fg), const SizedBox(width: 4)],
-                Text(tr(label), maxLines: 1, style: TextStyle(fontSize: 12.5, fontWeight: active ? FontWeight.w800 : FontWeight.w700, color: fg)),
+                if (icon && active) ...[Icon(NxI.prohibit, size: 13, color: fgC), const SizedBox(width: 4)],
+                Text(tr(label), maxLines: 1, style: TextStyle(fontSize: 12.5, fontWeight: active ? FontWeight.w800 : FontWeight.w700, color: fgC)),
               ],
             ),
           ),
@@ -124,6 +143,7 @@ class NxStatusStepper extends StatefulWidget {
     this.padding = const EdgeInsets.symmetric(horizontal: 16),
     this.trailing = const [],
     this.revealTrailing = false,
+    this.solid = false,
   });
 
   /// Extra stages after the bar (e.g. a terminal "ยกเลิกงาน" [NxCancelStage]).
@@ -134,6 +154,10 @@ class NxStatusStepper extends StatefulWidget {
   final bool revealTrailing;
 
   final List<NxStep> steps;
+
+  /// Current step (and an active cancel) drawn solid with white text: its own
+  /// colour, green when done, else blue. Used by the workspace stage.
+  final bool solid;
 
   /// Index of the current step; -1 when the value matches none.
   final int current;
@@ -244,6 +268,8 @@ class _NxStatusStepperState extends State<NxStatusStepper> {
           tapKey: ValueKey('${widget.stepKeyPrefix}${widget.steps[i].id}'),
           label: widget.steps[i].label,
           active: i == at,
+          solid: widget.solid,
+          color: widget.steps[i].color,
           onTap: widget.busy || widget.onPick == null ? null : () => widget.onPick!(i),
         ),
       if (widget.trailing.isNotEmpty) Row(key: _trailingKey, mainAxisSize: MainAxisSize.min, children: widget.trailing),
@@ -272,6 +298,8 @@ class _NxStatusStepperState extends State<NxStatusStepper> {
             ? _Tone.cancelledTrack(dark)
             : passed
                 ? _Tone.passed(dark)
+                : on && widget.solid
+                    ? _Tone.solid(s.color ?? (s.isDone || k == n - 1 ? kNxStepPassedGreen : kNxStageInitialBlue))
                 : on
                     // Own colour first (won / lost); a done or final status reads as
                     // finished (green) like the web's closed stage; else blue.

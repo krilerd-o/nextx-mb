@@ -244,6 +244,9 @@ void main() {
     expect(find.byKey(const ValueKey('my-qr')), findsOneWidget);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
+    // Sign out is pinned under the list now: bring Help into view first.
+    await tester.ensureVisible(find.byKey(const ValueKey('drawer-help')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('drawer-help')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('help-report')), findsOneWidget);
@@ -280,5 +283,46 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('drawer-lang-th')));
     await tester.pumpAndSettle();
     expect(config.uiLocaleCode, 'th');
+  });
+
+  testWidgets('theme colours in one row with wheel and more; sign out visible without scrolling', (tester) async {
+    final (config, _) = await _open(tester);
+    // Sign out sits outside the scrolling list, on screen from the start.
+    final logout = tester.getRect(find.byKey(const ValueKey('drawer-logout')));
+    expect(logout.bottom, lessThanOrEqualTo(1000));
+    expect(find.descendant(of: find.byType(ListView), matching: find.byKey(const ValueKey('drawer-logout'))), findsNothing);
+
+    final row = find.byKey(const ValueKey('drawer-accent-row'));
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.byKey(const ValueKey('accent-custom'))), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('drawer-accent-${AppConfig.accentKeys[1]}')));
+    await tester.pump();
+    expect(config.accentIndex, 1);
+    expect(config.accentIsCustom, isFalse);
+
+    // "+N" opens the full palette.
+    await tester.tap(find.byKey(const ValueKey('drawer-accent-more')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('drawer-accent-sheet')), findsOneWidget);
+    final last = AppConfig.accentKeys.length - 1;
+    await tester.tap(find.byKey(ValueKey('accent-${AppConfig.accentKeys[last]}')));
+    await tester.pump();
+    expect(config.accentIndex, last);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    // The chosen colour is swapped into the row even if it wasn't one of the first.
+    expect(find.byKey(ValueKey('drawer-accent-${AppConfig.accentKeys[last]}')), findsOneWidget);
+
+    // The wheel opens the custom colour sheet.
+    await tester.tap(find.descendant(of: row, matching: find.byKey(const ValueKey('accent-custom'))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nx-color-wheel-sheet')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('nx-color-hex')), '#0F766E');
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const ValueKey('nx-color-apply')));
+    await tester.tap(find.byKey(const ValueKey('nx-color-apply')));
+    await tester.pumpAndSettle();
+    expect(config.accentIsCustom, isTrue);
+    expect(config.accentColor, const Color(0xFF0F766E));
   });
 }
