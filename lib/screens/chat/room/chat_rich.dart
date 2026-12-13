@@ -13,6 +13,7 @@ import '../../../core/card_layout.dart' show formatMoney;
 import '../../../core/entity_display.dart';
 import '../../../core/i18n.dart';
 import '../../../core/navigation/app_routes.dart';
+import '../../../core/navigation/notification_deep_link.dart' show campInAppRoute;
 import '../../../core/status_labels.dart';
 import '../../../core/thai_time.dart';
 import '../../../services/api_client.dart';
@@ -311,7 +312,15 @@ class _ChatRichTextState extends State<ChatRichText> {
             decoration: underline ? TextDecoration.underline : TextDecoration.none,
             decorationColor: accent.withValues(alpha: 0.45),
           ),
-          recognizer: _tap(() => launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication).catchError((Object _) => false)),
+          recognizer: _tap(() {
+            // Camp links of this app open in the app (room / message / thread), others in the browser
+            final inApp = campInAppRoute(target, context.read<AppConfig>().apiBaseUrl);
+            if (inApp != null) {
+              context.push(inApp);
+              return;
+            }
+            launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication).catchError((Object _) => false);
+          }),
         );
     for (final m in _inlineRe.allMatches(line)) {
       if (m.start > at) out.add(TextSpan(text: line.substring(at, m.start)));
