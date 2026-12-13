@@ -140,6 +140,7 @@ void main() {
     testWidgets('the bubble draws the blocks once (no repeated body)', (tester) async {
       final m = {
         ..._msg(5, 21, 'หัวข้อ ประชุม'),
+        'raw_slack': {'ts': '1.0'},
         'blocks': [
           {
             'type': 'rich_text',
@@ -152,6 +153,51 @@ void main() {
       await _pump(tester, Scaffold(body: ChatMessageBubble(message: m, me: '3', showName: true, showAvatar: true, onLongPress: () {})), FakeNextxAdapter({}));
       expect(find.byKey(const ValueKey('chat-rich-text')), findsOneWidget);
       expect(find.textContaining('ประชุม', findRichText: true), findsOneWidget);
+    });
+  });
+
+  group('web composer body + blocks', () {
+    // The web sends the body (mrkdwn) and blocks made from it: paragraphs as `section`,
+    // lists as `rich_text`. The app showed both, so every announcement appeared twice.
+    const body = 'ประกาศย้าย [moainext.moai-crm.com](https://moainext.moai-crm.com/)\n\n'
+        '- สำหรับผู้ที่เข้าระบบไม่ได้\n- อัปเดตแอป\n\n@[7:Atthaphon Poosadet] ห้องแคมป์ของบอร์ด';
+    final blocks = [
+      {'type': 'section', 'text': {'type': 'mrkdwn', 'text': 'ประกาศย้าย [moainext.moai-crm.com](https://moainext.moai-crm.com/)'}},
+      {
+        'type': 'rich_text',
+        'elements': [
+          {
+            'type': 'rich_text_list',
+            'style': 'bullet',
+            'elements': [
+              {'type': 'rich_text_section', 'elements': [{'type': 'text', 'text': 'สำหรับผู้ที่เข้าระบบไม่ได้'}]},
+              {'type': 'rich_text_section', 'elements': [{'type': 'text', 'text': 'อัปเดตแอป'}]},
+            ],
+          },
+        ],
+      },
+      {'type': 'section', 'text': {'type': 'mrkdwn', 'text': '@[7:Atthaphon Poosadet] ห้องแคมป์ของบอร์ด'}},
+    ];
+
+    test('web/app messages show the body only; Slack imports keep their blocks', () {
+      final parsed = chatParseBlocks(blocks);
+      expect(parsed, isNotEmpty);
+      final web = chatBlocksBesideBody(body: body, parsed: parsed, fromSlack: false, edited: false);
+      expect(web.blocks, isEmpty);
+      expect(web.dup, isFalse);
+      final slack = chatBlocksBesideBody(body: body, parsed: parsed, fromSlack: true, edited: false);
+      expect(slack.blocks, isNotEmpty);
+      final noBody = chatBlocksBesideBody(body: '  ', parsed: parsed, fromSlack: false, edited: false);
+      expect(noBody.blocks, parsed);
+    });
+
+    testWidgets('the bubble shows a web announcement once, with no raw @[id:name]', (tester) async {
+      final m = {..._msg(6, 21, body), 'blocks': blocks};
+      await _pump(tester, Scaffold(body: ChatMessageBubble(message: m, me: '3', showName: true, showAvatar: true, onLongPress: () {})), FakeNextxAdapter({}));
+      expect(find.textContaining('สำหรับผู้ที่เข้าระบบไม่ได้', findRichText: true), findsOneWidget);
+      expect(find.textContaining('ห้องแคมป์ของบอร์ด', findRichText: true), findsOneWidget);
+      expect(find.textContaining('@[7:', findRichText: true), findsNothing);
+      expect(find.byKey(const ValueKey('chat-rich-text')), findsNothing);
     });
   });
 

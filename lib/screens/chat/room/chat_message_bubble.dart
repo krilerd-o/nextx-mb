@@ -198,10 +198,11 @@ class ChatMessageBubble extends StatelessWidget {
     // Block Kit (Camp web rich text, Slack, integrations).
     final meta = m['metadata'];
     final parsed = deleted ? const <Map<String, dynamic>>[] : chatParseBlocks(m['blocks'] ?? (meta is Map ? meta['blocks'] : null), userName: nameOf);
-    // The body only repeats the rich_text blocks (sent as both): show the blocks only.
-    final dup = body.trim().isNotEmpty && chatBodyDuplicatesRichText(body, parsed);
-    // Edited after the blocks were set: the body is the current text, the rich_text is stale.
-    final blocks = edited && !dup ? [for (final b in parsed) if (b['type'] != 'rich_text') b] : parsed;
+    // Web/app messages also carry blocks made from the body: show the body only (like the web).
+    // Slack imports keep their blocks, and hide the body when it only repeats them.
+    final shown = chatBlocksBesideBody(body: body, parsed: parsed, fromSlack: m['raw_slack'] is Map, edited: edited);
+    final dup = shown.dup;
+    final blocks = shown.blocks;
     final jumbo = !dup && (rich?.jumbo ?? 0) > 0 && atts.isEmpty && reply == null && fwd == null;
     final onlyMedia = jumbo || (body.trim().isEmpty && blocks.isEmpty && atts.isNotEmpty && atts.every((a) => chatAttachmentKind(a['mime_type']?.toString()) == 'image') && reply == null && fwd == null);
     final created = DateTime.tryParse('${m['created_at'] ?? ''}');
