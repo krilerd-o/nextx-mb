@@ -218,8 +218,9 @@ class _PressableState extends State<_Pressable> {
 
 // ---- text ------------------------------------------------------------------------
 
-/// Chat text: **bold**, _italic_, ~~strike~~, `code`, ``` blocks, > quotes,
-/// lists, @mentions (mine highlighted), and tappable links, e-mails and phones.
+/// Chat text: *bold* / **bold**, _italic_, ~strike~ / ~~strike~~, `code`, ``` blocks,
+/// > quotes, bullet and numbered lists (nested), @mentions (mine highlighted),
+/// `[text](url)` / `<url|text>` links and tappable links, e-mails and phones.
 class ChatRichText extends StatefulWidget {
   const ChatRichText({super.key, required this.text, required this.color, required this.onBubble, this.me, this.style});
   final String text;
@@ -234,16 +235,42 @@ class ChatRichText extends StatefulWidget {
   State<ChatRichText> createState() => _ChatRichTextState();
 }
 
+/// Inline marks (named groups). Slack style: *bold* and **bold**, _italic_, ~strike~ and
+/// ~~strike~~, `code`, `[text](url)` and `<url|text>` links. A marker may not touch an
+/// ASCII letter / digit (snake_case, 2*3*4 stay text), but may touch Thai letters
+/// (Thai has no spaces between words) — same rules as the web.
 final _inlineRe = RegExp(
-  r'(@\[(\d+):((?:[^\[\]]|\[[^\[\]]*\])+)\])'
-  r'|(\*\*(.+?)\*\*)'
-  r'|(~~(.+?)~~)'
-  r'|(`([^`\n]+)`)'
-  r'|((?<=^|[\s(])_(\S(?:.*?\S)?)_(?=$|[\s).,!?]))'
-  r'|(https?://[^\s<>"]+[^\s<>".,)!?])'
-  r'|([\w.+-]+@[\w-]+\.[\w.-]*\w)'
-  r'|((?<![\d])0\d{1,2}[- ]?\d{3}[- ]?\d{3,4}(?![\d]))',
+  r'(?<mention>@\[(?<mid>\d+):(?<mname>(?:[^\[\]]|\[[^\[\]]*\])+)\])'
+  r'|(?<mdlink>\[(?<mdtext>[^\]\n]+)\]\((?<mdurl>https?://[^\s)]+)\))'
+  r'|(?<slink><(?<surl>https?://[^|>\s]+)\|(?<stext>[^>\n]+)>)'
+  r'|(?<b2>\*\*(?<b2t>.+?)\*\*)'
+  r'|(?<b1>(?<![A-Za-z0-9*])\*(?<b1t>\S(?:[^*\n]*?\S)?)\*(?![A-Za-z0-9*]))'
+  r'|(?<s2>~~(?<s2t>.+?)~~)'
+  r'|(?<s1>(?<![A-Za-z0-9~])~(?<s1t>\S(?:[^~\n]*?\S)?)~(?![A-Za-z0-9~]))'
+  r'|(?<code>`(?<codet>[^`\n]+)`)'
+  r'|(?<it>(?<![A-Za-z0-9_])_(?<itt>\S(?:[^_\n]*?\S)?)_(?![A-Za-z0-9_]))'
+  r'|(?<url>https?://[^\s<>"]+[^\s<>".,)!?])'
+  r'|(?<email>[\w.+-]+@[\w-]+\.[\w.-]*\w)'
+  r'|(?<phone>(?<![\d])0\d{1,2}[- ]?\d{3}[- ]?\d{3,4}(?![\d]))',
 );
+
+/// A list line: indent (2 spaces / a tab per level), marker ("-", "*", "•", "1.", "1)"), text.
+final _listLineRe = RegExp(r'^(\s*)([-*•]|\d+[.)]) (.*)$');
+
+/// Nested list markers like the web: • ◦ ▪ for bullets; 1. a. i. for numbers.
+String chatListMarker(String marker, int depth) {
+  final n = int.tryParse(marker.replaceAll(RegExp(r'[.)]'), ''));
+  if (n == null) return const ['•', '◦', '▪'][depth % 3];
+  switch (depth % 3) {
+    case 1:
+      return '${String.fromCharCode(0x60 + ((n - 1) % 26) + 1)}.';
+    case 2:
+      const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+      return '${n >= 1 && n <= 10 ? roman[n - 1] : n}.';
+    default:
+      return '$n.';
+  }
+}
 
 class _ChatRichTextState extends State<ChatRichText> {
   final _recognizers = <TapGestureRecognizer>[];
@@ -276,23 +303,38 @@ class _ChatRichTextState extends State<ChatRichText> {
     final accent = widget.onBubble ? widget.color : (dark ? cs.primary : cs.primary);
     final out = <InlineSpan>[];
     var at = 0;
+    TextSpan link(String shown, String target, {bool underline = true}) => TextSpan(
+          text: shown,
+          style: base.copyWith(
+            color: accent,
+            fontWeight: FontWeight.w600,
+            decoration: underline ? TextDecoration.underline : TextDecoration.none,
+            decorationColor: accent.withValues(alpha: 0.45),
+          ),
+          recognizer: _tap(() => launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication).catchError((Object _) => false)),
+        );
     for (final m in _inlineRe.allMatches(line)) {
       if (m.start > at) out.add(TextSpan(text: line.substring(at, m.start)));
       at = m.end;
-      if (m[1] != null) {
-        final isMe = widget.me != null && m[2] == widget.me;
+      String? g(String name) => m.namedGroup(name);
+      if (g('mention') != null) {
+        final isMe = widget.me != null && g('mid') == widget.me;
         final bg = isMe ? const Color(0xFFF59E0B).withValues(alpha: widget.onBubble ? 0.45 : 0.28) : accent.withValues(alpha: widget.onBubble ? 0.22 : 0.12);
         out.add(TextSpan(
-          text: ' @${m[3]} ',
+          text: ' @${g('mname')} ',
           style: base.copyWith(fontWeight: FontWeight.w700, color: widget.onBubble ? widget.color : (isMe ? const Color(0xFFB45309) : accent), backgroundColor: bg),
         ));
-      } else if (m[4] != null) {
-        out.add(TextSpan(text: m[5], style: base.copyWith(fontWeight: FontWeight.w700)));
-      } else if (m[6] != null) {
-        out.add(TextSpan(text: m[7], style: base.copyWith(decoration: TextDecoration.lineThrough, decorationColor: base.color)));
-      } else if (m[8] != null) {
+      } else if (g('mdlink') != null) {
+        out.add(link(g('mdtext')!, g('mdurl')!));
+      } else if (g('slink') != null) {
+        out.add(link(g('stext')!, g('surl')!));
+      } else if (g('b2') != null || g('b1') != null) {
+        out.add(TextSpan(text: g('b2t') ?? g('b1t'), style: base.copyWith(fontWeight: FontWeight.w700)));
+      } else if (g('s2') != null || g('s1') != null) {
+        out.add(TextSpan(text: g('s2t') ?? g('s1t'), style: base.copyWith(decoration: TextDecoration.lineThrough, decorationColor: base.color)));
+      } else if (g('code') != null) {
         out.add(TextSpan(
-          text: ' ${m[9]} ',
+          text: ' ${g('codet')} ',
           style: base.copyWith(
             fontFamily: 'monospace',
             fontSize: (base.fontSize ?? 14) * 0.92,
@@ -300,25 +342,16 @@ class _ChatRichTextState extends State<ChatRichText> {
             backgroundColor: (widget.onBubble ? Colors.white : cs.onSurface).withValues(alpha: widget.onBubble ? 0.18 : 0.07),
           ),
         ));
-      } else if (m[10] != null) {
-        out.add(TextSpan(text: m[11], style: base.copyWith(fontStyle: FontStyle.italic)));
+      } else if (g('it') != null) {
+        out.add(TextSpan(text: g('itt'), style: base.copyWith(fontStyle: FontStyle.italic)));
       } else {
         final raw = m[0]!;
-        final (shown, target) = m[12] != null
+        final (shown, target) = g('url') != null
             ? (_shortUrl(raw), raw)
-            : m[13] != null
+            : g('email') != null
                 ? (raw, 'mailto:$raw')
                 : (raw, 'tel:${raw.replaceAll(RegExp(r'[- ]'), '')}');
-        out.add(TextSpan(
-          text: shown,
-          style: base.copyWith(
-            color: accent,
-            fontWeight: FontWeight.w600,
-            decoration: TextDecoration.underline,
-            decorationColor: accent.withValues(alpha: 0.45),
-          ),
-          recognizer: _tap(() => launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication).catchError((Object _) => false)),
-        ));
+        out.add(link(shown, target));
       }
     }
     if (at < line.length) out.add(TextSpan(text: line.substring(at)));
@@ -343,10 +376,21 @@ class _ChatRichTextState extends State<ChatRichText> {
       for (var i = 0; i < para.length; i++) {
         if (i > 0) spans.add(const TextSpan(text: '\n'));
         var l = para[i];
-        final bullet = RegExp(r'^\s*[-*•] (.*)$').firstMatch(l);
-        if (bullet != null) {
-          spans.add(TextSpan(text: '•  ', style: base.copyWith(fontWeight: FontWeight.w800, color: widget.onBubble ? widget.color : theme.colorScheme.primary)));
-          l = bullet[1]!;
+        final item = _listLineRe.firstMatch(l);
+        if (item != null) {
+          // numbered items keep their number ("3." stays 3); nesting by indent like the web
+          final depth = item[1]!.replaceAll('\t', '  ').length ~/ 2;
+          final marker = chatListMarker(item[2]!, depth);
+          final ordered = RegExp(r'\d').hasMatch(item[2]!);
+          spans.add(TextSpan(
+            text: '${'\u2003' * depth}$marker  ',
+            style: base.copyWith(
+              fontWeight: ordered ? FontWeight.w600 : FontWeight.w800,
+              color: widget.onBubble ? widget.color : (ordered ? widget.color : theme.colorScheme.primary),
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ));
+          l = item[3]!;
         }
         spans.addAll(_inline(l, base));
       }
