@@ -273,6 +273,26 @@ String _dupKey(String s) => s
     .toLowerCase()
     .replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
 
+/// Which blocks to show next to a message body (same rule as the web's CampMessageBody).
+/// - No body: show every block.
+/// - Web/app/API messages (no raw_slack): the web composer also sends blocks made from the body
+///   (paragraphs as `section`, lists as `rich_text`), so the body wins and the blocks are hidden —
+///   otherwise the text shows twice.
+/// - Slack imports (raw_slack): keep their blocks; [dup] says the body only repeats them.
+({List<Map<String, dynamic>> blocks, bool dup}) chatBlocksBesideBody({
+  required String body,
+  required List<Map<String, dynamic>> parsed,
+  required bool fromSlack,
+  required bool edited,
+}) {
+  if (body.trim().isEmpty) return (blocks: parsed, dup: false);
+  if (!fromSlack) return (blocks: const <Map<String, dynamic>>[], dup: false);
+  final dup = chatBodyDuplicatesRichText(body, parsed);
+  // Edited after the blocks were set: the body is the current text, the rich_text is stale.
+  final blocks = edited && !dup ? [for (final b in parsed) if (b['type'] != 'rich_text') b] : parsed;
+  return (blocks: blocks, dup: dup);
+}
+
 /// The message body only repeats its rich_text blocks (Slack sends both) → show the blocks only.
 bool chatBodyDuplicatesRichText(String? body, List<Map<String, dynamic>> blocks) {
   final rich = [for (final b in blocks) if (b['type'] == 'rich_text') '${b['plain'] ?? ''}'];
