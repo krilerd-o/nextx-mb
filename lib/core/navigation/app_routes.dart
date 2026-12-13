@@ -62,6 +62,9 @@ class AppRoutes {
   static const String chatHome = '/chat';
   static const String campHome = '/camp';
 
+  /// Join a Camp room with an invite link (`/camp?join=<token>` on the web).
+  static String campJoin(String token) => '/camp/join/${Uri.encodeComponent(token)}';
+
   /// A Camp channel / DM, optionally at message [mid].
   static String campRoom(String id, {String? mid, String? thread}) => _roomLink('/camp/$id', mid, thread);
 

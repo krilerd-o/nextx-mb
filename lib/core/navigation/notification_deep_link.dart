@@ -266,6 +266,10 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     return AppRoutes.notifications;
   }
 
+  // Camp invite link (`/camp?join=<token>`) → join screen.
+  final join = uri?.queryParameters['join'];
+  if (path.contains('camp') && join != null && join.isNotEmpty) return AppRoutes.campJoin(join);
+
   // Chat: the `room` of the url first (it is always the room), then the record id.
   final room = uri?.queryParameters['room'];
   final chatId = (room != null && room.isNotEmpty) ? room : linkId;

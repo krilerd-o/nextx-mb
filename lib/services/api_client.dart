@@ -3125,6 +3125,16 @@ class ApiClient {
     }));
   }
 
+  /// Camp invite link preview: `{room:{id,name,icon…,member_count}, active, reason, already_member}`.
+  Future<Map<String, dynamic>> campInvitePreview(String token) async {
+    return _dataMap(await _send('GET', '/api/chat/join-by-link/${Uri.encodeComponent(token)}'));
+  }
+
+  /// Join a Camp room with an invite link → `{room_id, joined}` (same business only).
+  Future<Map<String, dynamic>> campJoinByLink(String token) async {
+    return _dataMap(await _send('POST', '/api/chat/join-by-link/${Uri.encodeComponent(token)}'));
+  }
+
   /// Room canvas (markdown notes): `{title, body}`.
   Future<Map<String, dynamic>> getChatCanvas(String roomId) async => _dataMap(await _send('GET', '/api/chat/rooms/$roomId/canvas'));
 

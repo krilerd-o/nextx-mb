@@ -23,6 +23,7 @@ import '../../screens/calendar/calendar_home_screen.dart';
 import '../../screens/calendar/calendar_sync_admin_screen.dart';
 import '../../screens/calendar/calendar_sync_screen.dart';
 import '../../screens/camp/camp_home_screen.dart';
+import '../../screens/camp/camp_join_screen.dart';
 import '../../screens/chat/chat_home_screen.dart';
 import '../../screens/omni/omni_channels_screen.dart';
 import '../../screens/omni/omni_conversation_screen.dart';
@@ -386,6 +387,10 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: AppRoutes.campHome,
+        redirect: (_, state) {
+          final join = state.uri.queryParameters['join'];
+          return (join != null && join.isNotEmpty) ? AppRoutes.campJoin(join) : null;
+        },
         builder: (_, _) => const CampHomeScreen(),
       ),
       // Omni Chat (customer chats). /omni-chat/channels before /omni-chat/:id.
@@ -578,6 +583,10 @@ GoRouter createAppRouter(AppConfig config) {
           focusMessageId: state.uri.queryParameters['mid'],
           threadRootId: state.uri.queryParameters['thread'],
         ),
+      ),
+      GoRoute(
+        path: '/camp/join/:token',
+        builder: (_, state) => CampJoinScreen(token: state.pathParameters['token'] ?? ''),
       ),
       GoRoute(
         path: '/camp/:roomId',
