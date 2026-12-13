@@ -3125,11 +3125,54 @@ class ApiClient {
     }));
   }
 
+  /// Camp invite link preview: `{room:{id,name,icon…,member_count}, active, reason, already_member}`.
+  Future<Map<String, dynamic>> campInvitePreview(String token) async {
+    return _dataMap(await _send('GET', '/api/chat/join-by-link/${Uri.encodeComponent(token)}'));
+  }
+
+  /// Join a Camp room with an invite link → `{room_id, joined}` (same business only).
+  Future<Map<String, dynamic>> campJoinByLink(String token) async {
+    return _dataMap(await _send('POST', '/api/chat/join-by-link/${Uri.encodeComponent(token)}'));
+  }
+
   /// Room canvas (markdown notes): `{title, body}`.
   Future<Map<String, dynamic>> getChatCanvas(String roomId) async => _dataMap(await _send('GET', '/api/chat/rooms/$roomId/canvas'));
 
   Future<Map<String, dynamic>> saveChatCanvas(String roomId, {required String title, required String body}) async =>
       _dataMap(await _send('PUT', '/api/chat/rooms/$roomId/canvas', data: {'title': title, 'body': body}));
+
+  /// Canvas pages of a room (many per room): `[{id, title, icon, pinned, role, updated_at, excerpt}]`.
+  Future<List<Map<String, dynamic>>> listRoomCanvases(String roomId) async {
+    final env = await _send('GET', '/api/chat/rooms/$roomId/canvases');
+    final data = env['data'];
+    return extractMapList(data is Map ? (data['list'] ?? data) : data);
+  }
+
+  /// One canvas: `{id, title, icon, html, version, role, share, …}` (403 CAMP_CANVAS_FORBIDDEN / READ_ONLY).
+  Future<Map<String, dynamic>> getCanvas(String canvasId) async =>
+      asStringKeyedMap(_dataMap(await _send('GET', '/api/chat/canvases/$canvasId'))['canvas']) ?? <String, dynamic>{};
+
+  Future<Map<String, dynamic>> createRoomCanvas(String roomId, {String? title, String template = 'blank'}) async =>
+      asStringKeyedMap(
+        _dataMap(await _send('POST', '/api/chat/rooms/$roomId/canvases', data: {if (title != null && title.isNotEmpty) 'title': title, 'template': template}))['canvas'],
+      ) ??
+      <String, dynamic>{};
+
+  /// Save; 409 CAMP_CANVAS_CONFLICT (details.latest) when someone else saved after [baseVersion].
+  Future<Map<String, dynamic>> saveCanvas(String canvasId, {String? title, String? html, int? baseVersion, bool force = false}) async =>
+      asStringKeyedMap(
+        _dataMap(
+          await _send(
+            'PATCH',
+            '/api/chat/canvases/$canvasId',
+            data: {'title': ?title, 'html': ?html, 'base_version': ?baseVersion, if (force) 'force': true},
+          ),
+        )['canvas'],
+      ) ??
+      <String, dynamic>{};
+
+  /// Ask the owner for edit access → `{sent, already?}`.
+  Future<Map<String, dynamic>> requestCanvasEdit(String canvasId) async => _dataMap(await _send('POST', '/api/chat/canvases/$canvasId/request-edit'));
 
   /// Room bookmarks: `[{id, title, url}]`.
   Future<List<Map<String, dynamic>>> getChatBookmarks(String roomId) async {

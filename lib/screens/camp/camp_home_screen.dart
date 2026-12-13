@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'camp_room_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/chat_blocks.dart' show chatRememberRooms;
@@ -623,8 +624,11 @@ class CampRoomRow extends StatelessWidget {
     final title = dm ? chatRoomTitle(room) : chatRoomTitle(room).replaceFirst(RegExp(r'^#\s*'), '');
     final color = muted ? cs.onSurfaceVariant.withValues(alpha: 0.6) : (bold ? cs.onSurface : cs.onSurfaceVariant);
     Widget lead;
+    final custom = dm ? null : campRoomCustomIcon(room, size: 18, resolveUrl: context.read<AppConfig>().apiClient.absoluteUrl, color: color);
     if (dm) {
       lead = SizedBox(width: 26, height: 26, child: ChatRoomAvatar(room: room, size: 26));
+    } else if (custom != null && '${room['icon_type'] ?? ''}'.isNotEmpty) {
+      lead = SizedBox(width: 26, child: Center(child: custom));
     } else if (emoji.isNotEmpty) {
       lead = SizedBox(
         width: 26,

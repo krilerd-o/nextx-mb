@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'camp_room_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
@@ -254,7 +255,8 @@ class _CampBrowseChannelsScreenState extends State<CampBrowseChannelsScreen> {
                         key: ValueKey('camp-browse-$id'),
                         leading: CircleAvatar(
                           backgroundColor: cs.secondaryContainer,
-                          child: emoji.isEmpty ? Icon(NxI.hash, color: cs.onSecondaryContainer) : Text(emoji),
+                          child: campRoomCustomIcon(r, size: 22, resolveUrl: context.read<AppConfig>().apiClient.absoluteUrl, color: cs.onSecondaryContainer) ??
+                              (emoji.isEmpty ? Icon(NxI.hash, color: cs.onSecondaryContainer) : Text(emoji)),
                         ),
                         title: Text(campRoomLabel({...r, 'room_type': 'channel'}), style: const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(
