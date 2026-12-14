@@ -2,8 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/chat_blocks.dart';
-import '../../../core/chat_format.dart';
-import '../../../widgets/nx_html_view.dart';
+import 'camp_mrkdwn_view.dart';
 
 /// Block Kit content of an integration message (header, sections, fields, context, images, buttons).
 class ChatBlocks extends StatelessWidget {
@@ -16,7 +15,14 @@ class ChatBlocks extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final body = theme.textTheme.bodyMedium?.copyWith(color: fg);
-    Widget md(String text, {TextStyle? style}) => NxHtmlView(html: chatMarkdownToHtml(text), selectable: false, style: style ?? body, onOpenUrl: onOpenUrl);
+    // mrkdwn sections like the web's CampBlockKit (renderCampInline)
+    Widget md(String text, {TextStyle? style}) => CampMrkdwnView(
+          text: text,
+          color: (style ?? body)?.color ?? fg,
+          style: style ?? body,
+          inlineOnly: true,
+          onOpenUrl: onOpenUrl == null ? null : (u) => onOpenUrl!(u),
+        );
     Widget button(Map b) => Padding(
           padding: const EdgeInsets.only(right: 6, top: 4),
           child: OutlinedButton(

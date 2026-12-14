@@ -193,7 +193,7 @@ class ChatMessageBubble extends StatelessWidget {
     final fwd = m['forwarded_from'] is Map ? Map<String, dynamic>.from(m['forwarded_from'] as Map) : null;
     final reply = m['reply_to'] is Map ? Map<String, dynamic>.from(m['reply_to'] as Map) : replyFallback;
     final html = body.isNotEmpty && chatBodyIsHtml(body);
-    final rich = deleted || html ? null : parseChatRich(body, appHost: Uri.tryParse(context.read<AppConfig>().apiBaseUrl)?.host);
+    final rich = deleted || html ? null : parseChatRich(body, appHost: Uri.tryParse(context.read<AppConfig>().apiBaseUrl)?.host, keepLinkText: flat, noInternalPreview: flat);
     final link = html ? chatLinks(body).firstOrNull : rich?.link;
     // Block Kit (Camp web rich text, Slack, integrations).
     final meta = m['metadata'];
@@ -242,7 +242,7 @@ class ChatMessageBubble extends StatelessWidget {
           else if (dup)
             const SizedBox.shrink()
           else if (rich != null && rich.text.isNotEmpty)
-            ChatRichText(text: rich.text, color: fg, onBubble: onBubble, me: me, style: theme.textTheme.bodyMedium)
+            ChatRichText(text: rich.text, color: fg, onBubble: onBubble, me: me, style: theme.textTheme.bodyMedium, linkChip: flat)
           else if (html)
             NxHtmlView(
               html: chatRecordLinksToHtml(_mentionsToHtml(chatMarkdownToHtml(body))),
