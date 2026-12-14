@@ -790,7 +790,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (m['deleted_at'] != null) return;
     final mine = isOwnChatMessage(m, _me);
     final text = chatPlainText(m['body']?.toString());
-    final action = await showChatMessageActions(context, mine: mine, pinned: _isPinned(m), hasText: text.isNotEmpty, canThread: !_isThread, canRemind: _v4, canMarkUnread: !_isThread && !mine, canCreateTask: true);
+    final hasPreview = m['unfurl_hidden'] != true && chatLinks('${m['body'] ?? ''}').isNotEmpty;
+    final action = await showChatMessageActions(
+      context,
+      mine: mine,
+      pinned: _isPinned(m),
+      hasText: text.isNotEmpty,
+      canThread: !_isThread,
+      canRemind: _v4,
+      canMarkUnread: !_isThread && !mine,
+      canCreateTask: true,
+      canReaders: mine && _members.isNotEmpty,
+      canHideUnfurl: mine && hasPreview,
+    );
     if (action == null || !mounted) return;
     final id = '${m['id']}';
     switch (action) {
@@ -841,6 +853,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }
           case ChatActionKind.remind:
             await chatRemindMe(context, _api, _id, m);
+          case ChatActionKind.readers:
+            await _showReaders(m);
+          case ChatActionKind.hideUnfurl:
+            await _hideUnfurl(m);
           case ChatActionKind.markUnread:
             try {
               final st = await _api.markChatUnread(_id, id);
@@ -979,8 +995,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (mounted) await _jumpTo(id);
   }
 
-  Future<void> _showReaders() async {
-    final last = _messages.lastWhere((m) => isOwnChatMessage(m, _me), orElse: () => const {});
+  /// Remove the link preview under my message (optimistic, undone on error).
+  Future<void> _hideUnfurl(Map<String, dynamic> m) async {
+    final id = '${m['id']}';
+    void set(bool v) => setState(() => _messages = [for (final x in _messages) '${x['id']}' == id ? {...x, 'unfurl_hidden': v} : x]);
+    set(true);
+    try {
+      await _api.hideChatUnfurl(_id, id);
+    } catch (e) {
+      if (!mounted) return;
+      set(false);
+      _snack(formatApiError(e));
+    }
+  }
+
+  /// Who read [message] (default: my last message): its readers and readers of anything after it.
+  Future<void> _showReaders([Map<String, dynamic>? message]) async {
+    final last = message ?? _messages.lastWhere((m) => isOwnChatMessage(m, _me), orElse: () => const {});
     final ids = <String>{...?_readers['${last['id']}']}..remove(_me);
     // Anyone who read a later message also read this one.
     var after = false;
@@ -1264,7 +1295,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               child: InkWell(
                 key: const ValueKey('chat-read-receipt'),
                 borderRadius: BorderRadius.circular(8),
-                onTap: _members.isEmpty ? null : _showReaders,
+                onTap: _members.isEmpty ? null : () => _showReaders(),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(seen == 0 ? NxI.check : NxI.checks, size: 14, color: seen == 0 ? cs.onSurfaceVariant : cs.primary),
                 const SizedBox(width: 3),
@@ -1299,6 +1330,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               flat: _flat,
               nameOf: _memberName,
               onAddReaction: () => _onLongPress(m),
+              onHideUnfurl: () => _hideUnfurl(m),
               replyFallback: replyId == null ? null : byId[replyId],
               onLongPress: () => _onLongPress(m),
               onReply: () => setState(() {

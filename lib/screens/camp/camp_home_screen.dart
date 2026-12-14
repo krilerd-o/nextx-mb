@@ -361,14 +361,14 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
       _Shortcut(
         key: const ValueKey('camp-short-saved'),
         icon: NxI.bookmark,
-        label: 'บันทึกไว้',
+        label: 'ไว้ทีหลัง',
         color: const Color(0xFFF59E0B),
         onTap: () => _go(ChatSavedScreen(rooms: _rooms, onOpenRoom: _openFrom)),
       ),
       _Shortcut(
         key: const ValueKey('camp-short-drafts'),
         icon: NxI.pencilSimple,
-        label: 'ฉบับร่าง',
+        label: 'ร่างและส่งแล้ว',
         color: const Color(0xFF10B981),
         badge: _drafts,
         onTap: () => _go(CampDraftsScreen(rooms: _rooms)),
@@ -757,6 +757,8 @@ class _MyStatusButton extends StatelessWidget {
         final p = ChatPresence.instance.of(me);
         final away = p?['status'] == 'away';
         final hasType = ChatPresence.instance.label(me) != null;
+        final emoji = ChatPresence.instance.emojiOf(me);
+        final dnd = ChatPresence.instance.dndUntil(me) != null;
         return Tooltip(
           message: tr(ChatPresence.instance.label(me) ?? 'ตั้งสถานะ'),
           child: InkWell(
@@ -780,6 +782,28 @@ class _MyStatusButton extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (emoji != null)
+                  Positioned(
+                    right: -6,
+                    top: -6,
+                    child: Container(
+                      key: const ValueKey('camp-my-status-emoji'),
+                      padding: const EdgeInsets.all(1.5),
+                      decoration: BoxDecoration(color: cs.surface, shape: BoxShape.circle),
+                      child: Text(emoji, style: const TextStyle(fontSize: 13)),
+                    ),
+                  ),
+                if (dnd)
+                  Positioned(
+                    left: -4,
+                    bottom: -3,
+                    child: Container(
+                      key: const ValueKey('camp-my-dnd'),
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(color: cs.surface, shape: BoxShape.circle),
+                      child: Icon(NxI.bellSlash, size: 12, color: cs.onSurfaceVariant),
+                    ),
+                  ),
               ],
             ),
           ),

@@ -24,7 +24,7 @@ class ChatReact extends ChatAction {
   final String emoji;
 }
 
-enum ChatActionKind { reply, thread, copy, copyLink, forward, createTask, pin, unpin, save, remind, markUnread, edit, delete }
+enum ChatActionKind { reply, thread, copy, copyLink, forward, createTask, pin, unpin, save, remind, markUnread, readers, hideUnfurl, edit, delete }
 
 class ChatSimpleAction extends ChatAction {
   const ChatSimpleAction(this.kind);
@@ -41,6 +41,8 @@ Future<ChatAction?> showChatMessageActions(
   bool canRemind = false,
   bool canMarkUnread = false,
   bool canCreateTask = false,
+  bool canReaders = false,
+  bool canHideUnfurl = false,
 }) {
   return showNxBlurPanel<ChatAction>(
     context: context,
@@ -88,6 +90,8 @@ Future<ChatAction?> showChatMessageActions(
           item(ChatActionKind.save, NxI.bookmark, 'บันทึกไว้ดูภายหลัง'),
           if (canRemind) item(ChatActionKind.remind, NxI.bell, 'เตือนฉันทีหลัง'),
           if (canMarkUnread) item(ChatActionKind.markUnread, NxI.envelope, 'ทำเครื่องหมายยังไม่อ่านจากตรงนี้'),
+          if (canReaders) item(ChatActionKind.readers, NxI.checks, 'ดูว่าใครอ่านแล้ว'),
+          if (canHideUnfurl) item(ChatActionKind.hideUnfurl, NxI.unlink, 'เอาตัวอย่างลิงก์ออก'),
           if (mine && hasText) item(ChatActionKind.edit, NxI.pencilSimple, 'แก้ไข'),
           if (mine) item(ChatActionKind.delete, NxI.trash, 'ลบข้อความ', color: cs.error),
         ]),

@@ -155,6 +155,7 @@ class ChatMessageBubble extends StatelessWidget {
     this.flat = false,
     this.nameOf,
     this.onAddReaction,
+    this.onHideUnfurl,
   });
 
   final Map<String, dynamic> message;
@@ -178,6 +179,9 @@ class ChatMessageBubble extends StatelessWidget {
 
   /// Flat rows: the small "add reaction" chip after the reactions.
   final VoidCallback? onAddReaction;
+
+  /// My message: remove its link preview (web "เอาตัวอย่างลิงก์ออก").
+  final VoidCallback? onHideUnfurl;
 
   @override
   Widget build(BuildContext context) {
@@ -272,7 +276,27 @@ class ChatMessageBubble extends StatelessWidget {
                 onJump: onJumpTo == null ? null : () => onJumpTo!('${m['id']}'),
               ),
             ),
-          if (link != null) ChatLinkCard(url: link),
+          if (link != null && m['unfurl_hidden'] != true)
+            mine && onHideUnfurl != null
+                ? Stack(children: [
+                    ChatLinkCard(url: link),
+                    Positioned(
+                      top: 10,
+                      right: 4,
+                      child: Material(
+                        color: cs.surface.withValues(alpha: 0.92),
+                        shape: const CircleBorder(),
+                        elevation: 1,
+                        child: InkWell(
+                          key: ValueKey('chat-unfurl-hide-${m['id']}'),
+                          customBorder: const CircleBorder(),
+                          onTap: onHideUnfurl,
+                          child: Padding(padding: const EdgeInsets.all(4), child: Icon(NxI.x, size: 14, color: cs.onSurfaceVariant)),
+                        ),
+                      ),
+                    ),
+                  ])
+                : ChatLinkCard(url: link),
         ];
 
     if (flat) return _flat(context, m, deleted: deleted, parts: parts(false, cs.onSurface), reactions: reactions, edited: edited, threadCount: threadCount);

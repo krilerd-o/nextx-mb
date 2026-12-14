@@ -236,9 +236,7 @@ class _CampDraftsScreenState extends State<CampDraftsScreen> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final list = _list;
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('ฉบับร่าง'))),
-      body: list == null
+    final drafts = list == null
           ? const Center(child: CircularProgressIndicator())
           : list.isEmpty
           ? _Empty(icon: NxI.pencilSimple, title: 'ไม่มีฉบับร่าง', body: 'ข้อความที่พิมพ์ค้างไว้แต่ยังไม่ได้ส่ง จะเก็บไว้ที่นี่')
@@ -270,7 +268,118 @@ class _CampDraftsScreenState extends State<CampDraftsScreen> {
                     ),
                   ),
               ],
-            ),
+            );
+    // Like the web "ฉบับร่างและที่ส่งแล้ว": drafts | sent.
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(tr('ฉบับร่างและที่ส่งแล้ว')),
+          bottom: TabBar(tabs: [
+            Tab(key: const ValueKey('camp-drafts-tab'), text: tr('ฉบับร่าง')),
+            Tab(key: const ValueKey('camp-sent-tab'), text: tr('ส่งแล้ว')),
+          ]),
+        ),
+        body: TabBarView(children: [drafts, CampSentList(rooms: widget.rooms)]),
+      ),
+    );
+  }
+}
+
+/// My recently sent messages (`GET /api/chat/sent`), newest first; tap opens the message.
+class CampSentList extends StatefulWidget {
+  const CampSentList({super.key, this.rooms = const []});
+  final List<Map<String, dynamic>> rooms;
+
+  @override
+  State<CampSentList> createState() => _CampSentListState();
+}
+
+class _CampSentListState extends State<CampSentList> with AutomaticKeepAliveClientMixin {
+  List<Map<String, dynamic>>? _list;
+  Object? _error;
+  bool _more = true, _loadingMore = false;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load({bool more = false}) async {
+    final api = context.read<AppConfig>().apiClient;
+    if (more) {
+      if (_loadingMore || !_more || _list == null || _list!.isEmpty) return;
+      _loadingMore = true;
+    }
+    try {
+      final before = more ? '${_list!.last['created_at']}' : null;
+      final l = await api.getSentChatMessages(limit: 40, before: before);
+      if (!mounted) return;
+      setState(() {
+        _error = null;
+        _list = more ? [...?_list, ...l] : l;
+        _more = l.length >= 40;
+      });
+    } catch (e) {
+      if (mounted && !more) setState(() => _error = e);
+    } finally {
+      _loadingMore = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final list = _list;
+    if (_error != null && list == null) {
+      return Center(child: TextButton(onPressed: _load, child: Text(tr(formatApiError(_error!)))));
+    }
+    if (list == null) return const Center(child: CircularProgressIndicator());
+    if (list.isEmpty) return const _Empty(icon: NxI.paperPlaneTilt, title: 'ยังไม่มีข้อความที่ส่ง', body: 'ข้อความที่คุณส่งล่าสุดจะแสดงที่นี่');
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n.metrics.extentAfter < 300) _load(more: true);
+          return false;
+        },
+        child: ListView.builder(
+          key: const ValueKey('camp-sent-list'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          itemCount: list.length,
+          itemBuilder: (context, i) {
+            final m = list[i];
+            final room = _roomFor(widget.rooms, m['room_id']);
+            final text = chatMrkdwnPlain('${m['body'] ?? ''}').trim();
+            final files = (m['attachments'] as List?)?.length ?? 0;
+            final thread = m['thread_root_id'] != null;
+            return ListTile(
+              key: ValueKey('camp-sent-${m['id']}'),
+              leading: CircleAvatar(backgroundColor: cs.primaryContainer, child: Icon(NxI.paperPlaneTilt, size: 18, color: cs.onPrimaryContainer)),
+              title: Row(children: [
+                Expanded(
+                  child: Text('${campRoomLabel(room)}${thread ? tr(' · ในเธรด') : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(color: cs.primary)),
+                ),
+                Text(tr(_ago(m['created_at'])), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+              ]),
+              subtitle: Text(
+                text.isNotEmpty ? text : (files > 0 ? tr('ไฟล์แนบ $files ไฟล์') : ''),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
+              ),
+              onTap: () => nxPush<void>(context, CampChannelScreen(room: room, focusMessageId: '${m['thread_root_id'] ?? m['id']}')),
+            );
+          },
+        ),
+      ),
     );
   }
 }

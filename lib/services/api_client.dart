@@ -2974,10 +2974,29 @@ class ApiClient {
     return extractMapList(env['data']);
   }
 
-  /// Saved-for-later messages: `[{message_id, saved_at, message}]`.
-  Future<List<Map<String, dynamic>>> getSavedChatMessages({int limit = 50}) async {
-    final env = await _send('GET', '/api/chat/saved', query: {'limit': '$limit'});
-    return extractMapList(env['data']);
+  /// Saved-for-later messages: `[{message_id, saved_at, completed_at?, message}]`.
+  /// [state] is `open` (default), `completed` or `all`.
+  Future<List<Map<String, dynamic>>> getSavedChatMessages({int limit = 50, String? state}) async {
+    final env = await _send('GET', '/api/chat/saved', query: {'limit': '$limit', 'state': ?state});
+    final data = env['data'];
+    return extractMapList(data is Map && data['list'] != null ? data['list'] : data);
+  }
+
+  /// Later › mark done / not done (`PATCH /api/chat/saved/:id`).
+  Future<void> setSavedChatCompleted(String messageId, bool completed) async {
+    await _send('PATCH', '/api/chat/saved/$messageId', data: {'completed': completed});
+  }
+
+  /// My recently sent messages (Drafts & sent › Sent): `[{id, room_id, thread_root_id, body, created_at, attachments}]`.
+  Future<List<Map<String, dynamic>>> getSentChatMessages({int limit = 50, String? before}) async {
+    final env = await _send('GET', '/api/chat/sent', query: {'limit': '$limit', 'before': ?before});
+    final data = env['data'];
+    return extractMapList(data is Map && data['list'] != null ? data['list'] : data);
+  }
+
+  /// Remove the link preview under my message (`unfurl_hidden`).
+  Future<void> hideChatUnfurl(String roomId, String messageId) async {
+    await _send('POST', '/api/chat/rooms/$roomId/messages/$messageId/unfurl-hide');
   }
 
   Future<void> unsaveChatMessage(String messageId) async {
@@ -3217,8 +3236,10 @@ class ApiClient {
   }
 
   /// My status: `status` online/away, `statusType` busy/sick/leave/vacation, free text.
-  Future<void> setPresence({required String status, String? statusType, String? message}) async {
-    await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message});
+  /// [extra] may hold `status_emoji`, `status_expires_at`, `dnd_until` (ISO or null to clear);
+  /// keys left out keep their saved value.
+  Future<void> setPresence({required String status, String? statusType, String? message, Map<String, Object?> extra = const {}}) async {
+    await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message, ...extra});
   }
 
   /// Creates a group room with [memberIds] (the creator is added by the server).

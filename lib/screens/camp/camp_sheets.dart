@@ -6,6 +6,7 @@ import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../services/api_client.dart';
 import '../../services/chat_presence.dart';
+import '../../widgets/nx_emoji_picker.dart';
 import '../../widgets/nx_icons.dart';
 import '../chat/home/chat_create.dart';
 import 'camp_channel.dart';
@@ -277,7 +278,8 @@ class _CampBrowseChannelsScreenState extends State<CampBrowseChannelsScreen> {
   }
 }
 
-/// My status: active / away, a status type (busy, leave…) and a message.
+/// My status like the web (Slack style): emoji + text, presets, "clear after",
+/// active / away and pause notifications (DND). Saved through `PUT /api/presence`.
 Future<void> showCampStatusSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -286,6 +288,32 @@ Future<void> showCampStatusSheet(BuildContext context) {
     isScrollControlled: true,
     builder: (ctx) => _StatusSheet(api: context.read<AppConfig>().apiClient, me: context.read<AppConfig>().session.userId ?? ''),
   );
+}
+
+/// When a status set with [preset] ends (`30m`, `1h`, `4h`, `today`, `week`; `never` = null).
+DateTime? campStatusExpiry(String preset, [DateTime? now]) {
+  final d = now ?? DateTime.now();
+  switch (preset) {
+    case '30m':
+      return d.add(const Duration(minutes: 30));
+    case '1h':
+      return d.add(const Duration(hours: 1));
+    case '4h':
+      return d.add(const Duration(hours: 4));
+    case 'today':
+      return DateTime(d.year, d.month, d.day, 23, 59, 59);
+    case 'week':
+      final add = (7 - d.weekday % 7) % 7; // to Sunday, like the web
+      return DateTime(d.year, d.month, d.day + add, 23, 59, 59);
+  }
+  return null;
+}
+
+/// Pause notifications until: `30`, `60`, `120` minutes or `tomorrow` (09:00).
+DateTime campPauseUntil(String k, [DateTime? now]) {
+  final d = now ?? DateTime.now();
+  if (k == 'tomorrow') return DateTime(d.year, d.month, d.day + 1, 9);
+  return d.add(Duration(minutes: int.parse(k)));
 }
 
 class _StatusSheet extends StatefulWidget {
@@ -298,13 +326,32 @@ class _StatusSheet extends StatefulWidget {
 }
 
 class _StatusSheetState extends State<_StatusSheet> {
-  late final Map<String, dynamic> _now = ChatPresence.instance.of(widget.me) ?? const {};
-  late String _status = '${_now['status'] ?? 'online'}' == 'away' ? 'away' : 'online';
-  late String? _type = ChatPresence.statusTypes.containsKey(_now['status_type']) ? '${_now['status_type']}' : null;
-  late final _msg = TextEditingController(text: '${_now['status_message'] ?? ''}');
+  Map<String, dynamic> get _now => ChatPresence.instance.of(widget.me) ?? const {};
+  late String _emoji = ChatPresence.instance.emojiOf(widget.me) ?? '';
+  bool get _expired {
+    final t = DateTime.tryParse('${_now['status_expires_at'] ?? ''}');
+    return t != null && !t.isAfter(DateTime.now());
+  }
+
+  late final _msg = TextEditingController(text: _expired ? '' : '${_now['status_message'] ?? ''}');
+  late String _clear = _now['status_expires_at'] != null ? 'today' : 'never';
   bool _busy = false;
 
-  static const _presets = ['ประชุมอยู่', 'ออกหน้างาน', 'เดินทาง', 'โฟกัสงาน ขอตอบช้า'];
+  static const _presets = [
+    ('📅', 'ประชุม', '1h'),
+    ('🚌', 'กำลังเดินทาง', '30m'),
+    ('🤒', 'ลาป่วย', 'today'),
+    ('🌴', 'ลาพักร้อน', 'never'),
+    ('🏡', 'ทำงานจากที่บ้าน', 'today'),
+  ];
+  static const _clearLabels = {'never': 'ไม่ต้องล้าง', '30m': '30 นาที', '1h': '1 ชั่วโมง', '4h': '4 ชั่วโมง', 'today': 'วันนี้', 'week': 'สัปดาห์นี้'};
+  static const _pauseLabels = {'30': '30 นาที', '60': '1 ชั่วโมง', '120': '2 ชั่วโมง', 'tomorrow': 'ถึงพรุ่งนี้'};
+
+  @override
+  void initState() {
+    super.initState();
+    _msg.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
@@ -312,23 +359,46 @@ class _StatusSheetState extends State<_StatusSheet> {
     super.dispose();
   }
 
-  Future<void> _save({bool clear = false}) async {
+  Future<bool> _patch(Map<String, Object?> patch) async {
     setState(() => _busy = true);
     try {
-      await ChatPresence.instance.setMine(widget.api, widget.me, status: clear ? 'online' : _status, statusType: clear ? null : _type, message: clear ? '' : _msg.text.trim());
-      if (mounted) Navigator.pop(context);
+      await ChatPresence.instance.patchMine(widget.api, widget.me, patch);
+      if (mounted) setState(() => _busy = false);
+      return true;
     } catch (e) {
       if (mounted) {
         setState(() => _busy = false);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(formatApiError(e))));
       }
+      return false;
     }
+  }
+
+  Future<void> _save() async {
+    final text = _msg.text.trim();
+    final has = text.isNotEmpty || _emoji.isNotEmpty;
+    final ok = await _patch({
+      'status_emoji': _emoji.isNotEmpty ? _emoji : (text.isNotEmpty ? '💬' : null),
+      'status_message': text.isEmpty ? null : text,
+      'status_expires_at': has ? campStatusExpiry(_clear)?.toUtc().toIso8601String() : null,
+    });
+    if (ok && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _clearStatus() async {
+    final ok = await _patch({'status_emoji': null, 'status_message': null, 'status_type': null, 'status_expires_at': null});
+    if (ok && mounted) Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final now = _now;
+    final away = now['status'] == 'away';
+    final dnd = ChatPresence.instance.dndUntil(widget.me);
+    final hasStatus = '${now['status_message'] ?? ''}'.isNotEmpty || ChatPresence.instance.emojiOf(widget.me) != null || now['status_type'] != null;
+    final empty = _msg.text.isEmpty && _emoji.isEmpty;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
@@ -340,55 +410,141 @@ class _StatusSheetState extends State<_StatusSheet> {
             children: [
               Text(tr('ตั้งสถานะ'), style: theme.textTheme.titleLarge),
               const SizedBox(height: 12),
-              SegmentedButton<String>(
-                segments: [
-                  ButtonSegment(
-                    value: 'online',
-                    icon: Icon(NxI.circle, size: 12, color: Colors.green.shade600),
-                    label: Text(tr('พร้อมคุย')),
-                  ),
-                  ButtonSegment(
-                    value: 'away',
-                    icon: Icon(NxI.circle, size: 12, color: cs.outline),
-                    label: Text(tr('ไม่อยู่')),
-                  ),
-                ],
-                selected: {_status},
-                onSelectionChanged: (s) => setState(() => _status = s.first),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final e in ChatPresence.statusTypes.entries)
-                    ChoiceChip(key: ValueKey('camp-status-${e.key}'), label: Text(tr(e.value)), selected: _type == e.key, onSelected: (v) => setState(() => _type = v ? e.key : null)),
-                ],
-              ),
-              const SizedBox(height: 12),
               TextField(
                 key: const ValueKey('camp-status-msg'),
                 controller: _msg,
-                maxLength: 80,
-                decoration: InputDecoration(prefixIcon: const Icon(NxI.smiley), hintText: tr('กำลังทำอะไรอยู่?')),
+                maxLength: 100,
+                decoration: InputDecoration(
+                  counterText: '',
+                  hintText: tr('สถานะของคุณคืออะไร?'),
+                  prefixIcon: IconButton(
+                    key: const ValueKey('camp-status-emoji'),
+                    tooltip: tr('เลือกอีโมจิ'),
+                    onPressed: () async {
+                      final e = await showNxEmojiPicker(context);
+                      if (e != null && mounted) setState(() => _emoji = e);
+                    },
+                    icon: _emoji.isEmpty ? const Icon(NxI.smiley) : Text(_emoji, style: const TextStyle(fontSize: 20)),
+                  ),
+                  suffixIcon: empty
+                      ? null
+                      : IconButton(
+                          key: const ValueKey('camp-status-reset'),
+                          tooltip: tr('ล้าง'),
+                          icon: const Icon(NxI.x, size: 18),
+                          onPressed: () => setState(() {
+                            _emoji = '';
+                            _msg.clear();
+                          }),
+                        ),
+                ),
               ),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [for (final p in _presets) ActionChip(label: Text(tr(p)), onPressed: () => setState(() => _msg.text = tr(p)))],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  TextButton(key: const ValueKey('camp-status-clear'), onPressed: _busy ? null : () => _save(clear: true), child: Text(tr('ล้างสถานะ'))),
-                  const Spacer(),
-                  FilledButton(key: const ValueKey('camp-status-save'), onPressed: _busy ? null : _save, child: Text(tr('บันทึก'))),
-                ],
-              ),
+              const SizedBox(height: 8),
+              if (empty)
+                for (final p in _presets)
+                  ListTile(
+                    key: ValueKey('camp-status-preset-${p.$1}'),
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    leading: Text(p.$1, style: const TextStyle(fontSize: 20)),
+                    title: Text.rich(TextSpan(children: [
+                      TextSpan(text: tr(p.$2), style: const TextStyle(fontWeight: FontWeight.w700)),
+                      TextSpan(text: '  — ${tr(_clearLabels[p.$3]!)}', style: TextStyle(color: cs.onSurfaceVariant)),
+                    ])),
+                    onTap: () => setState(() {
+                      _emoji = p.$1;
+                      _msg.text = tr(p.$2);
+                      _clear = p.$3;
+                    }),
+                  )
+              else ...[
+                Text(tr('ล้างหลังจาก'), style: theme.textTheme.titleSmall),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final e in _clearLabels.entries)
+                    ChoiceChip(
+                      key: ValueKey('camp-status-clear-${e.key}'),
+                      label: Text(tr(e.value)),
+                      selected: _clear == e.key,
+                      onSelected: (_) => setState(() => _clear = e.key),
+                    ),
+                ]),
+              ],
+              const SizedBox(height: 14),
+              Row(children: [
+                if (hasStatus) TextButton(key: const ValueKey('camp-status-clear'), onPressed: _busy ? null : _clearStatus, child: Text(tr('ล้างสถานะ'))),
+                const Spacer(),
+                FilledButton(key: const ValueKey('camp-status-save'), onPressed: _busy ? null : _save, child: Text(tr('บันทึก'))),
+              ]),
+              const Divider(height: 28),
+              Row(children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: away ? Colors.transparent : const Color(0xFF16A34A),
+                    border: away ? Border.all(color: cs.outline, width: 1.6) : null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(tr(away ? 'ไม่อยู่' : 'ออนไลน์'), style: theme.textTheme.titleSmall),
+                const Spacer(),
+                OutlinedButton(
+                  key: const ValueKey('camp-status-away'),
+                  onPressed: _busy ? null : () => _patch({'status': away ? 'online' : 'away'}),
+                  child: Text(tr(away ? 'ตั้งเป็นออนไลน์' : 'ตั้งเป็นไม่อยู่')),
+                ),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                Icon(NxI.bellSlash, size: 16, color: cs.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    dnd == null ? tr('หยุดการแจ้งเตือนชั่วคราว') : tr('หยุดการแจ้งเตือนถึง ${chatDndTime(dnd)}'),
+                    key: const ValueKey('camp-dnd-label'),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ]),
+              if (dnd != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const ValueKey('camp-dnd-resume'),
+                    onPressed: _busy ? null : () => _patch({'dnd_until': null}),
+                    icon: const Icon(NxI.bell, size: 16),
+                    label: Text(tr('เปิดการแจ้งเตือนอีกครั้ง')),
+                  ),
+                ),
+              if (dnd == null) ...[
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final e in _pauseLabels.entries)
+                    ActionChip(
+                      key: ValueKey('camp-dnd-${e.key}'),
+                      label: Text(tr(e.value)),
+                      onPressed: _busy ? null : () => _patch({'dnd_until': campPauseUntil(e.key).toUtc().toIso8601String()}),
+                    ),
+                ]),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// "14:30" today, "พรุ่งนี้ 09:00", or "15 ธ.ค. 09:00".
+String chatDndTime(DateTime t, [DateTime? now]) {
+  final n = now ?? DateTime.now();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final hm = '${two(t.hour)}:${two(t.minute)}';
+  final day = DateTime(t.year, t.month, t.day).difference(DateTime(n.year, n.month, n.day)).inDays;
+  if (day == 0) return hm;
+  if (day == 1) return '${tr('พรุ่งนี้')} $hm';
+  const m = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  return '${t.day} ${tr(m[t.month - 1])} $hm';
 }
