@@ -11,6 +11,17 @@ class NxI {
   NxI._();
 
   static const chartGantt = LucideIcons300.chartGantt;
+  // link cards: Google file types (bolder, they sit white on a coloured tile)
+  static const linkDoc = LucideIcons500.fileText;
+  static const linkSheet = LucideIcons500.sheet;
+  static const linkSlides = LucideIcons500.presentation;
+  static const linkForm = LucideIcons500.clipboardList;
+  static const linkDrive = LucideIcons500.hardDrive;
+  static const linkFolder = LucideIcons500.folder;
+  static const linkMap = LucideIcons500.mapPin;
+  static const linkCalendar = LucideIcons500.calendarDays;
+  static const linkMeet = LucideIcons500.video;
+  static const linkSite = LucideIcons500.globe;
   static const hand = LucideIcons300.hand;
   static const pawPrint = LucideIcons300.pawPrint;
   static const textAa = LucideIcons300.caseSensitive;

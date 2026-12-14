@@ -1321,7 +1321,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final typingNames = _typing.values.toSet().toList();
-    final title = _isThread ? tr('เธรด') : chatRoomTitle(_room);
+    final title = _isThread ? tr('เธรด') : chatRoomIsSelfDm(_room, _me) ? '${chatRoomTitle(_room)} ${tr('(คุณ)')}' : chatRoomTitle(_room);
     final sub = typingNames.isNotEmpty
         ? '${typingNames.join(', ')} ${tr('กำลังพิมพ์…')}'
         : _isThread
@@ -1373,7 +1373,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             icon: const Icon(NxI.sparkle, color: Color(0xFF7C3AED)),
             onPressed: () => showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(_room)),
           ),
-        if (!_isThread && ChatCallHooks.available) ...[
+        if (!_isThread && ChatCallHooks.available && !chatRoomIsSelfDm(_room, _me)) ...[
           IconButton(key: const ValueKey('chat-call-voice'), tooltip: tr('โทรด้วยเสียง'), icon: const Icon(NxI.phone), onPressed: () => _call(false)),
           IconButton(key: const ValueKey('chat-call-video'), tooltip: tr('วิดีโอคอล'), icon: const Icon(NxI.videoCamera), onPressed: () => _call(true)),
         ],
@@ -1643,9 +1643,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               : _messages.isEmpty
                   ? Center(
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(NxI.chatCircle, size: 48, color: cs.onSurfaceVariant),
+                        Icon(chatRoomIsSelfDm(_room, _me) ? NxI.notePencil : NxI.chatCircle, size: 48, color: cs.onSurfaceVariant),
                         const SizedBox(height: 8),
-                        Text(tr('เริ่มบทสนทนาได้เลย'), style: theme.textTheme.bodyLarge),
+                        if (chatRoomIsSelfDm(_room, _me))
+                          Padding(
+                            key: const ValueKey('chat-self-dm-intro'),
+                            padding: const EdgeInsets.symmetric(horizontal: 32),
+                            child: Text(tr('นี่คือพื้นที่ของคุณ ร่างข้อความ จดโน้ต เก็บลิงก์และไฟล์ไว้ที่นี่ได้ — มีแค่คุณที่เห็น'), textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
+                          )
+                        else
+                          Text(tr('เริ่มบทสนทนาได้เลย'), style: theme.textTheme.bodyLarge),
                       ]),
                     )
                   // Reversed + lazy: opens at the newest message without laying out the
@@ -1783,7 +1790,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ),
         ChatComposer(
           controller: _controller,
-          hintText: _isThread ? 'ตอบกลับในเธรด…' : (chatRoomIsDm(_room) ? 'ข้อความถึง ${chatRoomTitle(_room)}' : 'ข้อความถึง #${chatRoomTitle(_room)}'),
+          hintText: _isThread ? 'ตอบกลับในเธรด…' : chatRoomIsSelfDm(_room, _me) ? 'จดบันทึกถึงตัวเอง…' : (chatRoomIsDm(_room) ? 'ข้อความถึง ${chatRoomTitle(_room)}' : 'ข้อความถึง #${chatRoomTitle(_room)}'),
           draftKey: 'chat_draft_${context.read<AppConfig>().businessScope}_$_id${_threadId == null ? '' : '_t$_threadId'}',
           members: [for (final m in _members) if ('${m['user_id']}' != _me) m],
           sending: _sending,

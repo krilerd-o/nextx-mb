@@ -13,13 +13,15 @@ class ChatCreate {
 
   static void _snack(BuildContext context, String t) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr(t))));
 
-  /// Everyone but me; [multi] = checkboxes.
-  static Future<List<Map<String, dynamic>>> pickUsers(BuildContext context, {required bool multi, String? confirmLabel, Set<String> exclude = const {}}) async {
+  /// Everyone but me ([includeMe]: me first, for a DM with myself); [multi] = checkboxes.
+  static Future<List<Map<String, dynamic>>> pickUsers(BuildContext context, {required bool multi, String? confirmLabel, Set<String> exclude = const {}, bool includeMe = false}) async {
     final cfg = context.read<AppConfig>();
     final me = cfg.session.userId;
     List<Map<String, dynamic>> users;
     try {
-      users = (await cfg.apiClient.getAllUsers()).where((u) => u['id']?.toString() != me && !exclude.contains('${u['id']}')).toList();
+      final all = await cfg.apiClient.getAllUsers();
+      users = all.where((u) => u['id']?.toString() != me && !exclude.contains('${u['id']}')).toList();
+      if (includeMe) users = [...all.where((u) => u['id']?.toString() == me), ...users];
     } catch (e) {
       if (context.mounted) _snack(context, formatApiError(e));
       return const [];
@@ -30,7 +32,7 @@ class ChatCreate {
       isScrollControlled: true,
       useRootNavigator: true,
       showDragHandle: true,
-      builder: (ctx) => ChatUserPickerSheet(users: users, multi: multi, confirmLabel: confirmLabel, exclude: {...exclude, ?me}, api: cfg.apiClient),
+      builder: (ctx) => ChatUserPickerSheet(users: users, multi: multi, confirmLabel: confirmLabel, exclude: {...exclude, if (!includeMe) ?me}, api: cfg.apiClient, meId: includeMe ? me : null),
     );
     return picked ?? const [];
   }
@@ -49,7 +51,7 @@ class ChatCreate {
   }
 
   static Future<Map<String, dynamic>?> newDm(BuildContext context) async {
-    final users = await pickUsers(context, multi: false);
+    final users = await pickUsers(context, multi: false, includeMe: true);
     if (users.isEmpty || !context.mounted) return null;
     return dmWith(context, users.first);
   }

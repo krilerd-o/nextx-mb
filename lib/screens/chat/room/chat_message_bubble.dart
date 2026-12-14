@@ -13,6 +13,7 @@ import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_attachments.dart' show NxImageCaption;
 import '../../../core/chat_blocks.dart';
 import 'chat_attachments.dart';
+import 'chat_collapsible.dart';
 import 'chat_blocks_view.dart';
 import 'chat_rich.dart';
 import 'chat_ws_card.dart';
@@ -197,6 +198,16 @@ class ChatMessageBubble extends StatelessWidget {
     final fwd = m['forwarded_from'] is Map ? Map<String, dynamic>.from(m['forwarded_from'] as Map) : null;
     final reply = m['reply_to'] is Map ? Map<String, dynamic>.from(m['reply_to'] as Map) : replyFallback;
     final html = body.isNotEmpty && chatBodyIsHtml(body);
+    // long messages: 6 lines + "แสดงเพิ่มเติม" (web: CampCollapsibleText)
+    final bodyStyle = theme.textTheme.bodyMedium;
+    final lineH = (bodyStyle?.fontSize ?? 14) * (bodyStyle?.height ?? 1.43);
+    Widget fold(Widget w, Color? link) => ChatCollapsible(
+          storageId: '${m['id'] ?? ''}',
+          lineHeight: lineH,
+          forceOpen: highlighted,
+          linkColor: link ?? (theme.brightness == Brightness.dark ? const Color(0xFF1D9BD1) : const Color(0xFF1264A3)),
+          child: w,
+        );
     final rich = deleted || html ? null : parseChatRich(body, appHost: Uri.tryParse(context.read<AppConfig>().apiBaseUrl)?.host, keepLinkText: flat, noInternalPreview: flat);
     final link = html ? chatLinks(body).firstOrNull : rich?.link;
     // Block Kit (Camp web rich text, Slack, integrations).
@@ -246,9 +257,9 @@ class ChatMessageBubble extends StatelessWidget {
           else if (dup)
             const SizedBox.shrink()
           else if (rich != null && rich.text.isNotEmpty)
-            ChatRichText(text: rich.text, color: fg, onBubble: onBubble, me: me, style: theme.textTheme.bodyMedium, linkChip: flat)
+            fold(ChatRichText(text: rich.text, color: fg, onBubble: onBubble, me: me, style: theme.textTheme.bodyMedium, linkChip: flat), onBubble ? fg : null)
           else if (html)
-            NxHtmlView(
+            fold(NxHtmlView(
               html: chatRecordLinksToHtml(_mentionsToHtml(chatMarkdownToHtml(body))),
               selectable: false,
               style: theme.textTheme.bodyMedium?.copyWith(color: fg),
@@ -261,7 +272,7 @@ class ChatMessageBubble extends StatelessWidget {
                 }
                 await NxHtmlView.openExternal(url);
               },
-            ),
+            ), onBubble ? fg : null),
           if (blocks.isNotEmpty) ChatBlocks(blocks: blocks, fg: fg, onOpenUrl: NxHtmlView.openExternal),
           if (rich != null && rich.workspace.isNotEmpty) ChatWsItemList(items: rich.workspace),
           for (final r in rich?.records ?? const <ChatRecordRef>[]) ChatRecordCard(record: r),

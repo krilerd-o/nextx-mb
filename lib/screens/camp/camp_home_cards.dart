@@ -430,13 +430,12 @@ class _CampTeamScreenState extends State<CampTeamScreen> {
       ]),
       title: Text(isMe ? '${campPersonName(p)} ${tr('(คุณ)')}' : campPersonName(p), maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: sub.isEmpty ? null : Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: isMe
-          ? null
-          : Row(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(key: ValueKey('camp-team-dm-$id'), tooltip: tr('ส่งข้อความ'), icon: const Icon(NxI.chatCircle), onPressed: () => _dm(p)),
-              if (canAdd) IconButton(key: ValueKey('camp-team-add-$id'), tooltip: tr('เพิ่มเข้าห้อง'), icon: const Icon(NxI.userPlus), onPressed: () => _addTo([id], campPersonName(p))),
-            ]),
-      onTap: isMe ? null : () => _dm(p),
+      // me too: my own notes room (Slack: DM yourself)
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(key: ValueKey('camp-team-dm-$id'), tooltip: isMe ? tr('จดบันทึกถึงตัวเอง') : tr('ส่งข้อความ'), icon: const Icon(NxI.chatCircle), onPressed: () => _dm(p)),
+        if (canAdd && !isMe) IconButton(key: ValueKey('camp-team-add-$id'), tooltip: tr('เพิ่มเข้าห้อง'), icon: const Icon(NxI.userPlus), onPressed: () => _addTo([id], campPersonName(p))),
+      ]),
+      onTap: () => _dm(p),
     );
   }
 }

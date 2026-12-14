@@ -694,7 +694,9 @@ class CampRoomRow extends StatelessWidget {
     final bold = unread > 0 && !muted;
     final dm = chatRoomIsDm(room) || room['room_type'] == 'mpim';
     final emoji = '${room['icon_emoji'] ?? ''}'.trim();
-    final title = dm ? chatRoomTitle(room) : chatRoomTitle(room).replaceFirst(RegExp(r'^#\s*'), '');
+    final title = dm
+        ? (chatRoomIsSelfDm(room, context.read<AppConfig>().session.userId) ? '${chatRoomTitle(room)} ${tr('(คุณ)')}' : chatRoomTitle(room))
+        : chatRoomTitle(room).replaceFirst(RegExp(r'^#\s*'), '');
     final color = muted ? cs.onSurfaceVariant.withValues(alpha: 0.6) : (bold ? cs.onSurface : cs.onSurfaceVariant);
     Widget lead;
     final custom = dm ? null : campRoomCustomIcon(room, size: 18, resolveUrl: context.read<AppConfig>().apiClient.absoluteUrl, color: color);

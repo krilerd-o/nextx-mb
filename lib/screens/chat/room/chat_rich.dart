@@ -11,6 +11,7 @@ import '../../../core/app_config.dart';
 import '../../../core/card_layout.dart' show formatMoney;
 import '../../../core/entity_display.dart';
 import '../../../core/i18n.dart';
+import '../../../core/link_provider.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/navigation/notification_deep_link.dart' show campInAppRoute;
 import '../../../core/status_labels.dart';
@@ -656,8 +657,11 @@ class ChatComposerLinkPreview extends StatelessWidget {
       future: api.getLinkPreview(url).catchError((Object _) => const <String, dynamic>{}),
       builder: (context, snap) {
         final d = snap.data ?? const <String, dynamic>{};
-        final title = '${d['title'] ?? ''}'.trim();
-        final img = '${d['image'] ?? ''}'.trim();
+        final g = detectLinkProvider(url);
+        final google = g != null && g.google ? g : null;
+        var title = '${d['title'] ?? ''}'.trim();
+        if (title.isEmpty && google != null) title = chatGoogleFallbackTitle(google, url);
+        final img = google != null ? '' : '${d['image'] ?? ''}'.trim();
         final yt = chatYoutubeId(url);
         final thumb = img.isNotEmpty ? img : (yt != null ? 'https://i.ytimg.com/vi/$yt/hqdefault.jpg' : '');
         return Container(
@@ -675,7 +679,9 @@ class ChatComposerLinkPreview extends StatelessWidget {
               child: SizedBox(
                 width: 44,
                 height: 44,
-                child: thumb.isEmpty
+                child: google != null
+                    ? ColoredBox(color: google.color, child: Icon(chatLinkProviderIcon(google.key), size: 20, color: Colors.white))
+                    : thumb.isEmpty
                     ? ColoredBox(color: cs.primary.withValues(alpha: 0.1), child: Icon(NxI.link2, size: 20, color: cs.primary))
                     : CachedNetworkImage(imageUrl: thumb, fit: BoxFit.cover, errorWidget: (_, _, _) => ColoredBox(color: cs.primary.withValues(alpha: 0.1), child: Icon(NxI.link2, size: 20, color: cs.primary))),
               ),
@@ -683,7 +689,7 @@ class ChatComposerLinkPreview extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text('${d['siteName'] ?? d['site_name'] ?? host}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+                Text(google != null ? '${google.label}${d['restricted'] == true ? ' · ${tr('ต้องมีสิทธิ์เข้าถึง')}' : ''}' : '${d['siteName'] ?? d['site_name'] ?? host}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
                 Text(
                   title.isNotEmpty ? title : (snap.connectionState == ConnectionState.done ? url : tr('กำลังโหลดตัวอย่างลิงก์…')),
                   maxLines: 1,
@@ -696,6 +702,127 @@ class ChatComposerLinkPreview extends StatelessWidget {
           ]),
         );
       },
+    );
+  }
+}
+
+// ---- Google file card -----------------------------------------------------------
+
+IconData chatLinkProviderIcon(String key) => switch (key) {
+      'gdoc' => NxI.linkDoc,
+      'gsheet' => NxI.linkSheet,
+      'gslide' => NxI.linkSlides,
+      'gform' => NxI.linkForm,
+      'gdrive_file' => NxI.linkDrive,
+      'gdrive_folder' => NxI.linkFolder,
+      'gmaps' => NxI.linkMap,
+      'gcal' => NxI.linkCalendar,
+      'gmeet' => NxI.linkMeet,
+      'gsite' => NxI.linkSite,
+      _ => NxI.link2,
+    };
+
+/// Name to show for a Google link when the file's own title is not readable.
+String chatGoogleFallbackTitle(LinkProvider p, String url) {
+  return switch (p.key) {
+    'gmeet' => tr('ประชุม Google Meet'),
+    'gdoc' => tr('เอกสาร Google Docs'),
+    'gsheet' => tr('สเปรดชีต Google Sheets'),
+    'gslide' => tr('งานนำเสนอ Google Slides'),
+    'gform' => tr('แบบฟอร์ม Google Forms'),
+    'gdrive_file' => tr('ไฟล์ใน Google Drive'),
+    'gdrive_folder' => tr('โฟลเดอร์ Google Drive'),
+    'gmaps' => tr('ตำแหน่งบน Google Maps'),
+    'gcal' => tr('กิจกรรม Google Calendar'),
+    'gsite' => tr('เว็บไซต์ Google Sites'),
+    _ => p.label,
+  };
+}
+
+/// Google Docs / Sheets / Slides / Forms / Drive / Maps / Meet …: the type's icon on its
+/// colour, the file name (or "Google Sheets spreadsheet"), and "Access needed" for a
+/// private file — the same card as the web's GoogleFileCard.
+class ChatGoogleFileCard extends StatelessWidget {
+  const ChatGoogleFileCard({super.key, required this.url, required this.provider, this.data = const {}});
+  final String url;
+  final LinkProvider provider;
+  final Map<String, dynamic> data;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final tone = provider.color;
+    final realTitle = '${data['title'] ?? ''}'.trim();
+    final restricted = data['restricted'] == true;
+    final desc = restricted ? '' : '${data['description'] ?? ''}'.trim();
+    final u = Uri.tryParse(url);
+    var host = (u?.host ?? '').replaceFirst(RegExp(r'^www\.'), '');
+    // a meeting is named by its code: meet.google.com/abc-defg-hij
+    if (provider.key == 'gmeet' && (u?.path.length ?? 0) > 1) host = '$host${u!.path}';
+    final gid = '${data['sheet_gid'] ?? provider.sheetGid ?? ''}';
+    final sub = <InlineSpan>[
+      // private file: the lock says it all (the host would only push it off the line)
+      if (!restricted || realTitle.isNotEmpty) TextSpan(text: realTitle.isNotEmpty ? provider.label : host, style: TextStyle(color: tone, fontWeight: FontWeight.w600)),
+      if (provider.key == 'gsheet' && gid.isNotEmpty && gid != '0') TextSpan(text: ' · ${tr('แท็บ')} gid $gid'),
+      if (restricted) ...[
+        if (realTitle.isNotEmpty) const TextSpan(text: ' · '),
+        WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(NxI.lock, size: 11, color: cs.onSurfaceVariant)),
+        TextSpan(text: ' ${tr('ต้องมีสิทธิ์เข้าถึง')}'),
+      ] else if (desc.isNotEmpty && desc != realTitle)
+        TextSpan(text: ' · $desc'),
+    ];
+    return _Pressable(
+      onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).catchError((Object _) => false),
+      child: Container(
+        key: ValueKey('chat-gfile-${provider.key}'),
+        width: double.infinity,
+        constraints: const BoxConstraints(maxWidth: 340),
+        margin: const EdgeInsets.only(top: 6, bottom: 2),
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+        decoration: BoxDecoration(
+          color: _cardBg(context),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: dark ? 0.5 : 0.7)),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.25 : 0.05), blurRadius: 8, offset: const Offset(0, 2))],
+        ),
+        child: Row(children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: tone,
+              borderRadius: BorderRadius.circular(10),
+              border: Border(bottom: BorderSide(color: Colors.black.withValues(alpha: 0.12), width: 2)),
+            ),
+            child: Icon(chatLinkProviderIcon(provider.key), size: 20, color: Colors.white),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(
+                realTitle.isNotEmpty ? realTitle : chatGoogleFallbackTitle(provider, url),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.25),
+              ),
+              const SizedBox(height: 2),
+              Text.rich(TextSpan(children: sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            ]),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(color: tone.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(99)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(tr('เปิด'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tone)),
+              const SizedBox(width: 3),
+              Icon(NxI.arrowSquareOut, size: 13, color: tone),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -745,13 +872,16 @@ class _ChatLinkCardState extends State<ChatLinkCard> {
     final uri = Uri.tryParse(widget.url);
     final host = (uri?.host ?? widget.url).replaceFirst(RegExp(r'^www\.'), '');
     final yt = chatYoutubeId(widget.url);
-    final tone = yt != null ? const Color(0xFFEF4444) : _hostColor(host);
+    final tone = yt != null ? const Color(0xFFEF4444) : detectLinkProvider(widget.url)?.color ?? _hostColor(host);
     return FutureBuilder<Map<String, dynamic>>(
       future: _f,
       builder: (context, snap) {
         final d = snap.data ?? const <String, dynamic>{};
+        final provider = detectLinkProvider(widget.url);
+        if (provider != null && provider.google) return ChatGoogleFileCard(url: widget.url, provider: provider, data: d);
         final waiting = snap.connectionState != ConnectionState.done;
-        final site = '${d['siteName'] ?? d['site_name'] ?? ''}'.trim();
+        final site = '${d['siteName'] ?? d['site_name'] ?? provider?.label ?? ''}'.trim();
+        final favicon = '${d['favicon'] ?? ''}'.trim();
         final title = '${d['title'] ?? ''}'.trim();
         final desc = '${d['description'] ?? ''}'.trim();
         var img = '${d['image'] ?? ''}'.trim();
@@ -759,7 +889,19 @@ class _ChatLinkCardState extends State<ChatLinkCard> {
         final path = uri == null ? '' : '${uri.path == '/' ? '' : uri.path}${uri.hasQuery ? '?…' : ''}';
 
         final siteRow = Row(children: [
-          Icon(yt != null ? NxI.play : NxI.globe, size: 13, color: tone),
+          if (favicon.isNotEmpty && ChatLinkCard.debugImage == null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: CachedNetworkImage(
+                imageUrl: favicon,
+                width: 14,
+                height: 14,
+                fit: BoxFit.contain,
+                errorWidget: (_, _, _) => Icon(yt != null ? NxI.play : NxI.globe, size: 13, color: tone),
+              ),
+            )
+          else
+            Icon(yt != null ? NxI.play : NxI.globe, size: 13, color: tone),
           const SizedBox(width: 5),
           Expanded(child: Text(site.isNotEmpty ? site : host, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tone))),
         ]);
@@ -849,7 +991,7 @@ class _ChatLinkCardState extends State<ChatLinkCard> {
             child: Container(
               key: ValueKey('chat-link-card-${waiting ? 'w' : 'd'}'),
               width: double.infinity,
-            constraints: const BoxConstraints(maxWidth: 268),
+              constraints: const BoxConstraints(maxWidth: 300),
               margin: const EdgeInsets.only(top: 6, bottom: 2),
               decoration: BoxDecoration(
                 color: _cardBg(context),
