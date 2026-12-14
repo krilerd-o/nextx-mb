@@ -10,11 +10,11 @@ import 'package:flutter/material.dart';
 class NxUiScale extends StatefulWidget {
   const NxUiScale({super.key, required this.scale, required this.child});
 
-  /// 0.9 … 1.1 (1.0 = original size).
+  /// 0.8 … 1.1 (1.0 = original size).
   final double scale;
   final Widget child;
 
-  /// VisualDensity step for a scale (−1.5 at 90%, +1.5 at 110%).
+  /// VisualDensity step for a scale (−3 at 80%, +1.5 at 110%).
   static double densityFor(double scale) =>
       (((scale - 1) / 0.05) * 0.75).clamp(-3.0, 3.0);
 

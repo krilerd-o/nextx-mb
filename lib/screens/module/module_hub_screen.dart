@@ -43,7 +43,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
   /// Last view per user scope, so coming back to the tab does not flash the default.
   static final Map<String, MenuHubView> _viewCache = {};
 
-  MenuHubView _view = MenuHubView.list;
+  MenuHubView _view = MenuHubView.groups;
   List<String> _order = defaultMenuOrder;
   String? _viewScope;
   String? _orderScope;

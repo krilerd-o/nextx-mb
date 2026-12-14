@@ -47,9 +47,9 @@ List<String> uiFontFallback(String family) => [
   'sans-serif',
 ];
 
-/// Screen scale steps (Settings → ขนาดหน้าจอ). Default 95%.
-const List<double> kUiScales = [0.9, 0.95, 1.0, 1.05, 1.1];
-const double kDefaultUiScale = 0.95;
+/// Screen scale steps (Settings → ขนาดจอ). Default 90%.
+const List<double> kUiScales = [0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1];
+const double kDefaultUiScale = 0.9;
 
 double resolveUiScale(double? v) {
   if (v == null) return kDefaultUiScale;

@@ -177,7 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Settings that moved to their own page (search shortcuts only).
   static final List<_Elsewhere> _elsewhere = [
     _Elsewhere('theme', 'จัดการธีม', NxI.palette, const Color(0xFF8B5CF6),
-        ['ธีม', 'สว่าง', 'มืด', 'สีธีม', 'สี', 'ภาษา', 'ฟอนต์', 'ตัวอักษร', 'ขนาดหน้าจอ', 'ตำแหน่งเมนู', 'แท็บเล็ต', 'เอฟเฟกต์', 'วันที่', 'เมนูล่าง', 'ปรับแต่งเมนู', 'แท็บ', 'บทบาท', 'หน้าหลัก', 'วิดเจ็ท', 'theme', 'dark', 'font', 'language', 'role', 'home', 'tab'],
+        ['ธีม', 'สว่าง', 'มืด', 'สีธีม', 'สี', 'ภาษา', 'ฟอนต์', 'ตัวอักษร', 'ขนาดจอ', 'ขนาดหน้าจอ', 'ตำแหน่งเมนู', 'แท็บเล็ต', 'เอฟเฟกต์', 'วันที่', 'เมนูล่าง', 'ปรับแต่งเมนู', 'แท็บ', 'บทบาท', 'หน้าหลัก', 'วิดเจ็ท', 'theme', 'dark', 'font', 'language', 'role', 'home', 'tab'],
         (c) => nxPush<void>(c, const ThemeSettingsScreen())),
     _Elsewhere('devices', 'จัดการอุปกรณ์', NxI.monitorSmartphone, const Color(0xFF0EA5E9),
         ['อุปกรณ์', 'เครื่อง', 'ออกจากระบบ', 'แจ้งเตือน', 'device', 'session'],

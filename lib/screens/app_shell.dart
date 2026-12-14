@@ -33,6 +33,7 @@ import 'omni/omni_inbox_screen.dart';
 import 'commerce/commerce_home_screen.dart';
 import 'crm/crm_home_screen.dart';
 import 'crm/entity_list_screen.dart';
+import 'menu_item_tab_screen.dart';
 import 'dashboard/mobile_dashboard_screen.dart';
 import 'files/files_home_screen.dart';
 import 'hr/hr_home_screen.dart';
@@ -93,6 +94,8 @@ Widget shellTabScreen(String id) {
     case 'notifications':
       return const NotificationCenterScreen();
     default:
+      final def = id.startsWith(kMenuItemTabPrefix) ? shellTabById(id) : null;
+      if (def != null) return MenuItemTabScreen(def: def);
       return const ModuleHubScreen();
   }
 }

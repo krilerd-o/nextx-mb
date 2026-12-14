@@ -562,6 +562,7 @@ class AppConfig extends ChangeNotifier {
         roles: _shell?.roles ?? const [],
         custom: _shell?.tabs,
         allowed: (keys) => MenuAccess.any(_session, keys),
+        session: _session,
       );
 
   @visibleForTesting

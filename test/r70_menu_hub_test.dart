@@ -28,7 +28,7 @@ Future<void> _pump(
   Map<String, Object> prefs = const {},
   Size size = const Size(400, 900),
   bool resetPrefs = true,
-  // Most tests here drive the group cards; null = no saved view (the default, list).
+  // Most tests here drive the group cards; null = no saved view (the default, grid).
   MenuHubView? view = MenuHubView.groups,
 }) async {
   tester.view.physicalSize = size;
@@ -151,12 +151,12 @@ void main() {
       expect(prefs.getString(MenuHubPrefs.viewKey(_config.prefsScope)), 'groups');
     });
 
-    testWidgets('no saved view: the list view is the default', (tester) async {
+    testWidgets('no saved view: the grid (group cards) is the default', (tester) async {
       await _pump(tester, ['lead', 'deal'], view: null);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('menu-list-group-customers')), findsOneWidget);
-      expect(find.byKey(const ValueKey('menu-group-customers')), findsNothing);
-      expect(find.byTooltip('มุมมองกลุ่ม'), findsOneWidget);
+      expect(find.byKey(const ValueKey('menu-group-customers')), findsOneWidget);
+      expect(find.byKey(const ValueKey('menu-list-group-customers')), findsNothing);
+      expect(find.byTooltip('มุมมองรายการ'), findsOneWidget);
     });
 
     testWidgets('another user keeps their own view', (tester) async {
