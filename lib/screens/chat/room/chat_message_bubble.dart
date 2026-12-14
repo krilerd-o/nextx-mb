@@ -86,6 +86,73 @@ class ChatCallLogPill extends StatelessWidget {
 }
 
 /// Quote of the message being replied to (inside a bubble or above the composer).
+/// Forwarded message: "ส่งต่อข้อความ", then a left-bordered card with the original author,
+/// the room it came from and when, the content, and "ดูข้อความต้นฉบับ".
+class ChatForwardCard extends StatelessWidget {
+  const ChatForwardCard({super.key, required this.forwardedFrom, required this.children, required this.fg, this.onOpen});
+  final Map<String, dynamic> forwardedFrom;
+  final List<Widget> children;
+  final Color fg;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final f = forwardedFrom;
+    final who = '${f['user_name'] ?? ''}'.trim().isEmpty ? tr('ผู้ใช้') : '${f['user_name']}';
+    final type = '${f['room_type'] ?? ''}';
+    final roomName = '${f['room_name'] ?? ''}'.trim();
+    final where = type == 'dm' || type == 'mpim' ? tr('ข้อความส่วนตัว') : (roomName.isNotEmpty ? '#$roomName' : '');
+    final when = chatClock(f['created_at']);
+    final muted = fg.withValues(alpha: 0.7);
+    return Column(key: const ValueKey('chat-forwarded'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(NxI.forward, size: 13, color: muted),
+        const SizedBox(width: 4),
+        Text(tr('ข้อความที่ส่งต่อ'), style: TextStyle(fontSize: 11.5, color: muted)),
+      ]),
+      const SizedBox(height: 4),
+      Container(
+        padding: const EdgeInsets.only(left: 10),
+        decoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant, width: 3))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            ClipRRect(borderRadius: BorderRadius.circular(5), child: NxAvatar(label: who, size: 18)),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: who, style: TextStyle(fontWeight: FontWeight.w700, color: fg)),
+                  if (where.isNotEmpty) TextSpan(text: '  ${tr('ใน')} $where'),
+                  if (when.isNotEmpty) TextSpan(text: ' · $when'),
+                ]),
+                key: const ValueKey('chat-forwarded-src'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: muted),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 3),
+          ...children,
+          if (onOpen != null)
+            InkWell(
+              key: const ValueKey('chat-forwarded-open'),
+              onTap: onOpen,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 2),
+                child: Text(tr('ดูข้อความต้นฉบับ ›'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.primary)),
+              ),
+            ),
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// Background of my own chat bubble: the theme colour at 10 % (light) / 22 % (dark) over the surface.
+Color chatMineBubbleColor(ColorScheme cs, bool light) => Color.alphaBlend(cs.primary.withValues(alpha: light ? 0.10 : 0.22), cs.surface);
+
 class ChatReplyQuote extends StatelessWidget {
   const ChatReplyQuote({super.key, required this.reply, required this.onBubble, this.onTap});
   final Map<String, dynamic> reply;
@@ -157,6 +224,7 @@ class ChatMessageBubble extends StatelessWidget {
     this.nameOf,
     this.onAddReaction,
     this.onHideUnfurl,
+    this.onOpenForwardSource,
   });
 
   final Map<String, dynamic> message;
@@ -183,6 +251,9 @@ class ChatMessageBubble extends StatelessWidget {
 
   /// My message: remove its link preview (web "เอาตัวอย่างลิงก์ออก").
   final VoidCallback? onHideUnfurl;
+
+  /// "View original" on a forwarded message (opens the source room at that message).
+  final void Function(Map<String, dynamic> forwardedFrom)? onOpenForwardSource;
 
   @override
   Widget build(BuildContext context) {
@@ -225,9 +296,17 @@ class ChatMessageBubble extends StatelessWidget {
     // Light theme: the page is surfaceContainerHighest, so incoming bubbles
     // use the white card with a hairline to stay visible.
     final light = Theme.of(context).brightness == Brightness.light;
-    final bg = onlyMedia ? Colors.transparent : (mine ? cs.primary : (light ? cs.surface : cs.surfaceContainerHighest));
-    final edge = !onlyMedia && !mine && light ? Border.all(color: cs.outlineVariant.withValues(alpha: 0.6), width: 0.6) : null;
-    final fg = mine && !onlyMedia ? cs.onPrimary : cs.onSurface;
+    // My bubble: a light, thin tint of the theme colour (not the solid dark theme colour) with normal text,
+    // so links, quotes, cards and the time read the same as in other bubbles.
+    final bg = onlyMedia ? Colors.transparent : (mine ? chatMineBubbleColor(cs, light) : (light ? cs.surface : cs.surfaceContainerHighest));
+    final edge = onlyMedia
+        ? null
+        : mine
+            ? Border.all(color: cs.primary.withValues(alpha: light ? 0.18 : 0.30), width: 0.8)
+            : light
+                ? Border.all(color: cs.outlineVariant.withValues(alpha: 0.6), width: 0.6)
+                : null;
+    final fg = cs.onSurface;
     final radius = BorderRadius.only(
       topLeft: const Radius.circular(18),
       topRight: const Radius.circular(18),
@@ -236,19 +315,8 @@ class ChatMessageBubble extends StatelessWidget {
     );
     final threadCount = int.tryParse('${m['thread_reply_count'] ?? ''}') ?? 0;
 
-    List<Widget> parts(bool onBubble, Color fg) => [
-          if (fwd != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(NxI.forward, size: 13, color: fg.withValues(alpha: 0.75)),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(tr('ส่งต่อจาก ${fwd['user_name'] ?? 'ผู้ใช้'}'), key: const ValueKey('chat-forwarded'), style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: fg.withValues(alpha: 0.75))),
-                ),
-              ]),
-            ),
-          if (m['reply_to_id'] != null && reply != null)
+    List<Widget> body0(bool onBubble, Color fg) => [
+          if (reply != null && (m['reply_to_id'] != null || m['reply_to'] is Map))
             ChatReplyQuote(reply: reply, onBubble: onBubble, onTap: onJumpTo == null ? null : () => onJumpTo!('${reply['id'] ?? m['reply_to_id']}')),
           if (deleted)
             Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.7), fontStyle: FontStyle.italic))
@@ -257,7 +325,7 @@ class ChatMessageBubble extends StatelessWidget {
           else if (dup)
             const SizedBox.shrink()
           else if (rich != null && rich.text.isNotEmpty)
-            fold(ChatRichText(text: rich.text, color: fg, onBubble: onBubble, me: me, style: theme.textTheme.bodyMedium, linkChip: flat), onBubble ? fg : null)
+            fold(ChatRichText(text: rich.text, color: fg, onBubble: onBubble, me: me, style: theme.textTheme.bodyMedium, linkChip: true), onBubble ? fg : null)
           else if (html)
             fold(NxHtmlView(
               html: chatRecordLinksToHtml(_mentionsToHtml(chatMarkdownToHtml(body))),
@@ -309,6 +377,17 @@ class ChatMessageBubble extends StatelessWidget {
                   ])
                 : ChatLinkCard(url: link),
         ];
+    // a forwarded message: the content sits in a quote card that says where it came from
+    List<Widget> parts(bool onBubble, Color fg) => fwd == null
+        ? body0(onBubble, fg)
+        : [
+            ChatForwardCard(
+              forwardedFrom: fwd,
+              fg: fg,
+              onOpen: onOpenForwardSource == null || fwd['message_id'] == null ? null : () => onOpenForwardSource!(fwd),
+              children: body0(onBubble, fg),
+            ),
+          ];
 
     if (flat) return _flat(context, m, deleted: deleted, parts: parts(false, cs.onSurface), reactions: reactions, edited: edited, threadCount: threadCount);
 
@@ -321,7 +400,7 @@ class ChatMessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          ...parts(mine && !onlyMedia, fg),
+          ...parts(false, fg),
           if (jumbo)
             Text(chatClock(m['created_at']), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontSize: 10.5))
           else if (!onlyMedia)

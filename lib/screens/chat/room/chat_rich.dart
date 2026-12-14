@@ -722,6 +722,12 @@ IconData chatLinkProviderIcon(String key) => switch (key) {
       _ => NxI.link2,
     };
 
+/// abc-defg-hij from a Meet link (null when the link has no meeting code).
+String? chatMeetCode(String url) {
+  final seg = Uri.tryParse(url)?.pathSegments.where((x) => x.isNotEmpty).firstOrNull ?? '';
+  return RegExp(r'^[a-z]{3,4}-[a-z]{3,4}-[a-z]{3,4}$', caseSensitive: false).hasMatch(seg) ? seg.toLowerCase() : null;
+}
+
 /// Name to show for a Google link when the file's own title is not readable.
 String chatGoogleFallbackTitle(LinkProvider p, String url) {
   return switch (p.key) {
@@ -758,20 +764,19 @@ class ChatGoogleFileCard extends StatelessWidget {
     final restricted = data['restricted'] == true;
     final desc = restricted ? '' : '${data['description'] ?? ''}'.trim();
     final u = Uri.tryParse(url);
-    var host = (u?.host ?? '').replaceFirst(RegExp(r'^www\.'), '');
-    // a meeting is named by its code: meet.google.com/abc-defg-hij
-    if (provider.key == 'gmeet' && (u?.path.length ?? 0) > 1) host = '$host${u!.path}';
+    final host = (u?.host ?? '').replaceFirst(RegExp(r'^www\.'), '');
+    // a meeting is named by its code (meet.google.com/abc-defg-hij): on the second line, not glued to the title
+    final meet = provider.key == 'gmeet' ? chatMeetCode(url) : null;
+    final where = realTitle.isNotEmpty
+        ? provider.label
+        : provider.key == 'gmeet'
+            ? (meet != null ? '${tr('รหัส')} $meet' : 'meet.google.com')
+            : host;
     final gid = '${data['sheet_gid'] ?? provider.sheetGid ?? ''}';
     final sub = <InlineSpan>[
-      // private file: the lock says it all (the host would only push it off the line)
-      if (!restricted || realTitle.isNotEmpty) TextSpan(text: realTitle.isNotEmpty ? provider.label : host, style: TextStyle(color: tone, fontWeight: FontWeight.w600)),
+      TextSpan(text: where, style: TextStyle(color: tone, fontWeight: FontWeight.w600)),
       if (provider.key == 'gsheet' && gid.isNotEmpty && gid != '0') TextSpan(text: ' · ${tr('แท็บ')} gid $gid'),
-      if (restricted) ...[
-        if (realTitle.isNotEmpty) const TextSpan(text: ' · '),
-        WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(NxI.lock, size: 11, color: cs.onSurfaceVariant)),
-        TextSpan(text: ' ${tr('ต้องมีสิทธิ์เข้าถึง')}'),
-      ] else if (desc.isNotEmpty && desc != realTitle)
-        TextSpan(text: ' · $desc'),
+      if (!restricted && desc.isNotEmpty && desc != realTitle) TextSpan(text: ' · $desc'),
     ];
     return _Pressable(
       onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).catchError((Object _) => false),
@@ -809,18 +814,34 @@ class ChatGoogleFileCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text.rich(TextSpan(children: sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+              // its own line, so "ต้องมีสิทธิ์เข้าถึง" is never cut off
+              if (restricted)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Row(key: const ValueKey('chat-gfile-restricted'), mainAxisSize: MainAxisSize.min, children: [
+                    Icon(NxI.lock, size: 11, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 3),
+                    Flexible(child: Text(tr('ต้องมีสิทธิ์เข้าถึง'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
+                  ]),
+                ),
             ]),
           ),
           const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(color: tone.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(99)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(tr('เปิด'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tone)),
-              const SizedBox(width: 3),
-              Icon(NxI.arrowSquareOut, size: 13, color: tone),
-            ]),
-          ),
+          // narrow card (bubble on a small phone): the icon alone leaves room for the name
+          Builder(builder: (context) {
+            final narrow = MediaQuery.sizeOf(context).width < 380;
+            return Container(
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 9, vertical: 5),
+              decoration: BoxDecoration(color: tone.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(99)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (!narrow) ...[
+                  Text(tr('เปิด'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tone)),
+                  const SizedBox(width: 3),
+                ],
+                Icon(NxI.arrowSquareOut, size: 13, color: tone),
+              ]),
+            );
+          }),
         ]),
       ),
     );

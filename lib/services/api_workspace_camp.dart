@@ -68,6 +68,54 @@ extension WorkspaceCampApi on ApiClient {
     }).query;
     return _downloadBytes('/api/hr/attendance/records/export?$query', receiveTimeout: const Duration(minutes: 2));
   }
+
+  // ---- Camp 6Y: sidebar sections, files, clear room ----
+
+  /// Thread read up to now (web "ทำเครื่องหมายว่าอ่านแล้ว" on a thread card).
+  Future<void> markChatThreadRead(String roomId, String rootId) async => _send('POST', '/api/chat/rooms/$roomId/threads/$rootId/read');
+
+  /// Follow / stop following a thread (no more reply notifications).
+  Future<void> setChatThreadFollow(String roomId, String rootId, bool follow) async => _send(follow ? 'POST' : 'DELETE', '/api/chat/rooms/$roomId/threads/$rootId/follow');
+
+  /// My sidebar config: `{sections:[{id,name,emoji,room_ids}], sort, expanded, collapsed_builtin, show_unreads}`.
+  Future<Map<String, dynamic>> getChatSidebar() async => _dataMap(await _send('GET', '/api/chat/sidebar'));
+
+  Future<Map<String, dynamic>> saveChatSidebar(Map<String, dynamic> cfg) async => _dataMap(await _send('PUT', '/api/chat/sidebar', data: cfg));
+
+  /// Files across my conversations → `{list, next_cursor, total}`. Filters as the web Files page.
+  Future<Map<String, dynamic>> listChatFiles({
+    String? roomId,
+    String? userId,
+    bool mine = false,
+    String kind = 'all',
+    String q = '',
+    String? from,
+    String? to,
+    String sort = 'new',
+    String? cursor,
+    int limit = 40,
+  }) async =>
+      _dataMap(await _send('GET', '/api/chat/files', query: {
+        'room_id': ?roomId,
+        'user_id': ?userId,
+        if (mine) 'mine': '1',
+        if (kind != 'all') 'kind': kind,
+        if (q.trim().isNotEmpty) 'q': q.trim(),
+        'from': ?from,
+        'to': ?to,
+        'sort': sort,
+        'cursor': ?cursor,
+        'limit': '$limit',
+      }));
+
+  /// What a clear would remove: `{messages, replies, files, pins, members, can_clear_all, room_type}`.
+  Future<Map<String, dynamic>> chatClearPreview(String roomId, {String scope = 'me'}) async =>
+      _dataMap(await _send('GET', '/api/chat/rooms/$roomId/clear-preview', query: {'scope': scope}));
+
+  /// Clear a room: `me` hides the history for me, `all` (room admins) removes it for everyone.
+  /// [confirm] is the room name (or "ล้าง" for a DM) — the server checks it too.
+  Future<Map<String, dynamic>> clearChatRoom(String roomId, {required String scope, required String confirm}) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/clear', data: {'scope': scope, 'confirm': confirm}));
 }
 
 /// Calendar Sync (Google Calendar / Outlook) — `/api/calendar-sync`.
