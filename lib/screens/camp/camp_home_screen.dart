@@ -34,6 +34,7 @@ import '../chat/home/chat_create.dart';
 import '../chat/home/chat_list_widgets.dart';
 import '../chat/room/chat_v4.dart';
 import 'camp_canvas.dart';
+import 'camp_home_cards.dart';
 import 'camp_channel.dart';
 import 'camp_lists.dart';
 import 'camp_sheets.dart';
@@ -60,6 +61,8 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
   List<Map<String, dynamic>> _mentions = const [];
   Map<String, int> _mentionCounts = const {};
   int _drafts = 0;
+  List<Map<String, dynamic>> _people = const [];
+  List<Map<String, dynamic>> _canvases = const [];
   final Map<String, Map<String, dynamic>> _overrides = {};
   StreamSubscription<RealtimeEvent>? _sub;
   StreamSubscription<RealtimeEvent>? _reconnect;
@@ -104,6 +107,13 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
 
   Future<void> _loadExtras() async {
     final scope = context.read<AppConfig>().businessScope;
+    // Home cards (web HomeView): online people and recent canvases — a failure just hides the card.
+    _api.getUsersCached().then((u) {
+      if (mounted) setState(() => _people = u);
+    }).catchError((_) {});
+    _api.listMyCanvases().then((c) {
+      if (mounted) setState(() => _canvases = c);
+    }).catchError((_) {});
     CampDraftsScreen.load(scope)
         .then((d) {
           if (mounted) setState(() => _drafts = d.length);
@@ -135,6 +145,38 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
   }
 
   void _openFrom(BuildContext _, Map<String, dynamic> room, String? focus) => _open(room, focus: focus);
+
+  Future<void> _markRead(Map<String, dynamic> r) async {
+    final id = '${r['id']}';
+    setState(() {
+      _overrides[id] = {...?_overrides[id], 'unread_count': 0, 'mention_count': 0};
+      _mentionCounts = {..._mentionCounts}..remove(id);
+    });
+    final last = r['last_message'] is Map ? '${(r['last_message'] as Map)['id']}' : null;
+    try {
+      if (last != null) await _api.markChatRead(id, last);
+    } catch (_) {}
+    ChatUnread.instance.refreshSoon();
+  }
+
+  Future<void> _markAllRead() async {
+    final all = campCatchUpRooms(_rooms, mentionCounts: _mentionCounts, limit: 1000).list;
+    for (final r in all) {
+      await _markRead(r);
+    }
+    if (mounted && all.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('อ่านแล้ว ${all.length} ห้อง'))));
+  }
+
+  Future<void> _dmUser(Map<String, dynamic> u) async {
+    try {
+      final room = await _api.createChatDm('${u['id']}');
+      if (mounted && room['id'] != null) await _open(room);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(formatApiError(e))));
+    }
+  }
+
+  Future<void> _team() => _go(CampTeamScreen(rooms: _rooms, onOpenRoom: (r) => _open(r)));
 
   Map<String, String> _roomNames() => {for (final r in _rooms) '${r['id']}': campRoomLabel(r)};
 
@@ -375,6 +417,13 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
         onTap: () => _go(CampDraftsScreen(rooms: _rooms)),
       ),
       _Shortcut(
+        key: const ValueKey('camp-short-team'),
+        icon: NxI.users,
+        label: 'ทีม',
+        color: const Color(0xFF64748B),
+        onTap: _team,
+      ),
+      _Shortcut(
         key: const ValueKey('camp-short-canvas'),
         icon: NxI.notePencil,
         label: 'Canvas',
@@ -522,6 +571,22 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
       ];
       children.addAll([
         _shortcuts(),
+        CampCatchUpCard(
+          rooms: all,
+          mentionCounts: _mentionCounts,
+          me: context.read<AppConfig>().session.userId,
+          onOpen: (r) => _open(r),
+          onMarkRead: _markRead,
+          onMarkAll: _markAllRead,
+        ),
+        CampOnlineStrip(users: _people, me: context.read<AppConfig>().session.userId, onDm: _dmUser, onTeam: _team),
+        CampRecentCanvases(
+          canvases: _canvases,
+          roomNames: _roomNames(),
+          onOpen: (c) => _go(CampCanvasPageScreen(canvasId: '${c['id']}')),
+          onAll: () => _go(CampCanvasScreen(roomNames: _roomNames())),
+        ),
+        const SizedBox(height: 6),
         Divider(height: 1, indent: 16, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
         if (starred.isNotEmpty) _section('starred', 'ติดดาว', starred),
         _section(

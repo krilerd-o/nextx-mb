@@ -3056,6 +3056,13 @@ class ApiClient {
       _dataMap(await _send('POST', '/api/chat/rooms/$roomId/remind', data: {'remind_at': at.toUtc().toIso8601String(), 'note': note}));
 
   /// Add several people at once (`/invite @a @b`); returns how many were added.
+  /// Everyone in the business for Camp "ทีม": `[{id, first_name, last_name, email1, title, department, imagename}]`.
+  Future<List<Map<String, dynamic>>> getChatTeam() async {
+    final env = await _send('GET', '/api/chat/team');
+    final data = env['data'];
+    return extractMapList(data is Map ? (data['list'] ?? data) : data);
+  }
+
   Future<int> bulkAddChatMembers(String roomId, List<String> userIds) async {
     final d = _dataMap(await _send('POST', '/api/chat/rooms/$roomId/members/bulk', data: {'user_ids': userIds.map(int.tryParse).whereType<int>().toList()}));
     return int.tryParse('${d['added'] ?? 0}') ?? 0;

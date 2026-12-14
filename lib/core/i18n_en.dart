@@ -7174,6 +7174,14 @@ const Map<String, String> enStrings = {
   'ย้อนกลับเป็นเวอร์ชันนี้': 'Restore this version',
   'เนื้อหาปัจจุบันจะถูกเก็บเป็นเวอร์ชันหนึ่งก่อน จึงย้อนกลับมาได้อีก': 'The current content is saved as a version first, so you can come back to it',
   'ย้อนกลับแล้ว': 'Restored',
+  'Canvas ล่าสุด': 'Recent canvases',
+  'ค้นหาชื่อ อีเมล แผนก หรือตำแหน่ง': 'Search name, email, department or title',
+  'ไม่พบคนที่ตรงกับการค้นหา': 'No one matches your search',
+  'ไม่ระบุแผนก': 'No department',
+  'ชวนทั้งแผนกเข้าห้อง': 'Add department to a room',
+  'ส่งข้อความ': 'Send message',
+  'เพิ่มเข้าห้อง': 'Add to a room',
+  'อ่านทั้งหมดแล้ว': 'Mark all read',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -8144,4 +8152,10 @@ const Map<String, String> enHistory = {
   'จาก {} ข้อความ': 'From {} messages',
   'เปิดโดย {}': 'Opened by {}',
   'คัดลอก {} ข้อความแล้ว': 'Copied {} messages',
+  'ตามให้ทัน ({})': 'Catch up ({})',
+  'และอีก {} ห้อง': 'and {} more rooms',
+  'เพิ่ม {} เข้า #{} แล้ว ({} คน)': 'Added {} to #{} ({} people)',
+  '{} อยู่ใน #{} แล้ว': '{} is already in #{}',
+  '{} คน · ออนไลน์ {}': '{} people · {} online',
+  'อ่านแล้ว {} ห้อง': 'Marked {} rooms as read',
 };
