@@ -35,7 +35,8 @@ import 'room/chat_task_sheet.dart';
 import 'room/chat_v4.dart';
 import 'chat_search_screen.dart';
 import '../camp/camp_customer.dart';
-import '../camp/camp_canvas.dart' show CampCanvasScreen;
+import '../camp/camp_canvas.dart' show CampCanvasScreen, campCanvasInternalLink, campCanvasSubtitle;
+import 'room/camp_composer_sheets.dart' show CampPickItem;
 import '../camp/camp_sheets.dart' show showCampStatusSheet;
 import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
 
@@ -1403,6 +1404,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  /// "+" › Canvas ล่าสุด (mine, newest first).
+  Future<List<CampPickItem>> _recentCanvases() async {
+    final base = context.read<AppConfig>().apiBaseUrl;
+    final list = await _api.listMyCanvases();
+    return [
+      for (final c in list.take(20))
+        CampPickItem(
+          id: '${c['id']}',
+          title: '${c['title'] ?? ''}'.trim().isEmpty ? tr('Canvas ไม่มีชื่อ') : '${c['title']}',
+          sub: campCanvasSubtitle(c),
+          link: campCanvasInternalLink(base, c['id']),
+          icon: NxI.notePencil,
+        ),
+    ];
+  }
+
+  /// "+" › ไฟล์ล่าสุด of this room: a link to the message that holds the file.
+  Future<List<CampPickItem>> _recentFiles() async {
+    final base = context.read<AppConfig>().apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+    final list = await _api.getChatRoomFiles(_id);
+    return [
+      for (final f in list.take(30))
+        if ((f['message_id'] ?? f['id']) != null)
+          CampPickItem(
+            id: '${f['id'] ?? f['message_id']}',
+            title: '${f['file_name'] ?? tr('ไฟล์')}',
+            sub: chatRoomTime(f['created_at']),
+            link: '$base/camp?room=$_id&mid=${f['message_id'] ?? f['id']}',
+            icon: chatAttachmentKind(f['mime_type']?.toString(), f['file_name']?.toString()) == 'image' ? NxI.images : NxI.file,
+          ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1749,7 +1783,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ),
         ChatComposer(
           controller: _controller,
-          hintText: _isThread ? 'ตอบกลับในเธรด…' : null,
+          hintText: _isThread ? 'ตอบกลับในเธรด…' : (chatRoomIsDm(_room) ? 'ข้อความถึง ${chatRoomTitle(_room)}' : 'ข้อความถึง #${chatRoomTitle(_room)}'),
           draftKey: 'chat_draft_${context.read<AppConfig>().businessScope}_$_id${_threadId == null ? '' : '_t$_threadId'}',
           members: [for (final m in _members) if ('${m['user_id']}' != _me) m],
           sending: _sending,
@@ -1769,6 +1803,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           onDraftChanged: _v4 ? _syncDraft : null,
           remoteDraft: _v4 ? _remoteDraft : null,
           richText: true,
+          recentCanvases: _v4 ? _recentCanvases : null,
+          recentFiles: _v4 ? _recentFiles : null,
           broadcasts: !chatRoomIsDm(_room) && _room['room_type']?.toString() != 'mpim',
           searchUsers: (q) => _api.getUsers(q: q, limit: 20),
           selfId: _me,

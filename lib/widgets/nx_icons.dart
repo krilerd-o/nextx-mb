@@ -11,6 +11,11 @@ class NxI {
   NxI._();
 
   static const chartGantt = LucideIcons300.chartGantt;
+  static const hand = LucideIcons300.hand;
+  static const pawPrint = LucideIcons300.pawPrint;
+  static const textAa = LucideIcons300.caseSensitive;
+  static const slashSquare = LucideIcons300.squareSlash;
+  static const apple = LucideIcons300.apple;
   static const arrowBendUpLeft = LucideIcons300.reply;
   static const slidersHorizontal = LucideIcons300.slidersHorizontal;
   static const flagBanner = LucideIcons300.flag;
