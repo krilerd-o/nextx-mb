@@ -39,6 +39,7 @@ import 'camp_channel.dart';
 import 'camp_lists.dart';
 import 'camp_sheets.dart';
 import 'camp_clear_sheet.dart';
+import 'camp_files_screen.dart';
 import 'camp_section_sheet.dart';
 import 'camp_sidebar_model.dart';
 
@@ -465,7 +466,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
         icon: NxI.paperclip,
         label: 'ไฟล์',
         color: const Color(0xFF0EA5E9),
-        onTap: () => _go(ChatSearchScreen(rooms: _rooms, onOpenRoom: _openFrom, initialScope: ChatSearchScope.files)),
+        onTap: () => _go(CampFilesScreen(rooms: _rooms)),
       ),
       if (chatV4Of(context)) ...[
         _Shortcut(
@@ -654,18 +655,19 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
                 ),
                 const SizedBox(width: 6),
                 if (custom?.emoji != null) ...[Text(custom!.emoji!, style: const TextStyle(fontSize: 15)), const SizedBox(width: 6)],
-                Flexible(
-                  child: Text(custom != null ? title : tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                ),
-                if (!open && unread > 0) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(color: campUnreadDot, shape: BoxShape.circle),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(custom != null ? title : tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                      ),
+                      if (!open && unread > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(width: 7, height: 7, decoration: const BoxDecoration(color: campUnreadDot, shape: BoxShape.circle)),
+                      ],
+                    ],
                   ),
-                ],
-                const Spacer(),
+                ),
                 if (custom != null)
                   IconButton(
                     key: ValueKey('camp-sec-menu-$id'),

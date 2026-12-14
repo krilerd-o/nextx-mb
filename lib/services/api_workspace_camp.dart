@@ -71,6 +71,12 @@ extension WorkspaceCampApi on ApiClient {
 
   // ---- Camp 6Y: sidebar sections, files, clear room ----
 
+  /// Thread read up to now (web "ทำเครื่องหมายว่าอ่านแล้ว" on a thread card).
+  Future<void> markChatThreadRead(String roomId, String rootId) async => _send('POST', '/api/chat/rooms/$roomId/threads/$rootId/read');
+
+  /// Follow / stop following a thread (no more reply notifications).
+  Future<void> setChatThreadFollow(String roomId, String rootId, bool follow) async => _send(follow ? 'POST' : 'DELETE', '/api/chat/rooms/$roomId/threads/$rootId/follow');
+
   /// My sidebar config: `{sections:[{id,name,emoji,room_ids}], sort, expanded, collapsed_builtin, show_unreads}`.
   Future<Map<String, dynamic>> getChatSidebar() async => _dataMap(await _send('GET', '/api/chat/sidebar'));
 

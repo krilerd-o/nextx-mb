@@ -316,7 +316,7 @@ class ChatMessageBubble extends StatelessWidget {
     final threadCount = int.tryParse('${m['thread_reply_count'] ?? ''}') ?? 0;
 
     List<Widget> body0(bool onBubble, Color fg) => [
-          if (m['reply_to_id'] != null && reply != null)
+          if (reply != null && (m['reply_to_id'] != null || m['reply_to'] is Map))
             ChatReplyQuote(reply: reply, onBubble: onBubble, onTap: onJumpTo == null ? null : () => onJumpTo!('${reply['id'] ?? m['reply_to_id']}')),
           if (deleted)
             Text(tr('ข้อความนี้ถูกลบแล้ว'), style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.7), fontStyle: FontStyle.italic))

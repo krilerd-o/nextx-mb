@@ -19,6 +19,7 @@ import '../home/chat_create.dart';
 import '../home/chat_list_widgets.dart';
 import 'chat_notify_level.dart';
 import '../../camp/camp_clear_sheet.dart';
+import '../../camp/camp_files_screen.dart';
 import 'chat_room_manage.dart';
 import 'chat_attachments.dart';
 import 'chat_message_bubble.dart';
@@ -547,47 +548,8 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                   );
                 },
               ),
-              FutureBuilder<List<Map<String, dynamic>>>(
-                future: _files,
-                builder: (context, snap) {
-                  if (snap.hasError) {
-                    return NxErrorRetry(
-                      error: snap.error!,
-                      onRetry: () => setState(() {
-                        _files = _api.getChatRoomFiles(_id);
-                      }),
-                    );
-                  }
-                  if (!snap.hasData) {
-                    return const NxSkeletonRows(
-                      key: ValueKey('room-files-skeleton'),
-                      count: 6,
-                      style: NxSkelRowStyle.flat,
-                      leading: NxSkelLeading.icon,
-                      leadingSize: 40,
-                      trailing: NxSkelTrailing.none,
-                    );
-                  }
-                  final docs = snap.data!.where((f) {
-                    final k = chatAttachmentKind(f['mime_type']?.toString(), f['file_name']?.toString());
-                    return k == 'file' || k == 'audio';
-                  }).toList();
-                  if (docs.isEmpty) return Center(child: Text(tr('ยังไม่มีไฟล์')));
-                  return ListView(
-                    padding: const EdgeInsets.all(12),
-                    children: [
-                      for (final f in docs)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: ChatFileCard(attachment: f, mine: false),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
+              // every file of this room with the same filters as the Camp Files screen (type, sender, date, name, sort)
+              CampFilesScreen(key: const ValueKey('room-files'), roomId: _id, embedded: true),
               FutureBuilder<List<Map<String, dynamic>>>(
                 future: _pins,
                 builder: (context, snap) {
