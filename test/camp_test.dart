@@ -200,19 +200,21 @@ void main() {
       expect(body['icon_emoji'], '💼');
     });
 
-    testWidgets('status sheet saves type and message', (tester) async {
+    testWidgets('status sheet saves message (+ default emoji) and keeps type', (tester) async {
       final a = FakeNextxAdapter(_replies());
+      ChatPresence.instance.debugSet({'3': {'status': 'online', 'status_type': 'busy'}});
       await _pump(tester, Builder(builder: (ctx) => Scaffold(body: TextButton(onPressed: () => showCampStatusSheet(ctx), child: const Text('open')))), a);
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('camp-status-busy')));
       await tester.enterText(find.byKey(const ValueKey('camp-status-msg')), '[QA] ประชุมลูกค้า');
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('camp-status-save')));
       await tester.pumpAndSettle();
       final body = _json(a, 'PUT', '/api/presence');
       expect(body['status_type'], 'busy');
       expect(body['status_message'], '[QA] ประชุมลูกค้า');
-      expect(ChatPresence.instance.of('3')?['status_type'], 'busy');
+      expect(body['status_emoji'], '💬');
+      expect(ChatPresence.instance.label('3'), '💬 ไม่ว่าง · [QA] ประชุมลูกค้า');
     });
   });
 
