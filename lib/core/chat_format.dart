@@ -21,6 +21,15 @@ String chatRoomTitle(Map<String, dynamic> room) {
 
 bool chatRoomIsDm(Map<String, dynamic> room) => room['room_type']?.toString() == 'dm';
 
+/// My own notes room (Slack: DM yourself) — the server marks it `is_self_dm` in the room
+/// list and `self_dm` on the room; otherwise the peer is me.
+bool chatRoomIsSelfDm(Map<String, dynamic> room, [String? me]) {
+  if (!chatRoomIsDm(room)) return false;
+  if (room['is_self_dm'] == true || room['self_dm'] == true) return true;
+  final peer = room['peer_user_id']?.toString();
+  return me != null && peer != null && peer == me;
+}
+
 /// 'image' | 'video' | 'audio' | 'file'
 String chatAttachmentKind(String? mime, [String? name]) {
   final m = (mime ?? '').toLowerCase();

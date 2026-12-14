@@ -324,7 +324,7 @@ class ChatRoomTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final title = chatRoomTitle(room);
+    final title = chatRoomIsSelfDm(room) ? '${chatRoomTitle(room)} ${tr('(คุณ)')}' : chatRoomTitle(room);
     final unread = chatUnread(room);
     final muted = room['muted'] == true;
     final starred = room['starred'] == true;

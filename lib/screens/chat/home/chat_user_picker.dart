@@ -12,7 +12,7 @@ import '../../../widgets/nx_icons.dart';
 
 /// Pick one person (new DM) or several (new group / channel members).
 class ChatUserPickerSheet extends StatefulWidget {
-  const ChatUserPickerSheet({super.key, required this.users, required this.multi, this.confirmLabel, this.exclude = const {}, this.api});
+  const ChatUserPickerSheet({super.key, required this.users, required this.multi, this.confirmLabel, this.exclude = const {}, this.api, this.meId});
   final List<Map<String, dynamic>> users;
   final bool multi;
 
@@ -21,6 +21,9 @@ class ChatUserPickerSheet extends StatefulWidget {
 
   /// Asks the server for people the loaded list does not have (big companies load only the first 200).
   final ApiClient? api;
+
+  /// My id, when I am in the list (new DM: message yourself) — labelled "(คุณ)".
+  final String? meId;
 
   /// Multi-select button text; `{n}` = number picked.
   final String? confirmLabel;
@@ -124,10 +127,11 @@ class ChatUserPickerSheetState extends State<ChatUserPickerSheet> {
                   final id = '${u['id']}';
                   final leading = NxAvatar(label: userDisplayName(u), size: 38);
                   if (!widget.multi) {
+                    final isMe = widget.meId != null && id == widget.meId;
                     return ListTile(
                       key: ValueKey('chat-user-$id'),
                       leading: leading,
-                      title: Text(userDisplayName(u)),
+                      title: Text(isMe ? '${userDisplayName(u)} ${tr('(คุณ)')}' : userDisplayName(u)),
                       subtitle: Text(userEmail(u) ?? ''),
                       onTap: () => Navigator.pop(context, [u]),
                     );

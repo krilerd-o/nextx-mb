@@ -196,7 +196,8 @@ void main() {
       for (final id in [3, 21, 22, 23]) {
         expect(find.byKey(ValueKey('camp-team-person-$id')), findsOneWidget);
       }
-      expect(find.byKey(const ValueKey('camp-team-dm-3')), findsNothing, reason: 'no DM to myself');
+      expect(find.byKey(const ValueKey('camp-team-dm-3')), findsOneWidget, reason: 'DM myself (my notes), like Slack');
+      expect(find.byKey(const ValueKey('camp-team-add-3')), findsNothing, reason: 'not added to rooms from here');
 
       await tester.enterText(find.byKey(const ValueKey('camp-team-q')), 'dev');
       await tester.pump();

@@ -7193,6 +7193,20 @@ const Map<String, String> enStrings = {
   'ไม่พบอีโมจิ': 'No emoji found',
   'ยังไม่มีไฟล์ในห้องนี้': 'No files in this room yet',
   'ปิดแถบจัดรูปแบบ': 'Close formatting',
+  'จดบันทึกถึงตัวเอง': 'Message yourself',
+  'นี่คือพื้นที่ของคุณ ร่างข้อความ จดโน้ต เก็บลิงก์และไฟล์ไว้ที่นี่ได้ — มีแค่คุณที่เห็น': 'This is your space. Draft messages, jot notes, keep links and files handy — only you can see it.',
+  'จดบันทึกถึงตัวเอง…': 'Jot something down…',
+  'แสดงน้อยลง': 'Show less',
+  'ประชุม Google Meet': 'Google Meet meeting',
+  'เอกสาร Google Docs': 'Google Docs document',
+  'สเปรดชีต Google Sheets': 'Google Sheets spreadsheet',
+  'งานนำเสนอ Google Slides': 'Google Slides presentation',
+  'แบบฟอร์ม Google Forms': 'Google Forms form',
+  'ไฟล์ใน Google Drive': 'File in Google Drive',
+  'โฟลเดอร์ Google Drive': 'Google Drive folder',
+  'ตำแหน่งบน Google Maps': 'Place on Google Maps',
+  'กิจกรรม Google Calendar': 'Google Calendar event',
+  'เว็บไซต์ Google Sites': 'Google Sites page',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
