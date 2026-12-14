@@ -19,6 +19,7 @@ import 'package:nextx_mobile/services/chat_presence.dart';
 import 'package:nextx_mobile/widgets/nx_scroll_scaffold.dart';
 
 import 'support/fake_api.dart';
+import 'support/chat_input.dart';
 
 final _now = DateTime.now().toUtc();
 String _ago(Duration d) => _now.subtract(d).toIso8601String();
@@ -265,7 +266,7 @@ void main() {
       expect(tester.getTopLeft(find.textContaining('รับทราบ', findRichText: true).first).dy, greaterThan(dividerY));
       expect(tester.getTopLeft(find.textContaining('เช้านี้ประชุม', findRichText: true).first).dy, lessThan(dividerY));
 
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'ok');
+      await enterChat(tester, 'ok');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-send')));
       await tester.pump(const Duration(milliseconds: 200));
@@ -277,7 +278,7 @@ void main() {
     testWidgets('a failed send stays with retry; retry delivers it', (tester) async {
       final a = roomAdapter()..offline.add('POST /api/chat/rooms/2/messages');
       await _pump(tester, const ChatRoomScreen(room: room, sourceUi: 'camp'), a);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), '[QA] ข้อความสำคัญ');
+      await enterChat(tester, '[QA] ข้อความสำคัญ');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-send')));
       for (var i = 0; i < 6; i++) {

@@ -14,6 +14,7 @@ import 'package:nextx_mobile/screens/chat/chat_room_screen.dart';
 import 'package:nextx_mobile/screens/chat/room/chat_call_hooks.dart';
 
 import 'support/fake_api.dart';
+import 'support/chat_input.dart';
 
 Future<AppConfig> _pump(WidgetTester tester, Widget screen, FakeNextxAdapter adapter, {Size size = const Size(430, 932)}) async {
   SharedPreferences.setMockInitialValues({});
@@ -212,7 +213,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('chat-act-reply')));
     await tester.pumpAndSettle();
     expect(find.textContaining('ตอบกลับ [QA] Second'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('chat-input')), '[QA] รับทราบ');
+    await enterChat(tester, '[QA] รับทราบ');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('chat-send')));
     await tester.pumpAndSettle();
@@ -224,7 +225,7 @@ void main() {
   testWidgets('room: @mention autocomplete encodes the mention and its id', (tester) async {
     final api = _roomApi();
     await _pump(tester, const ChatRoomScreen(room: {'id': 1, 'name': '[QA] กลุ่ม'}), api);
-    await tester.enterText(find.byKey(const ValueKey('chat-input')), 'สวัสดี @Th');
+    await enterChat(tester, 'สวัสดี @Th');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chat-mention-list')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('chat-mention-4')));

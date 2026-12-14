@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
+import '../../core/camp_doc.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_merge.dart';
 import '../../core/entity_display.dart';
@@ -518,6 +519,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   // ---- send ---------------------------------------------------------------
 
+  /// `@name` picks (plain composer) and `@[id:name]` chips (rich composer) → body + mention ids.
+  ({String body, List<int> ids}) _encodeMentions(String text, Map<String, String> mentions) {
+    final enc = chatEncodeMentions(text, mentions);
+    return (body: enc.body, ids: {...enc.ids, ...campMentionIdsOf(enc.body)}.toList());
+  }
+
+  /// Web addMissingMembers: someone mentioned from outside the room is added before sending.
+  Future<void> _addMentionedToRoom(List<int> ids) async {
+    if (chatRoomIsDm(_room) || _members.isEmpty) return;
+    final inRoom = {for (final m in _members) '${m['user_id']}'};
+    final add = [for (final id in ids) if (!inRoom.contains('$id') && '$id' != _me) '$id'];
+    if (add.isEmpty) return;
+    for (final uid in add) {
+      try {
+        await _api.addChatRoomMember(_id, uid);
+      } catch (_) {}
+    }
+    try {
+      final m = await _api.getChatRoomMembers(_id);
+      if (mounted) setState(() => _members = m);
+    } catch (_) {}
+  }
+
   Future<void> _send(String text, Map<String, String> mentions, {List<Map<String, dynamic>>? attachments}) async {
     if (text.trim().isEmpty && (attachments == null || attachments.isEmpty)) return;
     setState(() => _sending = true);
@@ -535,7 +559,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _noMarkRead = false;
         if (_hasNewer) await _toLatest();
         if (!mounted) return;
-        final enc = chatEncodeMentions(text, mentions);
+        final enc = _encodeMentions(text, mentions);
+        await _addMentionedToRoom(enc.ids);
+        if (!mounted) return;
         final reply = _replyTo;
         // Shows at once (clock); the server copy replaces it. On failure it
         // stays with "ส่งไม่สำเร็จ · ลองใหม่" instead of losing the text.
@@ -692,7 +718,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<bool> _schedule(String text, Map<String, String> mentions) async {
     final at = await showChatWhenSheet(context, title: 'ตั้งเวลาส่ง', subtitle: text);
     if (at == null || !mounted) return false;
-    final enc = chatEncodeMentions(text, mentions);
+    final enc = _encodeMentions(text, mentions);
+    await _addMentionedToRoom(enc.ids);
     try {
       await _api.scheduleChatMessage(
         _id,
@@ -828,8 +855,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               _editing = m;
               _replyTo = null;
             });
-            _controller.text = text;
-            _controller.selection = TextSelection.collapsed(offset: text.length);
+            // the rich editor loads the stored mrkdwn (formatting, @[id:name] chips);
+            // old HTML bodies are edited as plain text
+            final raw = '${m['body'] ?? ''}';
+            final editText = RegExp(r'<(p|div|br|span|strong|em|b|i|a|ul|ol|li)\b', caseSensitive: false).hasMatch(raw) ? text : raw;
+            _controller.text = editText;
+            _controller.selection = TextSelection.collapsed(offset: editText.length);
           case ChatActionKind.delete:
             if (!await confirmChatDelete(context)) return;
             try {
@@ -1465,6 +1496,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           onSlash: _v4 ? _slash : null,
           onDraftChanged: _v4 ? _syncDraft : null,
           remoteDraft: _v4 ? _remoteDraft : null,
+          richText: true,
+          broadcasts: !chatRoomIsDm(_room) && _room['room_type']?.toString() != 'mpim',
+          searchUsers: (q) => _api.getUsers(q: q, limit: 20),
+          selfId: _me,
         ),
       ]),
     );

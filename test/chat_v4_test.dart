@@ -17,6 +17,7 @@ import 'package:nextx_mobile/services/chat_presence.dart';
 import 'package:nextx_mobile/widgets/nx_scroll_scaffold.dart';
 
 import 'support/fake_api.dart';
+import 'support/chat_input.dart';
 
 String _ago(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
 
@@ -169,7 +170,7 @@ void main() {
       final r = _replies();
       final a = FakeNextxAdapter(r);
       await _pump(tester, ChatRoomScreen(room: _room), a);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'ส่งตอนเช้านะ');
+      await enterChat(tester, 'ส่งตอนเช้านะ');
       await tester.pumpAndSettle();
       r['GET /api/chat/scheduled'] = {
         'list': [
@@ -187,7 +188,7 @@ void main() {
       final at = DateTime.parse(body['send_at'] as String);
       expect(at.difference(DateTime.now()).inMinutes, inInclusiveRange(58, 60));
       expect(a.callKeys, isNot(contains('POST /api/chat/rooms/2/messages')));
-      expect(tester.widget<TextField>(find.byKey(const ValueKey('chat-input'))).controller!.text, isEmpty);
+      expect(chatInputText(tester), isEmpty);
       expect(find.byKey(const ValueKey('chat-scheduled-strip')), findsOneWidget);
       expect(find.text('ตั้งเวลาส่งไว้ 1 ข้อความ'), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));
@@ -214,10 +215,10 @@ void main() {
     testWidgets('/ lists commands; /lead creates the record and posts its link', (tester) async {
       final a = FakeNextxAdapter(_replies());
       await _pump(tester, ChatRoomScreen(room: _room), a);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), '/');
+      await enterChat(tester, '/');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chat-slash-list')), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), '/le');
+      await enterChat(tester, '/le');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chat-slash-lead')), findsOneWidget);
       expect(find.byKey(const ValueKey('chat-slash-case')), findsNothing);
@@ -238,9 +239,9 @@ void main() {
       ]));
       await _pump(tester, ChatRoomScreen(room: _room), a);
       await _settle(tester);
-      expect(tester.widget<TextField>(find.byKey(const ValueKey('chat-input'))).controller!.text, 'ร่างจากคอม');
+      expect(chatInputText(tester), 'ร่างจากคอม');
       expect(a.callKeys, isNot(contains('PUT /api/chat/rooms/2/draft')), reason: 'loading the draft does not echo it back');
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'ร่างใหม่');
+      await enterChat(tester, 'ร่างใหม่');
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pump(const Duration(milliseconds: 1000));
       expect(_json(a, 'PUT', '/api/chat/rooms/2/draft')['body'], 'ร่างใหม่');
@@ -254,7 +255,7 @@ void main() {
     testWidgets('older servers: no schedule, slash or remind', (tester) async {
       final a = FakeNextxAdapter(_replies());
       await _pump(tester, ChatRoomScreen(room: _room), a, v4: false);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), '/');
+      await enterChat(tester, '/');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chat-slash-list')), findsNothing);
       await tester.longPress(find.text('ราคาใหม่ส่งลูกค้าแล้ว'));

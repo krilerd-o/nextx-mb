@@ -27,6 +27,7 @@ import 'package:nextx_mobile/services/chat_presence.dart';
 import 'package:nextx_mobile/widgets/nx_scroll_scaffold.dart';
 
 import 'support/fake_api.dart';
+import 'support/chat_input.dart';
 
 final _now = DateTime.now().toUtc();
 String _ago(Duration d) => _now.subtract(d).toIso8601String();
@@ -350,7 +351,7 @@ void main() {
     testWidgets('a message typed offline survives an app restart and goes out once with the same id', (tester) async {
       final a = FakeNextxAdapter(_base())..offline.add('POST /api/chat/rooms/2/messages');
       await _pump(tester, const ChatRoomScreen(room: _room), a);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), '[QA] ส่งตอนออฟไลน์');
+      await enterChat(tester, '[QA] ส่งตอนออฟไลน์');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-send')));
       await _frames(tester);
@@ -380,7 +381,7 @@ void main() {
         'POST /api/chat/rooms/2/messages': {'error_code': 'FORBIDDEN', 'message': 'ไม่มีสิทธิ์'},
       }, statusFor: {'POST /api/chat/rooms/2/messages': 403});
       await _pump(tester, const ChatRoomScreen(room: _room), a);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), '[QA] โดนปฏิเสธ');
+      await enterChat(tester, '[QA] โดนปฏิเสธ');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-send')));
       await _frames(tester);

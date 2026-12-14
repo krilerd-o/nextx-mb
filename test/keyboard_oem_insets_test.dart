@@ -15,6 +15,7 @@ import 'package:nextx_mobile/widgets/nx_list_toolbar.dart';
 import 'package:nextx_mobile/widgets/nx_scroll_scaffold.dart';
 
 import 'support/fake_api.dart';
+import 'package:flutter_quill/flutter_quill.dart' show QuillRawEditor, QuillRawEditorState;
 
 /// Some Android skins (seen on Huawei) report the soft keyboard differently:
 /// the inset arrives in steps and can drop to 0 for a frame, the navigation
@@ -130,11 +131,19 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 60));
       }
-      await tester.tap(find.byType(TextField).last);
+      // the room composer is the rich (Camp) editor
+      await tester.tap(find.byKey(const ValueKey('camp-editor')));
       await tester.pump();
-      final first = tester.state<EditableTextState>(find.byType(EditableText).last);
-      expect(first.widget.focusNode.hasFocus, isTrue);
-      await _expectKept(tester, e.value, first);
+      final first = tester.state<QuillRawEditorState>(find.byType(QuillRawEditor).last);
+      final focus = FocusManager.instance.primaryFocus;
+      expect(focus, isNotNull);
+      for (final s in e.value) {
+        await _apply(tester, s);
+        expect(tester.state<QuillRawEditorState>(find.byType(QuillRawEditor).last), same(first), reason: 'editor rebuilt at $s');
+        expect(FocusManager.instance.primaryFocus, same(focus), reason: 'focus lost at $s');
+        expect(tester.testTextInput.isVisible, isTrue, reason: 'keyboard hidden at $s');
+      }
+      await tester.pump(const Duration(seconds: 1));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });

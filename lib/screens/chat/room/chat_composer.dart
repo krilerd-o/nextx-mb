@@ -10,14 +10,18 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/camp_doc.dart';
+import '../../../core/camp_emoji_shortcodes.g.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/i18n.dart';
+import '../../../services/chat_presence.dart';
 import '../../../services/location_service.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_emoji_picker.dart';
 import '../../../core/app_theme.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
+import 'camp_editor.dart';
 import 'chat_attachments.dart' show ChatTicker;
 import 'chat_message_bubble.dart';
 import 'chat_rich.dart' show ChatComposerLinkPreview;
@@ -64,6 +68,10 @@ class ChatComposer extends StatefulWidget {
     this.onSlash,
     this.onDraftChanged,
     this.remoteDraft,
+    this.richText = false,
+    this.broadcasts = false,
+    this.searchUsers,
+    this.selfId,
   });
 
   final TextEditingController controller;
@@ -113,6 +121,19 @@ class ChatComposer extends StatefulWidget {
   /// The server's draft, used when this device has none.
   final Future<String?> Function()? remoteDraft;
 
+  /// Camp rich editor (like the web composer): formatting is shown while typing and
+  /// [controller] holds the stored mrkdwn (`*b*`, `[t](url)`, `@[id:name]`…).
+  final bool richText;
+
+  /// @here / @channel / @everyone in the mention list (channel rooms).
+  final bool broadcasts;
+
+  /// People outside the room for @mentions (few local matches → ask the server).
+  final Future<List<Map<String, dynamic>>> Function(String q)? searchUsers;
+
+  /// Me (left out of the mention list).
+  final String? selfId;
+
   @override
   State<ChatComposer> createState() => _ChatComposerState();
 }
@@ -142,16 +163,45 @@ class _ChatComposerState extends State<ChatComposer> {
 
   TextEditingController get _c => widget.controller;
 
+  CampEditorController? _rich;
+  var _syncing = false;
+  final Map<String, List<Map<String, dynamic>>> _remoteUsers = {};
+  Timer? _remoteWait;
+
   @override
   void initState() {
     super.initState();
     _c.addListener(_onChanged);
+    if (widget.richText) {
+      _rich = CampEditorController(text: _c.text)..addListener(_onRich);
+      _focus.addListener(_onFocus);
+    }
     _loadDraft();
+  }
+
+  void _onFocus() {
+    if (mounted) setState(() {});
+  }
+
+  /// editor → controller (the stored mrkdwn)
+  void _onRich() {
+    final md = _rich!.mrkdwn;
+    if (md != _c.text) {
+      _syncing = true;
+      _c.value = TextEditingValue(text: md, selection: TextSelection.collapsed(offset: md.length));
+      _syncing = false;
+    }
+    final t = _rich!.trigger;
+    if (t?.kind == 'user') _askServer(t!.query);
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _c.removeListener(_onChanged);
+    _rich?.removeListener(_onRich);
+    _rich?.dispose();
+    _remoteWait?.cancel();
     _linkWait?.cancel();
     _draftSave?.cancel();
     _saveDraftNow();
@@ -188,6 +238,8 @@ class _ChatComposerState extends State<ChatComposer> {
   }
 
   void _onChanged() {
+    final rich = _rich;
+    if (rich != null && !_syncing && _c.text != rich.mrkdwn) rich.mrkdwn = _c.text;
     _linkWait?.cancel();
     final link = widget.formatting ? chatLinks(_c.text).firstOrNull : null;
     if (link == null) {
@@ -202,7 +254,7 @@ class _ChatComposerState extends State<ChatComposer> {
     // @mention: the word being typed starts with @
     final sel = _c.selection;
     String? q;
-    if (sel.isValid && sel.isCollapsed) {
+    if (rich == null && sel.isValid && sel.isCollapsed) {
       final before = _c.text.substring(0, sel.baseOffset.clamp(0, _c.text.length));
       final m = RegExp(r'(^|\s)@([^\s@]{0,30})$').firstMatch(before);
       if (m != null) q = m[2];
@@ -275,10 +327,120 @@ class _ChatComposerState extends State<ChatComposer> {
     setState(() => _mentionQuery = null);
   }
 
+  // ---- rich editor (Camp) -------------------------------------------------
+
+  /// Few local matches → people from the whole organisation (web shouldAskServerForUsers).
+  void _askServer(String q) {
+    final search = widget.searchUsers;
+    final key = q.trim().toLowerCase();
+    if (search == null || key.length < 2 || _remoteUsers.containsKey(key)) return;
+    if (_localMatches(key).length >= 5) return;
+    _remoteWait?.cancel();
+    _remoteWait = Timer(const Duration(milliseconds: 250), () async {
+      try {
+        final list = await search(key);
+        if (mounted) setState(() => _remoteUsers[key] = list);
+      } catch (_) {
+        _remoteUsers[key] = const [];
+      }
+    });
+  }
+
+  static String _uid(Map<String, dynamic> u) => '${u['user_id'] ?? u['id']}';
+
+  int _score(Map<String, dynamic> u, String q) => [
+        campFuzzyScore(chatSenderName(u), q),
+        campFuzzyScore('${u['user_name'] ?? u['username'] ?? ''}', q),
+        campFuzzyScore('${u['email1'] ?? u['email'] ?? ''}', q),
+      ].reduce((a, b) => a > b ? a : b);
+
+  List<Map<String, dynamic>> _localMatches(String q) => [for (final u in widget.members) if (_score(u, q) > 0) u];
+
+  /// Web CampComposer @ list: room members first, then by match; up to 8; then @here / @channel / @everyone.
+  List<CampMentionItem> _mentionItems(String query) {
+    final q = query.toLowerCase();
+    final memberIds = {for (final m in widget.members) _uid(m)};
+    final seen = <String>{};
+    final people = <({Map<String, dynamic> u, int s, bool member})>[];
+    void add(Map<String, dynamic> u, bool member) {
+      final id = _uid(u);
+      if (id == 'null' || id.isEmpty || !seen.add(id)) return;
+      final sc = _score(u, q);
+      if (sc > 0) people.add((u: u, s: sc, member: member || memberIds.contains(id)));
+    }
+
+    for (final m in widget.members) {
+      add(m, true);
+    }
+    final remoteKey = _remoteUsers.keys.where((k) => q.startsWith(k) || k.startsWith(q)).toList()..sort((a, b) => b.length - a.length);
+    for (final k in remoteKey.take(1)) {
+      for (final u in _remoteUsers[k]!) {
+        if (_uid(u) == widget.selfId) continue;
+        add(u, false);
+      }
+    }
+    people.sort((a, b) {
+      final m = (b.member ? 1 : 0) - (a.member ? 1 : 0);
+      return m != 0 ? m : b.s - a.s;
+    });
+    return [
+      for (final p in people.take(8))
+        CampMentionItem.user(
+          id: _uid(p.u),
+          label: chatSenderName(p.u),
+          sub: '${p.u['user_name'] ?? p.u['email1'] ?? p.u['email'] ?? p.u['position'] ?? ''}',
+          member: p.member,
+        ),
+      if (widget.broadcasts)
+        for (final k in const ['here', 'channel', 'everyone'])
+          if (k.startsWith(q)) CampMentionItem.broadcast(k),
+    ];
+  }
+
+  /// :emoji list (web searchEmoji): shortcodes starting with the query first.
+  List<MapEntry<String, String>> _emojiItems(String q) {
+    final l = q.toLowerCase();
+    final starts = <MapEntry<String, String>>[], has = <MapEntry<String, String>>[];
+    for (final e in campEmojiShortcodes.entries) {
+      if (e.key.startsWith(l)) {
+        starts.add(e);
+      } else if (e.key.contains(l)) {
+        has.add(e);
+      }
+      if (starts.length >= 8) break;
+    }
+    return [...starts, ...has].take(8).toList();
+  }
+
+  void _pickRich(CampMentionItem item) {
+    final r = _rich!;
+    if (item.broadcast) {
+      r.insertBroadcast(item.id);
+    } else {
+      r.insertMention(item.id, item.label);
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _openLink() async {
+    final r = _rich;
+    if (r == null) return;
+    final ctx = r.linkContext();
+    final res = await showCampLinkSheet(context, text: ctx.text, href: ctx.href, editing: ctx.href.isNotEmpty);
+    if (res == null || !mounted) return;
+    if (res.href.isEmpty) {
+      r.removeLink();
+    } else {
+      r.applyLink(res.text, res.href);
+    }
+    _focus.requestFocus();
+  }
+
   Future<void> _send() async {
     final text = _c.text.trim();
     if (text.isEmpty || widget.sending) return;
-    final mentions = {for (final e in _mentions.entries) if (text.contains('@${e.key}')) e.key: e.value};
+    // rich editor: mentions are already @[id:name] tokens in the text
+    final mentions = _rich != null ? const <String, String>{} : {for (final e in _mentions.entries) if (text.contains('@${e.key}')) e.key: e.value};
     await widget.onSend(text, mentions);
     _mentions.clear();
     await _clearDraft();
@@ -301,7 +463,7 @@ class _ChatComposerState extends State<ChatComposer> {
       return;
     }
     HapticFeedback.mediumImpact();
-    final mentions = {for (final e in _mentions.entries) if (text.contains('@${e.key}')) e.key: e.value};
+    final mentions = _rich != null ? const <String, String>{} : {for (final e in _mentions.entries) if (text.contains('@${e.key}')) e.key: e.value};
     if (await go(text, mentions)) {
       _mentions.clear();
       _c.clear();
@@ -367,6 +529,11 @@ class _ChatComposerState extends State<ChatComposer> {
     }
     if (choice == 'schedule') return _schedule();
     if (choice == 'slash') {
+      if (_rich != null) {
+        _rich!.insertText('/');
+        _focus.requestFocus();
+        return;
+      }
       _c.text = '/';
       _c.selection = const TextSelection.collapsed(offset: 1);
       _focus.requestFocus();
@@ -401,7 +568,11 @@ class _ChatComposerState extends State<ChatComposer> {
   Future<void> _emoji() async {
     final e = await showNxEmojiPicker(context);
     if (e != null) {
-      _insert(e);
+      if (_rich != null) {
+        _rich!.insertText(e);
+      } else {
+        _insert(e);
+      }
       _focus.requestFocus();
     }
   }
@@ -468,6 +639,103 @@ class _ChatComposerState extends State<ChatComposer> {
 
   // ---- UI -----------------------------------------------------------------
 
+  /// Web `.camp-composer`: one box — format bar (T), the editor, then the foot row
+  /// (+ · T · emoji · @ · mic … send ⌄ schedule).
+  Widget _richBox(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final editing = widget.editing;
+    final hasText = _c.text.trim().isNotEmpty;
+    final accent = widget.accent;
+    final focused = _focus.hasFocus;
+    final border = accent?.withValues(alpha: 0.6) ?? cs.onSurface.withValues(alpha: focused ? 0.45 : 0.22);
+    final soft = dark ? cs.surfaceContainerHigh : const Color(0xFFF4F5F7);
+    const green = Color(0xFF289E6C); // web --cx-online #2bac76 mixed 92% with black
+    Widget tool(String key, IconData icon, String tip, VoidCallback? onTap, {bool on = false}) => IconButton(
+          key: ValueKey(key),
+          tooltip: tr(tip),
+          visualDensity: VisualDensity.compact,
+          style: IconButton.styleFrom(backgroundColor: on ? cs.primary.withValues(alpha: 0.12) : null, minimumSize: const Size(34, 34)),
+          icon: Icon(icon, size: 20, color: on ? cs.accentInk : cs.onSurfaceVariant),
+          onPressed: onTap,
+        );
+    final canSchedule = widget.onSchedule != null && editing == null;
+    final ready = hasText && !widget.sending;
+    final sendFg = ready ? Colors.white : cs.onSurfaceVariant.withValues(alpha: 0.6);
+    final send = GestureDetector(
+      key: const ValueKey('chat-send-wrap'),
+      onLongPress: canSchedule && !widget.sending ? _schedule : null,
+      child: Container(
+        height: 32,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(color: ready ? green : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Semantics(
+            label: canSchedule ? tr('ส่ง (กดค้างเพื่อตั้งเวลา)') : tr('ส่ง'),
+            button: true,
+            child: InkWell(
+              key: const ValueKey('chat-send'),
+              onTap: ready ? _send : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: widget.sending
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(editing != null ? NxI.check : NxI.paperPlaneTilt, size: 19, color: sendFg),
+              ),
+            ),
+          ),
+          if (canSchedule) ...[
+            Container(width: 1, color: ready ? Colors.white.withValues(alpha: 0.4) : cs.outlineVariant),
+            InkWell(
+              key: const ValueKey('chat-schedule'),
+              onTap: widget.sending ? null : _schedule,
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Icon(NxI.caretDown, size: 16, color: sendFg)),
+            ),
+          ],
+        ]),
+      ),
+    );
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: accent != null ? Color.alphaBlend(accent.withValues(alpha: dark ? 0.14 : 0.08), cs.surface) : cs.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: border),
+        boxShadow: focused ? [BoxShadow(color: cs.onSurface.withValues(alpha: 0.12), spreadRadius: 1)] : null,
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_showFormat) ColoredBox(color: soft, child: CampFormatBar(controller: _rich!, onLink: _openLink)),
+        KeyedSubtree(
+          key: const ValueKey('chat-input'),
+          child: CampEditor(
+            controller: _rich!,
+            focusNode: _focus,
+            placeholder: tr(widget.hintText ?? 'พิมพ์ข้อความ…'),
+            onLink: _openLink,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 6, 6),
+          child: Row(children: [
+            tool('chat-plus', NxI.plus, 'แนบ', widget.sending || editing != null ? null : _plus),
+            if (widget.formatting) tool('chat-format', NxI.textT, 'จัดรูปแบบ', () => setState(() => _showFormat = !_showFormat), on: _showFormat),
+            tool('chat-emoji', NxI.smiley, 'อิโมจิ', _emoji),
+            tool('chat-at', NxI.at, 'กล่าวถึง', () {
+              _rich!.insertText(_c.text.isEmpty || _c.text.endsWith(' ') || _c.text.endsWith('\n') ? '@' : ' @');
+              _focus.requestFocus();
+            }),
+            if (editing == null) tool('chat-mic', NxI.microphone, 'อัดข้อความเสียง', widget.sending ? null : _startVoice),
+            ...widget.extraTools,
+            const Spacer(),
+            send,
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Widget _bar({required IconData icon, required String title, required String body, required VoidCallback onClose}) {
     final cs = Theme.of(context).colorScheme;
     return Container(
@@ -495,13 +763,88 @@ class _ChatComposerState extends State<ChatComposer> {
     final reply = widget.replyTo;
     final editing = widget.editing;
     final q = _mentionQuery?.toLowerCase();
-    final mentionList = q == null
+    final mentionList = q == null || _rich != null
         ? const <Map<String, dynamic>>[]
         : widget.members.where((u) => chatSenderName(u).toLowerCase().contains(q)).take(6).toList();
+    final trig = _rich?.trigger;
+    final richMentions = trig?.kind == 'user' ? _mentionItems(trig!.query) : const <CampMentionItem>[];
+    final richEmoji = trig?.kind == 'emoji' ? _emojiItems(trig!.query) : const <MapEntry<String, String>>[];
     final slashList = widget.onSlash == null || editing != null ? const <ChatSlashCommand>[] : chatSlashMatches(_c.text);
+
+    Widget popup(String key, List<Widget> rows, {double maxHeight = 260}) => Container(
+          key: ValueKey(key),
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          margin: const EdgeInsets.symmetric(horizontal: 12),
+          child: Material(
+            color: cs.surfaceContainerHigh,
+            elevation: 6,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 4), children: rows),
+          ),
+        );
 
     return Column(mainAxisSize: MainAxisSize.min, children: [
       ?widget.above,
+      if (richMentions.isNotEmpty)
+        popup('chat-mention-list', [
+          for (final it in richMentions)
+            ListTile(
+              dense: true,
+              key: ValueKey('chat-mention-${it.id}'),
+              leading: it.broadcast
+                  ? CircleAvatar(radius: 15, backgroundColor: const Color(0xFFE8B42A).withValues(alpha: 0.25), child: const Icon(NxI.megaphone, size: 16))
+                  : SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: Stack(clipBehavior: Clip.none, children: [
+                        NxAvatar(label: it.label, size: 30, imageUrl: nxUserPhotos[it.id]),
+                        if (ChatPresence.instance.isOnline(it.id))
+                          Positioned(
+                            right: -1,
+                            bottom: -1,
+                            child: Container(
+                              key: ValueKey('chat-mention-online-${it.id}'),
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(color: const Color(0xFF22C55E), shape: BoxShape.circle, border: Border.all(color: cs.surfaceContainerHigh, width: 2)),
+                            ),
+                          ),
+                      ]),
+                    ),
+              title: Row(children: [
+                Flexible(child: Text(it.broadcast ? '@${it.id}' : it.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                if (!it.broadcast && !it.member) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    key: ValueKey('chat-mention-outside-${it.id}'),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(color: cs.tertiaryContainer, borderRadius: BorderRadius.circular(6)),
+                    child: Text(tr('ไม่อยู่ในห้อง'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onTertiaryContainer)),
+                  ),
+                ],
+              ]),
+              subtitle: () {
+                final sub = it.broadcast ? tr(it.id == 'here' ? 'แจ้งเตือนคนที่ออนไลน์ในห้องนี้' : 'แจ้งเตือนทุกคนในห้องนี้') : it.sub;
+                return sub.isEmpty ? null : Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis);
+              }(),
+              onTap: () => _pickRich(it),
+            ),
+        ]),
+      if (richEmoji.isNotEmpty)
+        popup('chat-emoji-list', [
+          for (final e in richEmoji)
+            ListTile(
+              dense: true,
+              key: ValueKey('chat-emoji-${e.key}'),
+              leading: Text(e.value, style: const TextStyle(fontSize: 20)),
+              title: Text(':${e.key}:'),
+              onTap: () {
+                _rich!.insertEmojiForTrigger(e.value);
+                _focus.requestFocus();
+              },
+            ),
+        ]),
       if (mentionList.isNotEmpty)
         Container(
           key: const ValueKey('chat-mention-list'),
@@ -565,7 +908,7 @@ class _ChatComposerState extends State<ChatComposer> {
       if (widget.formatting && editing == null && !_recording)
         if (_previewLink != null && _previewLink != _hiddenLink && chatLinks(_c.text).firstOrNull == _previewLink)
           ChatComposerLinkPreview(key: ValueKey('link-$_previewLink'), url: _previewLink!, onClose: () => setState(() => _hiddenLink = _previewLink)),
-      if (_showFormat && !_recording)
+      if (_showFormat && !_recording && _rich == null)
         SizedBox(
           height: 40,
           child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8), children: [
@@ -586,7 +929,9 @@ class _ChatComposerState extends State<ChatComposer> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(4, 6, 8, 8),
-          child: _recording
+          child: _rich != null && !_recording
+              ? _richBox(context)
+              : _recording
               ? Row(key: const ValueKey('chat-recording'), children: [
                   IconButton(tooltip: tr('ยกเลิก'), icon: Icon(NxI.trash, color: cs.error), onPressed: () => _stopVoice(send: false)),
                   Container(width: 10, height: 10, decoration: BoxDecoration(color: cs.error, shape: BoxShape.circle)),
@@ -750,4 +1095,19 @@ class ChatAlsoSendToggle extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A row of the Camp @ list: a person (member or not) or @here / @channel / @everyone.
+class CampMentionItem {
+  const CampMentionItem.user({required this.id, required this.label, this.sub = '', this.member = true}) : broadcast = false;
+  const CampMentionItem.broadcast(this.id)
+      : label = '@$id',
+        sub = '',
+        member = true,
+        broadcast = true;
+  final String id;
+  final String label;
+  final String sub;
+  final bool member;
+  final bool broadcast;
 }
