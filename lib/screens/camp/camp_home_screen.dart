@@ -6,6 +6,7 @@ import 'camp_room_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/chat_blocks.dart' show chatRememberRooms;
+import '../../core/ai_switch.dart';
 import '../../core/app_config.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_list_filter.dart';
@@ -192,7 +193,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
       }).catchError((_) {});
     }
     _api.getCommAiSettings().then((s) {
-      if (mounted) setState(() => _aiOk = s['available'] == true);
+      if (mounted) setState(() => _aiOk = s['available'] == true && aiOnNow(context));
     }).catchError((_) {});
   }
 

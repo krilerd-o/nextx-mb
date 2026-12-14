@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/ai_fill.dart';
+import '../core/ai_switch.dart';
 import '../core/i18n.dart';
 import '../services/api_client.dart' show formatApiError;
 import '../services/nx_speech.dart';
@@ -38,7 +39,9 @@ class _AiFillBoxState extends State<AiFillBox> {
     super.initState();
     _text.addListener(() => setState(() {}));
     if (widget.autoRun && (widget.initialText ?? '').trim().isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && aiOnNow(context)) _run();
+      });
     }
   }
 
@@ -101,6 +104,8 @@ class _AiFillBoxState extends State<AiFillBox> {
 
   @override
   Widget build(BuildContext context) {
+    // Business AI switch off → no "ไอแซคกรอกให้" box anywhere.
+    if (!aiOnOf(context)) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     return Container(

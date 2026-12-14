@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../widgets/nx_notification_view.dart' show notifCategory;
 import '../core/omni/omni.dart';
 import '../core/app_config.dart';
 import 'api_client.dart';
@@ -184,10 +185,13 @@ Future<void> onForegroundPush(
   required bool hasNotification,
   bool? ios,
   String? currentBusinessId,
+  bool aiEnabled = true,
   Future<void> Function()? show,
 }) async {
   // Calls in the foreground come over the socket (in-app call screen) — no notification.
   if (isCallPush(data)) return;
+  // Business switched AI off: the server stops AI pushes; one already in flight is dropped here too.
+  if (!aiEnabled && notifCategory(data) == 'ai') return;
   UnreadNotifications.instance.onPush(data, currentBusinessId: currentBusinessId);
   if (isPushForOpenChat(data)) return;
   final isIos = ios ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
@@ -238,6 +242,7 @@ Future<void> _initFirebasePush() async {
         Map<String, dynamic>.from(message.data),
         hasNotification: message.notification != null,
         currentBusinessId: DevicePushService.instance._boundConfig?.session.businessId,
+        aiEnabled: DevicePushService.instance._boundConfig?.session.aiEnabled ?? true,
         show: () => _showForegroundNotification(message),
       );
     });

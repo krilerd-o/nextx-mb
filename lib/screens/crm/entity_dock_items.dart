@@ -207,7 +207,7 @@ extension _EntityDock on _EntityDetailScreenState {
       if (withEdit && edit != null) NxDockItem('edit', NxI.pencilSimple, 'แก้ไข', () => _openEdit(context), moreOnly: true),
       if (canEdit) NxDockItem('duplicate', NxI.copySimple, 'ทำซ้ำ', _duplicate, moreOnly: true),
       NxDockItem('share', NxI.shareNetwork, 'แชร์ลิงก์', _shareLink, moreOnly: true),
-      NxDockItem('ask', NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: m, id: _id, title: title)), moreOnly: true),
+      if (aiOnNow(context)) NxDockItem('ask', NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: m, id: _id, title: title)), moreOnly: true),
       if (perms.canDelete) NxDockItem('delete', NxI.trash, 'ลบ', _confirmDelete, danger: true),
     ];
 
@@ -424,7 +424,7 @@ extension _EntityDock on _EntityDetailScreenState {
           ?mapItem,
           if (canEdit && _catalog.isNotEmpty) NxDockItem('tags', NxI.tag, 'แท็ก', _pickTags, moreOnly: true),
           NxDockItem('share', NxI.shareNetwork, 'แชร์ลิงก์', _shareLink, moreOnly: true),
-          NxDockItem('ask', NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: m, id: _id, title: title)), moreOnly: true),
+          if (aiOnNow(context)) NxDockItem('ask', NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: m, id: _id, title: title)), moreOnly: true),
           if (perms.canDelete) NxDockItem('delete', NxI.trash, 'ลบ', _confirmDelete, danger: true),
         ];
     }

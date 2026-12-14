@@ -56,7 +56,7 @@ class _HomeOngoingCardState extends State<HomeOngoingCard> with ReloadOnBusiness
 
   bool get _minutesAllowed {
     final s = context.read<AppConfig>().session;
-    return s.isSuperadmin || s.canAccess('ai-minute-meeting');
+    return s.canAccess('ai-minute-meeting');
   }
 
   @override

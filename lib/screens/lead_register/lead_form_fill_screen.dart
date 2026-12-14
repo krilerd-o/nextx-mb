@@ -18,6 +18,7 @@ import '../../widgets/fields/nx_form_field.dart';
 import '../../widgets/nx_app_header.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_icons.dart';
+import '../../core/ai_switch.dart';
 import '../crm/card_scan/card_capture_screen.dart';
 import '../crm/card_scan/card_ocr.dart';
 import '../crm/card_scan/card_scan_models.dart';
@@ -513,6 +514,8 @@ class _LeadFormFillScreenState extends State<LeadFormFillScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(f.name, style: (big ? theme.textTheme.headlineMedium : theme.textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w700)),
             if (f.description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(f.description, style: theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor))),
+            // AI card reading — hidden while the business has AI switched off.
+            if (aiOnOf(context)) ...[
             const SizedBox(height: 14),
             FilledButton.tonalIcon(
               onPressed: _scanning ? null : _scanCard,
@@ -520,6 +523,7 @@ class _LeadFormFillScreenState extends State<LeadFormFillScreen> {
               icon: _scanning ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(NxI.scanLine, size: 18),
               label: Text(_scanning ? tr('ไอแซคกำลังอ่านนามบัตร…') : tr('สแกนนามบัตร (AI) เติมข้อมูลอัตโนมัติ')),
             ),
+            ],
           ]),
         ),
       ]),

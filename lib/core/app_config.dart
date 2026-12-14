@@ -57,6 +57,7 @@ const String _keyDisplayName = 'session_display_name';
 const String _keyPackageCode = 'session_package_code';
 const String _keyMenuKeys = 'session_menu_keys';
 const String _keyRoleMenuKeys = 'session_role_menu_keys';
+const String _keyAiEnabled = 'session_ai_enabled';
 
 /// Socket event NEXTX sends when what this user may see changed.
 const String kPermissionsChangedEvent = 'permissions:changed';
@@ -678,6 +679,7 @@ class AppConfig extends ChangeNotifier {
       menuKeys: menus,
       menusLoaded: menus != null,
       roleMenuKeys: roleMenus,
+      aiEnabled: prefs.getBool(_keyAiEnabled) ?? true,
     );
     _api.attachSession(
       baseUrl: _apiBaseUrl,
@@ -1401,6 +1403,8 @@ class AppConfig extends ChangeNotifier {
     }
     final roleKeys = allowed is List && allowed.isNotEmpty ? allowed.map((e) => e.toString()).toList() : null;
     await prefs.setString(_keyRoleMenuKeys, roleKeys?.join(',') ?? '');
+    final aiEnabled = meAiEnabled(me);
+    await prefs.setBool(_keyAiEnabled, aiEnabled);
     final display = _displayFromUser(user, email ?? '');
     await prefs.setString(_keyDisplayName, display);
     _session = _session.copyWith(
@@ -1418,6 +1422,7 @@ class AppConfig extends ChangeNotifier {
       businessRole: me['role']?.toString(),
       roleMenuKeys: roleKeys,
       clearRoleMenus: roleKeys == null,
+      aiEnabled: aiEnabled,
     );
     // New device: take the roles / tabs saved on the account (feature `prefs_mobile`).
     final remote = ShellTabsConfig.fromServer(user?['mobile_shell']);
@@ -2530,3 +2535,13 @@ class AppConfig extends ChangeNotifier {
 /// True when the last session refresh is older than [minGap] (or never ran).
 bool shouldRefreshSession(DateTime? last, DateTime now, Duration minGap) =>
     last == null || now.difference(last) >= minGap;
+
+/// `/api/me` → business AI switch (`ai_enabled` or `business.ai_enabled`). Missing (older server) = on.
+bool meAiEnabled(Map<String, dynamic> me) {
+  bool? read(Object? v) => v == null ? null : !(v == false || v == 0 || v == '0' || v == 'false');
+  final top = read(me['ai_enabled']);
+  if (top != null) return top;
+  final b = me['business'];
+  if (b is Map) return read(b['ai_enabled']) ?? true;
+  return true;
+}

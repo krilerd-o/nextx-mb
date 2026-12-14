@@ -16,7 +16,20 @@ class SessionState {
     this.menusLoaded = false,
     this.businessRole,
     this.roleMenuKeys,
+    this.aiEnabled = true,
   });
+
+  /// Menu keys of AI features — hidden for everyone (superadmin too) while the business has AI off.
+  static const aiMenuKeys = <String>{
+    'ai-assistant',
+    'isaac-notebook',
+    'ai-minute-meeting',
+    'ai-minute-auto',
+    'isaac-ai-agent',
+    'isaac-social-watch',
+    'comm-ai-history',
+    'comm-ai-insights',
+  };
 
   final String? accessToken;
   final String? userId;
@@ -35,6 +48,10 @@ class SessionState {
   /// Menus ticked on the user's role in this business (`/api/me` → `allowed_menu_keys`); `null` = the role
   /// does not restrict menus. The AI Assistant / Notebook follow this (not the Package), like the web.
   final List<String>? roleMenuKeys;
+
+  /// Business-wide AI switch (Settings → AI on the web; `/api/me` → `ai_enabled`). Older servers do not
+  /// send it → on. Off hides every AI entry point in the app and drops AI notifications.
+  final bool aiEnabled;
 
   /// Role permission for features without a Package menu of their own (owner / admin always pass).
   bool roleAllows(List<String> keys) {
@@ -60,6 +77,7 @@ class SessionState {
   /// the business has no Package, and the role does not restrict menus) means unrestricted — the
   /// web shows every menu then. An empty list means nothing is allowed.
   bool canAccess(String menuKey) {
+    if (!aiEnabled && aiMenuKeys.contains(menuKey)) return false;
     if (isSuperadmin) return true;
     if (!menusLoaded) return false;
     final keys = menuKeys;
@@ -81,6 +99,7 @@ class SessionState {
     bool? menusLoaded,
     String? businessRole,
     List<String>? roleMenuKeys,
+    bool? aiEnabled,
     bool clearRoleMenus = false,
     bool clearToken = false,
     bool clearBusiness = false,
@@ -99,6 +118,7 @@ class SessionState {
       menusLoaded: menusLoaded ?? this.menusLoaded,
       businessRole: clearBusiness ? null : (businessRole ?? this.businessRole),
       roleMenuKeys: clearBusiness || clearRoleMenus ? null : (roleMenuKeys ?? this.roleMenuKeys),
+      aiEnabled: aiEnabled ?? (clearBusiness ? true : this.aiEnabled),
     );
   }
 }

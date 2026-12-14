@@ -53,7 +53,7 @@ bool aiCanCreate(BuildContext context, String module) {
 /// Can this user open [location] from a slash command (the page's own menu permission)?
 bool aiCanOpen(BuildContext context, String location) {
   final session = context.read<AppConfig>().session;
-  if (location.startsWith('/ai-minutes')) return session.isSuperadmin || session.canAccess('ai-minute-meeting');
+  if (location.startsWith('/ai-minutes')) return session.canAccess('ai-minute-meeting');
   return true;
 }
 

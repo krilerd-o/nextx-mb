@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/ai_switch.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_page_route.dart';
 import 'call_summary_screen.dart';
@@ -12,6 +13,8 @@ class CallSummaryBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Business AI switch off → no ISAAC call summary in the chat.
+    if (!aiOnOf(context)) return const SizedBox.shrink();
     final meta = message['call'] is Map ? Map<String, dynamic>.from(message['call'] as Map) : const <String, dynamic>{};
     final headline = '${meta['headline'] ?? message['body'] ?? ''}'.replaceFirst(RegExp(r'^✨\s*สรุปการสนทนา:\s*'), '');
     final video = meta['media'] == 'video';

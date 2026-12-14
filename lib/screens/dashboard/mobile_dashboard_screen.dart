@@ -877,7 +877,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
         const _QuickAction(NxI.envelope, 'เมล', AppRoutes.mail),
       if (aiAllowed) const _QuickAction(NxI.robot, 'AI', AppRoutes.aiChat),
       // AI Minute Meeting: straight to "บันทึก / อัปโหลด / เปิดห้อง".
-      if (session.isSuperadmin || session.canAccess('ai-minute-meeting'))
+      if (session.canAccess('ai-minute-meeting'))
         const _QuickAction(NxI.microphone, 'ประชุม', '${AppRoutes.aiMinutes}?do=commands'),
     ];
 
