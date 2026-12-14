@@ -2963,10 +2963,25 @@ class ApiClient {
   }
 
   /// Activity: mentions, replies in my threads, reactions on my messages (`chat_v3`).
-  Future<List<Map<String, dynamic>>> getChatActivity({int limit = 40, String? before}) async {
-    final env = await _send('GET', '/api/chat/activity', query: {'limit': '$limit', if (before != null) 'before': before});
+  /// [includeDm]: also direct messages to me (`type: dm`, Camp Activity tab).
+  /// Items carry `key` and `unread` on servers that support per-item read.
+  Future<List<Map<String, dynamic>>> getChatActivity({int limit = 40, String? before, bool includeDm = false}) async {
+    final env = await _send('GET', '/api/chat/activity', query: {'limit': '$limit', if (before != null) 'before': before, if (includeDm) 'include': 'dm'});
     return extractMapList(env['data']);
   }
+
+  /// Mark activity items read one by one (keys from [getChatActivity]).
+  Future<void> markChatActivityRead(List<String> keys) async {
+    await _send('POST', '/api/chat/activity/read', data: {'keys': keys});
+  }
+
+  /// Everything in the activity feed is seen.
+  Future<void> markChatActivitySeen() async {
+    await _send('POST', '/api/chat/activity/seen');
+  }
+
+  /// Camp badges: `{threads_unread, activity_unread, activity_last_seen_at}`.
+  Future<Map<String, dynamic>> getChatBadges() async => _dataMap(await _send('GET', '/api/chat/badges'));
 
   /// Threads I took part in: `[{room_id, thread_root_id, last_activity_at, root_message}]`.
   Future<List<Map<String, dynamic>>> getMyChatThreads({int limit = 30}) async {
@@ -3438,10 +3453,12 @@ class ApiClient {
   }
 
   /// My per-room settings: muted, notify level (`all` / `mentions` / `none`).
-  Future<Map<String, dynamic>> setChatRoomPrefs(String roomId, {bool? muted, String? notifyLevel}) async =>
+  /// [hidden]: close a direct message (Slack "ปิดการสนทนา"); a new message opens it again.
+  Future<Map<String, dynamic>> setChatRoomPrefs(String roomId, {bool? muted, String? notifyLevel, bool? hidden}) async =>
       _dataMap(await _send('PATCH', '/api/chat/rooms/$roomId/me', data: {
         'muted': ?muted,
         'notify_level': ?notifyLevel,
+        'hidden': ?hidden,
       }));
 
   /// Mark unread from [messageId] on → `{room_id, last_read_message_id, unread_count}`.
