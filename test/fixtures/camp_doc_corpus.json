@@ -840,13 +840,170 @@
       "content": [
        {
         "type": "text",
-        "text": "<mailto:a@b.com|อีเมล>"
+        "text": "อีเมล",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:a@b.com"
+          }
+         }
+        ]
        }
       ]
      }
     ]
    },
-   "back": "<mailto:a@b.com|อีเมล>"
+   "back": "[อีเมล](mailto:a@b.com)"
+  },
+  {
+   "input": "ติดต่อ sales@moai-crm.com หรือ a.b+c@sub.example.co.th ได้เลย",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ติดต่อ "
+       },
+       {
+        "type": "text",
+        "text": "sales@moai-crm.com",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:sales@moai-crm.com"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " หรือ "
+       },
+       {
+        "type": "text",
+        "text": "a.b+c@sub.example.co.th",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:a.b+c@sub.example.co.th"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " ได้เลย"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ติดต่อ sales@moai-crm.com หรือ a.b+c@sub.example.co.th ได้เลย"
+  },
+  {
+   "input": "[a@b.com](mailto:a@b.com) และ <mailto:x@y.io>",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "a@b.com",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:a@b.com"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " และ "
+       },
+       {
+        "type": "text",
+        "text": "x@y.io",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:x@y.io"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "a@b.com และ x@y.io"
+  },
+  {
+   "input": "อีเมล test@ex.com. ส่งแล้ว @[3:สมชาย] ดู https://ex.com/a@b",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "อีเมล "
+       },
+       {
+        "type": "text",
+        "text": "test@ex.com",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:test@ex.com"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": ". ส่งแล้ว "
+       },
+       {
+        "type": "campMention",
+        "attrs": {
+         "id": "3",
+         "name": "สมชาย"
+        }
+       },
+       {
+        "type": "text",
+        "text": " ดู "
+       },
+       {
+        "type": "text",
+        "text": "https://ex.com/a@b",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://ex.com/a@b"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "อีเมล test@ex.com. ส่งแล้ว @[3:สมชาย] ดู https://ex.com/a@b"
   },
   {
    "input": "@[7:Atthaphon Poosadet] ช่วยดูหน่อย",
@@ -978,7 +1135,19 @@
       "content": [
        {
         "type": "text",
-        "text": "email@here.com ไม่ใช่ mention"
+        "text": "email@here.com",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:email@here.com"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " ไม่ใช่ mention"
        }
       ]
      }
@@ -2959,13 +3128,71 @@
       "content": [
        {
         "type": "text",
-        "text": "a@b.com and x@here"
+        "text": "a@b.com",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:a@b.com"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " and x@here"
        }
       ]
      }
     ]
    },
    "back": "a@b.com and x@here"
+  },
+  {
+   "input": "mail [a@b.com](mailto:a@b.com) and <mailto:c@d.co|อีเมล>",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "mail "
+       },
+       {
+        "type": "text",
+        "text": "a@b.com",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:a@b.com"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " and "
+       },
+       {
+        "type": "text",
+        "text": "อีเมล",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "mailto:c@d.co"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "mail a@b.com and [อีเมล](mailto:c@d.co)"
   },
   {
    "input": "งานแร*ก สำคัญ* และ_ด่วน_",

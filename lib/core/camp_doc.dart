@@ -53,6 +53,8 @@ String _inlineToMrkdwn(List content) {
           out = out.substring(0, e.start) + inner;
         } else if (inner == href || inner == href.replaceFirst(RegExp(r'^https?://'), '')) {
           out = out.substring(0, e.start) + href;
+        } else if (RegExp(r'^mailto:', caseSensitive: false).hasMatch(href) && inner == href.substring(7)) {
+          out = out.substring(0, e.start) + inner; // e-mail stays bare; the viewer links it
         } else {
           out += ']($href)';
         }
@@ -194,6 +196,8 @@ String campDocToMrkdwn(Map? doc) {
 // ── mrkdwn → document ──
 
 final _urlRe = RegExp(r'''https?://[^\s<>"]+[^\s<>".,;:!?)\]'"]''');
+// bare e-mail (web EMAIL_RE) → mailto: link mark
+final _urlOrEmailRe = RegExp('''${_urlRe.pattern}|(?<![\\w.%+\\-@/])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}(?![\\w-])''');
 final _broadcastRe = RegExp(r'(^|[\s(])@(here|channel|everyone)(?![\w-])');
 
 CampDocNode? _textNode(String text, List<Map>? marks) {
@@ -214,9 +218,9 @@ void _pushText(List<CampDocNode?> out, String text, List<Map>? marks) {
   var last = 0;
   final pieces = <({String t, String? href})>[];
   if (!hasLink && !hasCode) {
-    for (final m in _urlRe.allMatches(text)) {
+    for (final m in _urlOrEmailRe.allMatches(text)) {
       if (m.start > last) pieces.add((t: text.substring(last, m.start), href: null));
-      pieces.add((t: m[0]!, href: m[0]!));
+      pieces.add((t: m[0]!, href: RegExp(r'^https?:', caseSensitive: false).hasMatch(m[0]!) ? m[0]! : 'mailto:${m[0]!}'));
       last = m.end;
     }
   }
@@ -273,7 +277,7 @@ void _parseEmphasis(String text, List<Map> marks, List<CampDocNode?> out) {
   _parseEmphasis(text.substring(best.end), marks, out);
 }
 
-final _inlineRe = RegExp(r'@\[(\d+):((?:[^[\]]|\[[^[\]]*\])+)\]|`([^`\n]+)`|\[([^\]\n]+)\]\((https?://[^\s)]+)\)|<(https?://[^|>\s]+)(?:\|([^>\n]+))?>');
+final _inlineRe = RegExp(r'@\[(\d+):((?:[^[\]]|\[[^[\]]*\])+)\]|`([^`\n]+)`|\[([^\]\n]+)\]\(((?:https?://|mailto:)[^\s)]+)\)|<((?:https?://|mailto:)[^|>\s]+)(?:\|([^>\n]+))?>');
 
 /// One mrkdwn line → inline nodes.
 List<CampDocNode> campParseInline(String? line, [List<Map> marks = const []]) {
@@ -295,7 +299,7 @@ List<CampDocNode> campParseInline(String? line, [List<Map> marks = const []]) {
         {'type': 'link', 'attrs': {'href': m[5]}},
       ], out);
     } else {
-      _parseEmphasis(m[7] ?? m[6]!, [
+      _parseEmphasis(m[7] ?? m[6]!.replaceFirst(RegExp(r'^mailto:', caseSensitive: false), ''), [
         ...marks,
         {'type': 'link', 'attrs': {'href': m[6]}},
       ], out);
@@ -604,4 +608,16 @@ String? campVscodeLanguage(String? raw) {
   }
   if (!campLooksLikeCode(code)) return null;
   return (code: code, language: campGuessLanguage(code));
+}
+
+
+/// Href for a word typed in the composer (autolink on space), or null:
+/// `https://…` stays, `www.…` gets https://, an e-mail gets mailto: (same as the web composer).
+String? campAutoLinkHref(String word) {
+  final w = word.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
+  if (w != word) return null; // trailing punctuation: leave as typed
+  if (RegExp(r'^https?://[^\s<>"]+\.[^\s<>"]+$', caseSensitive: false).hasMatch(w)) return w;
+  if (RegExp(r'^www\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:/[^\s<>"]*)?$', caseSensitive: false).hasMatch(w)) return 'https://$w';
+  if (RegExp(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$').hasMatch(w)) return 'mailto:$w';
+  return null;
 }

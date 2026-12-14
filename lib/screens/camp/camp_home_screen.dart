@@ -78,6 +78,8 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
   int _drafts = 0;
   List<Map<String, dynamic>> _people = const [];
   List<Map<String, dynamic>> _canvases = const [];
+  // superadmin: channels of this business I have not joined ("ทุกห้อง (Super Admin)")
+  List<Map<String, dynamic>> _overseen = const [];
   final Map<String, Map<String, dynamic>> _overrides = {};
   // custom sections + which sections show all rooms (shared with the web sidebar)
   CampSidebarConfig? _cfg;
@@ -150,6 +152,11 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
     _api.listMyCanvases().then((c) {
       if (mounted) setState(() => _canvases = c);
     }).catchError((_) {});
+    if (context.read<AppConfig>().session.isSuperadmin) {
+      _api.getOverseeChatRooms().then((l) {
+        if (mounted) setState(() => _overseen = l);
+      }).catchError((_) {});
+    }
     CampDraftsScreen.load(scope)
         .then((d) {
           if (mounted) setState(() => _drafts = d.length);
@@ -939,6 +946,13 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
     );
   }
 
+  /// Overseen channels minus any I have joined since the list loaded.
+  List<Map<String, dynamic>> _overseenRooms(List<Map<String, dynamic>> mine) {
+    if (_overseen.isEmpty) return const [];
+    final ids = {for (final r in mine) '${r['id']}'};
+    return [for (final r in _overseen) if (!ids.contains('${r['id']}')) r];
+  }
+
   Widget _list(List<Map<String, dynamic>> all) {
     final cs = Theme.of(context).colorScheme;
     final sorted = chatSortRooms(all);
@@ -970,6 +984,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
             _actionRow('camp-create-row', NxI.plus, 'สร้างช่องใหม่', _newChannel),
           ],
         ),
+        if (_overseenRooms(all).isNotEmpty) _section('oversee', 'ทุกห้อง (Super Admin)', _overseenRooms(all)),
         if (_v3) _actionRow('camp-new-section', NxI.folderPlus, 'สร้างหมวดหมู่ใหม่', () => _sectionForm()),
       ]);
     } else if (_view == CampView.all) {
@@ -1007,6 +1022,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
             _actionRow('camp-create-row', NxI.plus, 'สร้างช่องใหม่', _newChannel),
           ],
         ),
+        if (_overseenRooms(all).isNotEmpty) _section('oversee', 'ทุกห้อง (Super Admin)', _overseenRooms(all)),
         _section('dms', 'ข้อความส่วนตัว', dms, onAdd: _newDm, addTip: 'ข้อความส่วนตัวใหม่', footer: [_actionRow('camp-dm-row', NxI.userPlus, 'เริ่มคุยกับเพื่อนร่วมงาน', _newDm)]),
         if (_v3) _actionRow('camp-new-section', NxI.folderPlus, 'สร้างหมวดหมู่ใหม่', () => _sectionForm()),
       ]);

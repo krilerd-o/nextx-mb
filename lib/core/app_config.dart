@@ -1479,9 +1479,8 @@ class AppConfig extends ChangeNotifier {
     );
     notifyListeners();
     await _refreshAfterSwitch();
-    try {
-      await apiClient.setDefaultBusiness(businessId);
-    } catch (_) {}
+    // Switching does not move the pinned favorite (users.business_id): only the explicit
+    // "ตั้งเป็นธุรกิจหลัก" action does, so the next login still opens the pinned business.
     _connectRealtime();
   }
 
