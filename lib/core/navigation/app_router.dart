@@ -64,6 +64,7 @@ import '../app_alice.dart';
 import '../app_config.dart';
 import '../menu_access.dart';
 import '../push_navigation.dart';
+import 'push_tap.dart';
 import 'app_routes.dart';
 import 'calendar_sync_link.dart';
 import 'onboarding_redirect.dart';
@@ -89,6 +90,9 @@ import '../../screens/profile/profile_hub_screen.dart';
 import '../../screens/doc_form/doc_form_launcher.dart';
 import '../../screens/review/review_queue_screen.dart';
 
+/// Last `moainext://app/push-open` link acted on (see the redirect).
+String? _handledPushOpen;
+
 GoRouter createAppRouter(AppConfig config) {
   // The redirect below pushes a tapped notification; GoRouter.of(context) throws inside a redirect
   // (go_router: "throws when it is called during redirects"), so keep our own reference.
@@ -106,6 +110,18 @@ GoRouter createAppRouter(AppConfig config) {
           // Drop the query so later refreshes don't hand the same link over again.
           return AppRoutes.login;
         }
+      }
+      // Huawei (HMS) push tap: moainext://app/push-open?url=…&id=…&notification_id=…
+      if (state.uri.path == '/push-open') {
+        final data = pushOpenLinkData(state.uri);
+        // Once per link (refreshes re-run this redirect on the same link), and after
+        // this redirect: remembering refreshes the router, which must not re-enter it.
+        final link = state.uri.toString();
+        if (data != null && link != _handledPushOpen) {
+          _handledPushOpen = link;
+          Future.microtask(() => handlePushTap(data, source: 'hms-link'));
+        }
+        return config.isLoggedIn ? AppRoutes.mainShell : AppRoutes.login;
       }
       // QR from the web scanned with the phone camera → login screen finishes it.
       final qr = state.uri.path == '/qr-login'
@@ -160,7 +176,14 @@ GoRouter createAppRouter(AppConfig config) {
       if (pending != null && pending.isNotEmpty && pending != loc) {
         // A tapped notification opens ON TOP of the app (home stays below),
         // so back returns into the app instead of closing it.
-        final target = accessRedirectFor(config.session, pending) ?? pending;
+        final blocked = accessRedirectFor(config.session, pending);
+        final target = blocked ?? pending;
+        // The role cannot open that menu: say so instead of landing on home silently.
+        if (blocked != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => appMessengerKey.currentState?.showSnackBar(
+                SnackBar(content: Text(tr('ไม่มีสิทธิ์เปิดเมนูนี้ — ติดต่อผู้ดูแลเพื่อขอสิทธิ์'))),
+              ));
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) => router.push(target));
         // A refresh that keeps the same route schedules no frame → make sure the push runs now.
         WidgetsBinding.instance.scheduleFrame();

@@ -692,8 +692,22 @@ class ApiClient {
   /// `POST /api/notifications/test`: the server sends a test notification to me.
   /// New servers answer `{transport, job_id, no_devices, devices:[{platform,
   /// device_name, token_hint, result:'sent'|'queued'|'invalid_removed'|'failed'|'skipped', detail}]}`.
-  Future<Map<String, dynamic>> sendTestNotification() async =>
-      _dataMap(await _send('POST', '/api/notifications/test', data: const <String, dynamic>{}));
+  /// [url] = the app location the test push opens when tapped (to check taps on this phone).
+  Future<Map<String, dynamic>> sendTestNotification({String? url}) async => _dataMap(await _send(
+      'POST', '/api/notifications/test',
+      data: <String, dynamic>{if (url != null && url.isNotEmpty) 'url': url}));
+
+  /// `GET /api/notifications/:id` → one bell row (same shape as the list), or null
+  /// when it is gone or the server is older.
+  Future<Map<String, dynamic>?> getNotification(String id) async {
+    try {
+      final m = _dataMap(await _send('GET', '/api/notifications/${Uri.encodeComponent(id)}'));
+      return m.isEmpty ? null : m;
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
 
   /// `GET /api/notifications/devices?token=` → `{list:[{id, platform, device_name, token_hint,
   /// last_seen_at, current}], stale_days}`: the phones / browsers that get this account's push

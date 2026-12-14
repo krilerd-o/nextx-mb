@@ -1,3 +1,4 @@
+import 'core/push_navigation.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -110,6 +111,7 @@ class _NextXMobileAppState extends State<NextXMobileApp>
         final accent = sel.$1;
         return MaterialApp.router(
           title: 'MOAI NEXT',
+          scaffoldMessengerKey: appMessengerKey,
           debugShowCheckedModeBanner: false,
           locale: sel.$3 == 'en'
               ? const Locale('en', 'US')

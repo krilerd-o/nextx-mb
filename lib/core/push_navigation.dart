@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 /// Holds a go_router location opened from a push notification until the session is ready.
 class PushNavigation extends ChangeNotifier {
@@ -36,3 +36,8 @@ class PushNavigation extends ChangeNotifier {
     return value;
   }
 }
+
+
+/// App-wide snackbar host (MaterialApp.scaffoldMessengerKey): messages raised
+/// outside a screen, e.g. a tapped notification for a menu this role cannot open.
+final GlobalKey<ScaffoldMessengerState> appMessengerKey = GlobalKey<ScaffoldMessengerState>();

@@ -63,7 +63,7 @@ bool notifUnread(Map<String, dynamic> n) => n['read_at'] == null && n['is_read']
 
 /// `"งาน **NEXTT-16** เลยกำหนด **3 วัน**"` → spans with the marked parts bold.
 List<InlineSpan> boldSpans(String raw, {TextStyle? bold}) {
-  final text = stripHtmlPreview(raw, maxLen: 100000);
+  final text = stripHtmlPreview(raw, maxLen: 100000, keepLines: true);
   final out = <InlineSpan>[];
   final re = RegExp(r'\*\*(.+?)\*\*');
   var at = 0;
@@ -74,6 +74,20 @@ List<InlineSpan> boldSpans(String raw, {TextStyle? bold}) {
   }
   if (at < text.length) out.add(TextSpan(text: text.substring(at)));
   return out;
+}
+
+/// Body of a notification as shown in the list / reader. Chat rows saved before the
+/// server sent plain text still hold the message's mrkdwn: drop its `*bold*`, `` `code` ``,
+/// `<url|label>` and `@[id:name]` marks so the row reads like the web.
+String notifBodyText(Map<String, dynamic> n) {
+  final body = '${n['body'] ?? ''}';
+  if (notifCategory(n) != 'chat') return body;
+  return body
+      .replaceAllMapped(RegExp(r'@\[(\d+):((?:[^\[\]]|\[[^\[\]]*\])+)\]'), (m) => '@${m[2]}')
+      .replaceAllMapped(RegExp(r'<!(channel|here|everyone)(?:\|[^>]*)?>'), (m) => '@${m[1]}')
+      .replaceAllMapped(RegExp(r'<(https?://[^|>\s]+)\|([^>\n]+)>'), (m) => m[2]!)
+      .replaceAllMapped(RegExp(r'`([^`\n]+)`'), (m) => m[1]!)
+      .replaceAllMapped(RegExp(r'(^|[^\p{L}\p{N}*])\*(?!\*)([^*\n]+?)\*(?=$|[^\p{L}\p{N}*])', unicode: true), (m) => '${m[1]}${m[2]}');
 }
 
 /// Plain text without ** markers (for one-line previews).
@@ -129,7 +143,8 @@ class NxNotifTile extends StatelessWidget {
     final cat = notifCategory(item);
     final style = notifCategoryStyle(cat);
     final digest = notifDigestItems(item);
-    final body = '${item['body'] ?? ''}';
+    // Few lines in the list: blank lines would use them up (the reader keeps them).
+    final body = notifBodyText(item).replaceAll(RegExp(r'\n[ \t]*(?:\n[ \t]*)+'), '\n');
     return InkWell(
       onTap: onOpen,
       child: Padding(
@@ -163,7 +178,7 @@ class NxNotifTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text.rich(
                       TextSpan(children: boldSpans(tr(body))),
-                      maxLines: compact ? 1 : 3,
+                      maxLines: compact ? 2 : 4,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.35),
                     ),

@@ -69,7 +69,10 @@ String decodeHtmlEntities(String input) {
   return s;
 }
 
-String stripHtmlPreview(String? html, {int maxLen = 160}) {
+/// Plain text of [html] for previews. [keepLines]: line breaks (`\n`, `<br>`, end of
+/// paragraphs / list items) stay as lines — notification bodies show the message's lines
+/// like the web; otherwise everything is one line.
+String stripHtmlPreview(String? html, {int maxLen = 160, bool keepLines = false}) {
   if (html == null || html.isEmpty) return '';
   var s = html;
   s = s.replaceAll(
@@ -79,10 +82,23 @@ String stripHtmlPreview(String? html, {int maxLen = 160}) {
     ),
     ' ',
   );
-  s = s.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), ' ');
-  s = s.replaceAll(RegExp(r'<[^>]+>'), ' ');
-  s = decodeHtmlEntities(s);
-  s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (keepLines) {
+    s = s.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
+    s = s.replaceAll(RegExp(r'</(p|div|li|h[1-6]|blockquote|pre|tr)>', caseSensitive: false), '\n');
+    s = s.replaceAll(RegExp(r'<[^>]+>'), '');
+    s = decodeHtmlEntities(s).replaceAll('\r', '');
+    s = s
+        .split('\n')
+        .map((l) => l.replaceAll(RegExp(r'[ \t\u00a0]+'), ' ').trim())
+        .join('\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+  } else {
+    s = s.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), ' ');
+    s = s.replaceAll(RegExp(r'<[^>]+>'), ' ');
+    s = decodeHtmlEntities(s);
+    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
   if (s.isEmpty) return '';
   if (s.length <= maxLen) return s;
   return '${s.substring(0, maxLen)}…';
