@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/app_config.dart';
 import '../../core/canvas_format.dart';
@@ -9,12 +11,28 @@ import '../../core/nx_page_route.dart';
 import '../../services/api_client.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_markdown.dart';
+import '../chat/room/chat_message_bubble.dart' show chatThreadAgo;
+import 'camp_canvas_tools.dart';
 import 'camp_channel.dart' show campRoomLabel;
 
-/// Canvas pages of a channel (the web can hold many per channel): list → read → edit simple pages.
+/// In-app link to one canvas (opens only for people who may see it), same as the web's `canvasInternalLink`.
+String campCanvasInternalLink(String base, Object id) => '${base.replaceAll(RegExp(r'/+$'), '')}/camp?view=canvases&canvas=$id&m=1';
+
+/// List subtitle: `# room · 5 นาทีที่แล้ว · ดูได้` (all canvases) / `5 นาทีที่แล้ว` (one room).
+String campCanvasSubtitle(Map<String, dynamic> c, {bool allRooms = false, Map<String, String> roomNames = const {}}) => [
+      if (allRooms) c['room_id'] == null ? tr('เดี่ยว') : roomNames['${c['room_id']}'] ?? '# ${c['room_name'] ?? tr('ห้อง')}',
+      if (chatThreadAgo(c['updated_at']).isNotEmpty) tr(chatThreadAgo(c['updated_at'])),
+      if (c['role'] == 'viewer') tr('ดูได้'),
+    ].join(' · ');
+
+/// Canvas pages of a channel (the web can hold many per channel), or every canvas I can open when [room] is null
+/// (search, room of each, standalone ones): list → read → edit simple pages. "ที่เก็บถาวร" switches to archived ones.
 class CampCanvasScreen extends StatefulWidget {
-  const CampCanvasScreen({super.key, required this.room});
-  final Map<String, dynamic> room;
+  const CampCanvasScreen({super.key, this.room, this.roomNames = const {}});
+  final Map<String, dynamic>? room;
+
+  /// room id → name, for the all-canvases list.
+  final Map<String, String> roomNames;
 
   @override
   State<CampCanvasScreen> createState() => _CampCanvasScreenState();
@@ -24,9 +42,12 @@ class _CampCanvasScreenState extends State<CampCanvasScreen> {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _list = const [];
+  bool _archived = false;
+  String _q = '';
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
-  String get _roomId => '${widget.room['id']}';
+  bool get _all => widget.room == null;
+  String get _roomId => '${widget.room?['id']}';
 
   @override
   void initState() {
@@ -40,7 +61,7 @@ class _CampCanvasScreenState extends State<CampCanvasScreen> {
       _error = null;
     });
     try {
-      final l = await _api.listRoomCanvases(_roomId);
+      final l = _all ? await _api.listMyCanvases(q: _q, archived: _archived) : await _api.listRoomCanvases(_roomId, archived: _archived);
       if (!mounted) return;
       setState(() {
         _list = l;
@@ -57,15 +78,21 @@ class _CampCanvasScreenState extends State<CampCanvasScreen> {
   }
 
   Future<void> _open(Map<String, dynamic> c) async {
-    await nxPush<void>(context, CampCanvasPageScreen(canvasId: '${c['id']}', room: widget.room));
+    await nxPush<void>(context, CampCanvasPageScreen(canvasId: '${c['id']}', room: widget.room ?? _roomOf(c)));
     if (mounted) _load();
+  }
+
+  Map<String, dynamic>? _roomOf(Map<String, dynamic> c) {
+    final id = c['room_id'];
+    if (id == null) return null;
+    return {'id': id, 'name': widget.roomNames['$id'] ?? c['room_name'] ?? '', 'room_type': 'channel'};
   }
 
   Future<void> _create() async {
     final title = await showDialog<String>(context: context, builder: (_) => const _NewCanvasDialog());
     if (title == null || !mounted) return;
     try {
-      final c = await _api.createRoomCanvas(_roomId, title: title.trim());
+      final c = _all ? await _api.createCanvas(title: title.trim()) : await _api.createRoomCanvas(_roomId, title: title.trim());
       if (!mounted || c['id'] == null) return;
       await nxPush<void>(context, CampCanvasPageScreen(canvasId: '${c['id']}', room: widget.room, startEditing: true));
       if (mounted) _load();
@@ -83,11 +110,45 @@ class _CampCanvasScreenState extends State<CampCanvasScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Canvas'),
-            Text(campRoomLabel(widget.room), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+            Text(_all ? tr('Canvas ทั้งหมด') : 'Canvas'),
+            if (!_all || _archived)
+              Text(_archived ? tr('ที่เก็บถาวร') : campRoomLabel(widget.room!), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
           ],
         ),
-        actions: [IconButton(key: const ValueKey('camp-canvas-new'), tooltip: tr('สร้าง Canvas'), icon: const Icon(NxI.plus), onPressed: _create)],
+        actions: [if (!_archived) IconButton(key: const ValueKey('camp-canvas-new'), tooltip: tr('สร้าง Canvas'), icon: const Icon(NxI.plus), onPressed: _create)],
+        bottom: !_all
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(56),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: TextField(
+                    key: const ValueKey('camp-canvas-search'),
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      prefixIcon: const Icon(NxI.magnifyingGlass, size: 20),
+                      hintText: tr('ค้นหาชื่อ Canvas'),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onSubmitted: (v) {
+                      _q = v.trim();
+                      _load();
+                    },
+                  ),
+                ),
+              ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: TextButton.icon(
+          key: const ValueKey('camp-canvas-archived'),
+          onPressed: () {
+            setState(() => _archived = !_archived);
+            _load();
+          },
+          icon: Icon(_archived ? NxI.arrowLeft : NxI.archive, size: 18),
+          label: Text(tr(_archived ? 'กลับไปรายการปกติ' : 'ที่เก็บถาวร')),
+        ),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -113,11 +174,13 @@ class _CampCanvasScreenState extends State<CampCanvasScreen> {
                   children: [
                     Icon(NxI.notePencil, size: 44, color: cs.onSurfaceVariant),
                     const SizedBox(height: 10),
-                    Text(tr('ยังไม่มี Canvas ของช่องนี้'), style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 6),
-                    Text(tr('ใช้จดวาระ ลิงก์สำคัญ และข้อตกลงร่วมกันของทีม'), textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
-                    const SizedBox(height: 14),
-                    FilledButton.icon(onPressed: _create, icon: const Icon(NxI.plus, size: 18), label: Text(tr('สร้าง Canvas'))),
+                    Text(tr(_archived ? 'ไม่มี Canvas ที่เก็บถาวร' : _all ? 'ยังไม่มี Canvas' : 'ยังไม่มี Canvas ของช่องนี้'), style: theme.textTheme.titleMedium),
+                    if (!_archived) ...[
+                      const SizedBox(height: 6),
+                      Text(tr('ใช้จดวาระ ลิงก์สำคัญ และข้อตกลงร่วมกันของทีม'), textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(onPressed: _create, icon: const Icon(NxI.plus, size: 18), label: Text(tr('สร้าง Canvas'))),
+                    ],
                   ],
                 ),
               ),
@@ -130,7 +193,7 @@ class _CampCanvasScreenState extends State<CampCanvasScreen> {
                 separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
                 itemBuilder: (context, i) {
                   final c = _list[i];
-                  final viewer = c['role'] == 'viewer';
+                  final excerpt = '${c['excerpt'] ?? ''}'.replaceAll('\n', ' ').trim();
                   return ListTile(
                     key: ValueKey('camp-canvas-item-${c['id']}'),
                     leading: Container(
@@ -146,14 +209,11 @@ class _CampCanvasScreenState extends State<CampCanvasScreen> {
                         if (c['pinned'] == true) ...[const SizedBox(width: 4), Icon(NxI.pushPin, size: 14, color: Colors.amber.shade700)],
                       ],
                     ),
-                    subtitle: Text(
-                      [
-                        if ('${c['excerpt'] ?? ''}'.trim().isNotEmpty) '${c['excerpt']}'.replaceAll('\n', ' ').trim(),
-                        if (viewer) tr('ดูได้อย่างเดียว'),
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(campCanvasSubtitle(c, allRooms: _all, roomNames: widget.roomNames), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      if (excerpt.isNotEmpty)
+                        Text(excerpt, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.8), fontSize: 12)),
+                    ]),
                     onTap: () => _open(c),
                   );
                 },
@@ -293,6 +353,53 @@ class _CampCanvasPageScreenState extends State<CampCanvasPageScreen> {
     }
   }
 
+  bool get _isOwner => _c['role'] == 'owner';
+  String get _base => context.read<AppConfig>().apiBaseUrl;
+
+  Future<void> _act(Future<Map<String, dynamic>> Function() run, String done) async {
+    try {
+      final c = await run();
+      if (!mounted) return;
+      setState(() => _c = {..._c, ...c});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(done))));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(formatApiError(e))));
+    }
+  }
+
+  Future<void> _menu(String key) async {
+    final id = widget.canvasId;
+    switch (key) {
+      case 'share':
+        final c = await showCampCanvasShareSheet(context, canvas: _c);
+        if (c != null && mounted) setState(() => _c = {..._c, ...c});
+      case 'history':
+        final restored = await nxPush<bool>(context, CampCanvasHistoryScreen(canvas: _c));
+        if (restored == true && mounted) await _load();
+      case 'link':
+        await Clipboard.setData(ClipboardData(text: campCanvasInternalLink(_base, id)));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('คัดลอกลิงก์แล้ว (เปิดได้เฉพาะคนที่มีสิทธิ์)'))));
+      case 'markdown':
+        await Share.share('# ${_c['title'] ?? 'Canvas'}\n\n${canvasHtmlToMarkdown(_html)}', subject: '${_c['title'] ?? 'Canvas'}');
+      case 'pin':
+        final on = _c['pinned'] != true;
+        await _act(() => _api.pinCanvas(id, on), on ? 'ปักหมุดแล้ว' : 'เลิกปักหมุดแล้ว');
+      case 'duplicate':
+        try {
+          final c = await _api.duplicateCanvas(id);
+          if (!mounted || c['id'] == null) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('ทำซ้ำแล้ว'))));
+          await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => CampCanvasPageScreen(canvasId: '${c['id']}', room: widget.room)));
+        } catch (e) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(formatApiError(e))));
+        }
+      case 'archive':
+        final on = _c['archived_at'] == null;
+        await _act(() => _api.setCanvasArchived(id, on), on ? 'เก็บถาวรแล้ว' : 'กู้คืนแล้ว');
+        if (mounted && on) setState(() => _editing = false);
+    }
+  }
+
   void _openLink(String url) {
     final uri = Uri.tryParse(url);
     if (uri == null) return;
@@ -332,6 +439,23 @@ class _CampCanvasPageScreenState extends State<CampCanvasPageScreen> {
                 child: _saving ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr('บันทึก')),
               ),
             ),
+          if (!_loading && _error == null && !_editing) ...[
+            if (_isOwner) IconButton(key: const ValueKey('camp-canvas-share'), tooltip: tr('แชร์'), icon: const Icon(NxI.shareNetwork), onPressed: () => _menu('share')),
+            PopupMenuButton<String>(
+              key: const ValueKey('camp-canvas-more'),
+              tooltip: tr('เพิ่มเติม'),
+              icon: const Icon(NxI.dotsThreeVertical),
+              onSelected: _menu,
+              itemBuilder: (_) => [
+                _item('history', NxI.clockCounterClockwise, 'ประวัติเวอร์ชัน'),
+                _item('link', NxI.link, 'คัดลอกลิงก์'),
+                _item('markdown', NxI.shareNetwork, 'ส่งออก Markdown'),
+                if (_canEdit && _c['archived_at'] == null) _item('pin', NxI.pushPin, _c['pinned'] == true ? 'เลิกปักหมุด' : 'ปักหมุด'),
+                _item('duplicate', NxI.copySimple, 'ทำซ้ำ'),
+                if (_isOwner) _item('archive', NxI.archive, _c['archived_at'] == null ? 'เก็บถาวร' : 'กู้คืนจากที่เก็บถาวร', danger: _c['archived_at'] == null),
+              ],
+            ),
+          ],
         ],
       ),
       body: _loading
@@ -389,7 +513,12 @@ class _CampCanvasPageScreenState extends State<CampCanvasPageScreen> {
                         child: Text(_requested ? tr('ส่งคำขอแล้ว') : tr('ขอสิทธิ์แก้ไข')),
                       ),
                     )
-                  else if (_c['archived_at'] == null && !canvasEditableInApp(_html))
+                  else if (_c['archived_at'] != null)
+                    _Banner(
+                      text: tr('Canvas นี้อยู่ในที่เก็บถาวร'),
+                      action: _isOwner ? TextButton(key: const ValueKey('camp-canvas-unarchive'), onPressed: () => _menu('archive'), child: Text(tr('กู้คืน'))) : null,
+                    )
+                  else if (!canvasEditableInApp(_html))
                     _Banner(text: tr('หน้านี้มีบล็อกพิเศษ (คอลัมน์ วิดีโอ การ์ดงาน ฯลฯ) — แก้ไขได้บนเว็บ')),
                   Text('${_c['title'] ?? ''}', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 12),
@@ -400,6 +529,16 @@ class _CampCanvasPageScreenState extends State<CampCanvasPageScreen> {
     );
   }
 }
+
+PopupMenuItem<String> _item(String key, IconData icon, String label, {bool danger = false}) => PopupMenuItem(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      key: ValueKey('camp-canvas-menu-$key'),
+      value: key,
+      child: Builder(builder: (context) {
+        final c = danger ? Theme.of(context).colorScheme.error : null;
+        return Row(children: [Icon(icon, size: 20, color: c), const SizedBox(width: 12), Flexible(child: Text(tr(label), overflow: TextOverflow.ellipsis, style: TextStyle(color: c)))]);
+      }),
+    );
 
 class _Banner extends StatelessWidget {
   const _Banner({required this.text, this.action});

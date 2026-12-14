@@ -3244,8 +3244,8 @@ class ApiClient {
       _dataMap(await _send('PUT', '/api/chat/rooms/$roomId/canvas', data: {'title': title, 'body': body}));
 
   /// Canvas pages of a room (many per room): `[{id, title, icon, pinned, role, updated_at, excerpt}]`.
-  Future<List<Map<String, dynamic>>> listRoomCanvases(String roomId) async {
-    final env = await _send('GET', '/api/chat/rooms/$roomId/canvases');
+  Future<List<Map<String, dynamic>>> listRoomCanvases(String roomId, {bool archived = false}) async {
+    final env = await _send('GET', '/api/chat/rooms/$roomId/canvases', query: {if (archived) 'archived': '1'});
     final data = env['data'];
     return extractMapList(data is Map ? (data['list'] ?? data) : data);
   }
@@ -3282,6 +3282,13 @@ class ApiClient {
     final data = env['data'];
     return extractMapList(data is Map ? (data['list'] ?? data) : data);
   }
+
+  /// A canvas outside any room (only me + who I share it with).
+  Future<Map<String, dynamic>> createCanvas({String? title, String template = 'blank'}) async =>
+      asStringKeyedMap(
+        _dataMap(await _send('POST', '/api/chat/canvases', data: {if (title != null && title.isNotEmpty) 'title': title, 'template': template}))['canvas'],
+      ) ??
+      <String, dynamic>{};
 
   /// Pin / unpin a canvas in its room.
   Future<Map<String, dynamic>> pinCanvas(String canvasId, bool pinned) async =>
