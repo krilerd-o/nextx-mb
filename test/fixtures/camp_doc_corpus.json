@@ -1,0 +1,3564 @@
+{
+ "generated_by": "NEXTX frontend/scripts/campMrkdwnCorpus.mjs",
+ "doc": [
+  {
+   "input": "สวัสดีครับ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "สวัสดีครับ"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "สวัสดีครับ"
+  },
+  {
+   "input": "บรรทัดหนึ่ง\nบรรทัดสอง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "บรรทัดหนึ่ง"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "บรรทัดสอง"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "บรรทัดหนึ่ง\nบรรทัดสอง"
+  },
+  {
+   "input": "ย่อหน้าแรก\n\nย่อหน้าที่สอง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ย่อหน้าแรก"
+       }
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ย่อหน้าที่สอง"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ย่อหน้าแรก\n\nย่อหน้าที่สอง"
+  },
+  {
+   "input": "  เว้นหน้า\n\n\n\nหลายบรรทัดว่าง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "  เว้นหน้า"
+       }
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "หลายบรรทัดว่าง"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "  เว้นหน้า\n\nหลายบรรทัดว่าง"
+  },
+  {
+   "input": "*ตัวหนา* ปกติ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ตัวหนา",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " ปกติ"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "*ตัวหนา* ปกติ"
+  },
+  {
+   "input": "**ตัวหนา markdown**",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ตัวหนา markdown",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "*ตัวหนา markdown*"
+  },
+  {
+   "input": "_ตัวเอียง_ และ ~~ขีดฆ่า~~",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ตัวเอียง",
+        "marks": [
+         {
+          "type": "italic"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " และ "
+       },
+       {
+        "type": "text",
+        "text": "ขีดฆ่า",
+        "marks": [
+         {
+          "type": "strike"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "_ตัวเอียง_ และ ~~ขีดฆ่า~~"
+  },
+  {
+   "input": "~ขีดฆ่าแบบ Slack~",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ขีดฆ่าแบบ Slack",
+        "marks": [
+         {
+          "type": "strike"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "~~ขีดฆ่าแบบ Slack~~"
+  },
+  {
+   "input": "ใช้ `npm run build` ก่อน",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ใช้ "
+       },
+       {
+        "type": "text",
+        "text": "npm run build",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " ก่อน"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ใช้ `npm run build` ก่อน"
+  },
+  {
+   "input": "snake_case_name และ file_name.js",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "snake_case_name และ file_name.js"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "snake_case_name และ file_name.js"
+  },
+  {
+   "input": "¯\\_(ツ)_/¯",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "¯\\"
+       },
+       {
+        "type": "text",
+        "text": "(ツ)",
+        "marks": [
+         {
+          "type": "italic"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "/¯"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "¯\\_(ツ)_/¯"
+  },
+  {
+   "input": "ราคา 5*3 = 15 และ 2*4",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ราคา 5*3 = 15 และ 2*4"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ราคา 5*3 = 15 และ 2*4"
+  },
+  {
+   "input": "*หนา* _เอียง_ `code` ~~ขีด~~ รวมกัน",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "หนา",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "text",
+        "text": "เอียง",
+        "marks": [
+         {
+          "type": "italic"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "text",
+        "text": "code",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "text",
+        "text": "ขีด",
+        "marks": [
+         {
+          "type": "strike"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " รวมกัน"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "*หนา* _เอียง_ `code` ~~ขีด~~ รวมกัน"
+  },
+  {
+   "input": "*[FIRING:1] HighCPU*",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "[FIRING:1] HighCPU",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "*[FIRING:1] HighCPU*"
+  },
+  {
+   "input": "*Severity:* critical",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Severity:",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " critical"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "*Severity:* critical"
+  },
+  {
+   "input": "ตัวหนาติดไทย*ไม่หนา*ต่อ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ตัวหนาติดไทย"
+       },
+       {
+        "type": "text",
+        "text": "ไม่หนา",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "ต่อ"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ตัวหนาติดไทย*ไม่หนา*ต่อ"
+  },
+  {
+   "input": "a *b* c *d*",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "a "
+       },
+       {
+        "type": "text",
+        "text": "b",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " c "
+       },
+       {
+        "type": "text",
+        "text": "d",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "a *b* c *d*"
+  },
+  {
+   "input": "**หนา *ซ้อน* ใน**",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "**หนา "
+       },
+       {
+        "type": "text",
+        "text": "ซ้อน",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " ใน**"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "**หนา *ซ้อน* ใน**"
+  },
+  {
+   "input": "`*ไม่หนาในโค้ด*`",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "*ไม่หนาในโค้ด*",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "`*ไม่หนาในโค้ด*`"
+  },
+  {
+   "input": "ดูที่ https://moainext.moai-crm.com/camp?room=26 นะ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ดูที่ "
+       },
+       {
+        "type": "text",
+        "text": "https://moainext.moai-crm.com/camp?room=26",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://moainext.moai-crm.com/camp?room=26"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " นะ"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ดูที่ https://moainext.moai-crm.com/camp?room=26 นะ"
+  },
+  {
+   "input": "ลิงก์ https://example.com/path).",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ลิงก์ "
+       },
+       {
+        "type": "text",
+        "text": "https://example.com/path",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://example.com/path"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": ")."
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ลิงก์ https://example.com/path)."
+  },
+  {
+   "input": "<https://grafana.moai-crm.com/d/abc|🔗 ดูใน Grafana>",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "🔗 ดูใน Grafana",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://grafana.moai-crm.com/d/abc"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "[🔗 ดูใน Grafana](https://grafana.moai-crm.com/d/abc)"
+  },
+  {
+   "input": "<https://example.com>",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "https://example.com",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://example.com"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "https://example.com"
+  },
+  {
+   "input": "[เอกสาร](https://docs.example.com/a?b=1)",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "เอกสาร",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://docs.example.com/a?b=1"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "[เอกสาร](https://docs.example.com/a?b=1)"
+  },
+  {
+   "input": "*<https://example.com|ลิงก์หนา>*",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "*"
+       },
+       {
+        "type": "text",
+        "text": "ลิงก์หนา",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://example.com"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "*"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "*[ลิงก์หนา](https://example.com)*"
+  },
+  {
+   "input": "_Automated with this <https://n8n.io/workflow/1|n8n workflow>_",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "_Automated with this "
+       },
+       {
+        "type": "text",
+        "text": "n8n workflow",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://n8n.io/workflow/1"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "_"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "_Automated with this [n8n workflow](https://n8n.io/workflow/1)_"
+  },
+  {
+   "input": "url_with_underscore https://ex.com/a_b_c_d",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "url_with_underscore "
+       },
+       {
+        "type": "text",
+        "text": "https://ex.com/a_b_c_d",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://ex.com/a_b_c_d"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "url_with_underscore https://ex.com/a_b_c_d"
+  },
+  {
+   "input": "https://th.wikipedia.org/wiki/%E0%B8%A0%E0%B8%B2%E0%B8%A9%E0%B8%B2",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "https://th.wikipedia.org/wiki/%E0%B8%A0%E0%B8%B2%E0%B8%A9%E0%B8%B2",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://th.wikipedia.org/wiki/%E0%B8%A0%E0%B8%B2%E0%B8%A9%E0%B8%B2"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "https://th.wikipedia.org/wiki/%E0%B8%A0%E0%B8%B2%E0%B8%A9%E0%B8%B2"
+  },
+  {
+   "input": "<mailto:a@b.com|อีเมล>",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "<mailto:a@b.com|อีเมล>"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "<mailto:a@b.com|อีเมล>"
+  },
+  {
+   "input": "@[7:Atthaphon Poosadet] ช่วยดูหน่อย",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "campMention",
+        "attrs": {
+         "id": "7",
+         "name": "Atthaphon Poosadet"
+        }
+       },
+       {
+        "type": "text",
+        "text": " ช่วยดูหน่อย"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "@[7:Atthaphon Poosadet] ช่วยดูหน่อย"
+  },
+  {
+   "input": "@[4:ทิพาภรณ์ [QA]] รับทราบ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "campMention",
+        "attrs": {
+         "id": "4",
+         "name": "ทิพาภรณ์ [QA]"
+        }
+       },
+       {
+        "type": "text",
+        "text": " รับทราบ"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "@[4:ทิพาภรณ์ [QA]] รับทราบ"
+  },
+  {
+   "input": "@channel ประกาศ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "campBroadcast",
+        "attrs": {
+         "kind": "channel"
+        }
+       },
+       {
+        "type": "text",
+        "text": " ประกาศ"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "@channel ประกาศ"
+  },
+  {
+   "input": "<!here> ด่วน",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "<!here> ด่วน"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "<!here> ด่วน"
+  },
+  {
+   "input": "ถึง @everyone และ <!channel>",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ถึง "
+       },
+       {
+        "type": "campBroadcast",
+        "attrs": {
+         "kind": "everyone"
+        }
+       },
+       {
+        "type": "text",
+        "text": " และ <!channel>"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ถึง @everyone และ <!channel>"
+  },
+  {
+   "input": "email@here.com ไม่ใช่ mention",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "email@here.com ไม่ใช่ mention"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "email@here.com ไม่ใช่ mention"
+  },
+  {
+   "input": "@here-ish ไม่ใช่",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "@here-ish ไม่ใช่"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "@here-ish ไม่ใช่"
+  },
+  {
+   "input": ":white_check_mark: ผ่าน :fire:",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": ":white_check_mark: ผ่าน :fire:"
+       }
+      ]
+     }
+    ]
+   },
+   "back": ":white_check_mark: ผ่าน :fire:"
+  },
+  {
+   "input": ":unknown_code: คงไว้",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": ":unknown_code: คงไว้"
+       }
+      ]
+     }
+    ]
+   },
+   "back": ":unknown_code: คงไว้"
+  },
+  {
+   "input": ":+1: ok",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": ":+1: ok"
+       }
+      ]
+     }
+    ]
+   },
+   "back": ":+1: ok"
+  },
+  {
+   "input": "ดู [lead:12] และ [case:3]",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ดู [lead:12] และ [case:3]"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ดู [lead:12] และ [case:3]"
+  },
+  {
+   "input": "# หัวข้อใหญ่\nเนื้อหา",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "# หัวข้อใหญ่"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "เนื้อหา"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "# หัวข้อใหญ่\nเนื้อหา"
+  },
+  {
+   "input": "## หัวข้อรอง *หนา*",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "## หัวข้อรอง "
+       },
+       {
+        "type": "text",
+        "text": "หนา",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "## หัวข้อรอง *หนา*"
+  },
+  {
+   "input": "### ย่อย",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "### ย่อย"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "### ย่อย"
+  },
+  {
+   "input": "#ไม่ใช่หัวข้อ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "#ไม่ใช่หัวข้อ"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "#ไม่ใช่หัวข้อ"
+  },
+  {
+   "input": "> อ้างอิง\n> บรรทัดสอง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "blockquote",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "อ้างอิง"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "บรรทัดสอง"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "> อ้างอิง\n> บรรทัดสอง"
+  },
+  {
+   "input": "&gt; อ้างแบบ escape",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "&gt; อ้างแบบ escape"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "&gt; อ้างแบบ escape"
+  },
+  {
+   "input": "> *หนา* ใน quote\nไม่อยู่ใน quote",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "blockquote",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "หนา",
+          "marks": [
+           {
+            "type": "bold"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": " ใน quote"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ไม่อยู่ใน quote"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "> *หนา* ใน quote\nไม่อยู่ใน quote"
+  },
+  {
+   "input": "- หนึ่ง\n- สอง\n- สาม",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "หนึ่ง"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "สอง"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "สาม"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "- หนึ่ง\n- สอง\n- สาม"
+  },
+  {
+   "input": "* ดาว\n• จุด",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "ดาว"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "จุด"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "- ดาว\n- จุด"
+  },
+  {
+   "input": "1. แรก\n2. สอง\n3. สาม",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "orderedList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "แรก"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "สอง"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "สาม"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "1. แรก\n2. สอง\n3. สาม"
+  },
+  {
+   "input": "3. เริ่มที่สาม\n4. ต่อ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "orderedList",
+      "attrs": {
+       "start": 3
+      },
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "เริ่มที่สาม"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "ต่อ"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "3. เริ่มที่สาม\n4. ต่อ"
+  },
+  {
+   "input": "1) วงเล็บ\n2) สอง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "orderedList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "วงเล็บ"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "สอง"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "1. วงเล็บ\n2. สอง"
+  },
+  {
+   "input": "- แม่\n  - ลูก\n    - หลาน\n- แม่สอง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "แม่"
+           }
+          ]
+         },
+         {
+          "type": "bulletList",
+          "content": [
+           {
+            "type": "listItem",
+            "content": [
+             {
+              "type": "paragraph",
+              "content": [
+               {
+                "type": "text",
+                "text": "ลูก"
+               }
+              ]
+             },
+             {
+              "type": "bulletList",
+              "content": [
+               {
+                "type": "listItem",
+                "content": [
+                 {
+                  "type": "paragraph",
+                  "content": [
+                   {
+                    "type": "text",
+                    "text": "หลาน"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "แม่สอง"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "- แม่\n  - ลูก\n    - หลาน\n- แม่สอง"
+  },
+  {
+   "input": "1. ข้อ\n   - ย่อย\n2. ข้อสอง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "orderedList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "ข้อ"
+           }
+          ]
+         },
+         {
+          "type": "bulletList",
+          "content": [
+           {
+            "type": "listItem",
+            "content": [
+             {
+              "type": "paragraph",
+              "content": [
+               {
+                "type": "text",
+                "text": "ย่อย"
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "ข้อสอง"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "1. ข้อ\n  - ย่อย\n2. ข้อสอง"
+  },
+  {
+   "input": "- รายการ\n  ต่อบรรทัด",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "รายการ"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "  ต่อบรรทัด"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "- รายการ\n  ต่อบรรทัด"
+  },
+  {
+   "input": "ข้อความ\n- รายการ\nข้อความต่อ",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ข้อความ"
+       }
+      ]
+     },
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "รายการ"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ข้อความต่อ"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ข้อความ\n- รายการ\nข้อความต่อ"
+  },
+  {
+   "input": "- *หนา* ในรายการ <https://ex.com|ลิงก์>",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "หนา",
+            "marks": [
+             {
+              "type": "bold"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": " ในรายการ "
+           },
+           {
+            "type": "text",
+            "text": "ลิงก์",
+            "marks": [
+             {
+              "type": "link",
+              "attrs": {
+               "href": "https://ex.com"
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "- *หนา* ในรายการ [ลิงก์](https://ex.com)"
+  },
+  {
+   "input": "```\nconst a = 1;\n```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "const a = 1;"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```\nconst a = 1;\n```"
+  },
+  {
+   "input": "```js\nconsole.log(\"hi\")\n```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "attrs": {
+       "language": "js"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "console.log(\"hi\")"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```js\nconsole.log(\"hi\")\n```"
+  },
+  {
+   "input": "```sql\nSELECT * FROM t WHERE id = 1;\n```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "attrs": {
+       "language": "sql"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "SELECT * FROM t WHERE id = 1;"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```sql\nSELECT * FROM t WHERE id = 1;\n```"
+  },
+  {
+   "input": "```python\ndef f():\n    return 1\n```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "attrs": {
+       "language": "python"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "def f():\n    return 1"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```python\ndef f():\n    return 1\n```"
+  },
+  {
+   "input": "```SELECT 1```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "SELECT 1"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```\nSELECT 1\n```"
+  },
+  {
+   "input": "```some code\nmore\n```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "some code\nmore"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```\nsome code\nmore\n```"
+  },
+  {
+   "input": "ก่อน\n```\nโค้ด\n```\nหลัง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ก่อน"
+       }
+      ]
+     },
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "โค้ด"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "หลัง"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ก่อน\n```\nโค้ด\n```\nหลัง"
+  },
+  {
+   "input": "```\nไม่ปิด",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "ไม่ปิด"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```\nไม่ปิด\n```"
+  },
+  {
+   "input": "```json\n{\"a\": 1,\n \"b\": [1,2]}```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "attrs": {
+       "language": "json"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"a\": 1,\n \"b\": [1,2]}```"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```json\n{\"a\": 1,\n \"b\": [1,2]}```\n```"
+  },
+  {
+   "input": "ก่อน\n---\nหลัง",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ก่อน"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "---"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "หลัง"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ก่อน\n---\nหลัง"
+  },
+  {
+   "input": "=====",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "====="
+       }
+      ]
+     }
+    ]
+   },
+   "back": "====="
+  },
+  {
+   "input": "───────",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "───────"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "───────"
+  },
+  {
+   "input": "| ชื่อ | ค่า |\n|---|---:|\n| A | 1 |\n| B | 2 |",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "| ชื่อ | ค่า |"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "|---|---:|"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "| A | 1 |"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "| B | 2 |"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "| ชื่อ | ค่า |\n|---|---:|\n| A | 1 |\n| B | 2 |"
+  },
+  {
+   "input": "a | b\n--|--\n1 | 2",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "a | b"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "--|--"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "1 | 2"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "a | b\n--|--\n1 | 2"
+  },
+  {
+   "input": "| ลิงก์ | หมายเหตุ |\n|:--|:-:|\n| <https://ex.com|เว็บ> | *ok* |",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "| ลิงก์ | หมายเหตุ |"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "|:--|:-:|"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "| "
+       },
+       {
+        "type": "text",
+        "text": "เว็บ",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://ex.com"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " | "
+       },
+       {
+        "type": "text",
+        "text": "ok",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " |"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "| ลิงก์ | หมายเหตุ |\n|:--|:-:|\n| [เว็บ](https://ex.com) | *ok* |"
+  },
+  {
+   "input": "ไม่ใช่ตาราง | เพราะไม่มีเส้นคั่น",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ไม่ใช่ตาราง | เพราะไม่มีเส้นคั่น"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "ไม่ใช่ตาราง | เพราะไม่มีเส้นคั่น"
+  },
+  {
+   "input": "🔥 *[FIRING:1] HighCPU — api-01*\n`api-01` CPU 97% นานกว่า 5 นาที\n\n*Severity:* critical\n*Summary:* ตรวจ process ที่กิน CPU\n<https://grafana.moai-crm.com/d/abc|🔗 ดูใน Grafana>",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "🔥 "
+       },
+       {
+        "type": "text",
+        "text": "[FIRING:1] HighCPU — api-01",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "api-01",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " CPU 97% นานกว่า 5 นาที"
+       }
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Severity:",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " critical"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Summary:",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " ตรวจ process ที่กิน CPU"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "🔗 ดูใน Grafana",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://grafana.moai-crm.com/d/abc"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "🔥 *[FIRING:1] HighCPU — api-01*\n`api-01` CPU 97% นานกว่า 5 นาที\n\n*Severity:* critical\n*Summary:* ตรวจ process ที่กิน CPU\n[🔗 ดูใน Grafana](https://grafana.moai-crm.com/d/abc)"
+  },
+  {
+   "input": "@channel\nประกาศย้ายแพลทฟอร์มการสื่อสาร Slack ไปยัง Camp อย่างเป็นทางการ\n[moainext.moai-crm.com](https://moainext.moai-crm.com/)\n\nหมายเหตุ:\n- สำหรับผู้ที่เข้าระบบไม่ได้ แจ้งด่วนได้เลยครับ\n- อัพเดตแอปพลิเคชั่นบน iOS หรือ Android\n\n@[7:Atthaphon Poosadet] @[4:Thipaporn Wansangthong]",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "campBroadcast",
+        "attrs": {
+         "kind": "channel"
+        }
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ประกาศย้ายแพลทฟอร์มการสื่อสาร Slack ไปยัง Camp อย่างเป็นทางการ"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "moainext.moai-crm.com",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://moainext.moai-crm.com/"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "หมายเหตุ:"
+       }
+      ]
+     },
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "สำหรับผู้ที่เข้าระบบไม่ได้ แจ้งด่วนได้เลยครับ"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "อัพเดตแอปพลิเคชั่นบน iOS หรือ Android"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "campMention",
+        "attrs": {
+         "id": "7",
+         "name": "Atthaphon Poosadet"
+        }
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "campMention",
+        "attrs": {
+         "id": "4",
+         "name": "Thipaporn Wansangthong"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "back": "@channel\nประกาศย้ายแพลทฟอร์มการสื่อสาร Slack ไปยัง Camp อย่างเป็นทางการ\n[moainext.moai-crm.com](https://moainext.moai-crm.com/)\n\nหมายเหตุ:\n- สำหรับผู้ที่เข้าระบบไม่ได้ แจ้งด่วนได้เลยครับ\n- อัพเดตแอปพลิเคชั่นบน iOS หรือ Android\n\n@[7:Atthaphon Poosadet] @[4:Thipaporn Wansangthong]"
+  },
+  {
+   "input": "*Deploy* `v2.05.001` เสร็จแล้ว :rocket:\n> changelog: https://github.com/x/y/releases/tag/v2\n1. backend\n2. frontend",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Deploy",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "text",
+        "text": "v2.05.001",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " เสร็จแล้ว :rocket:"
+       }
+      ]
+     },
+     {
+      "type": "blockquote",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "changelog: "
+         },
+         {
+          "type": "text",
+          "text": "https://github.com/x/y/releases/tag/v2",
+          "marks": [
+           {
+            "type": "link",
+            "attrs": {
+             "href": "https://github.com/x/y/releases/tag/v2"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "orderedList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "backend"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "frontend"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "*Deploy* `v2.05.001` เสร็จแล้ว :rocket:\n> changelog: https://github.com/x/y/releases/tag/v2\n1. backend\n2. frontend"
+  },
+  {
+   "input": "======\n*n8n* report\n======\n| วัน | ยอด |\n|---|---|\n| จันทร์ | 1,000 |",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "======"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "n8n",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " report"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "======"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "| วัน | ยอด |"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "|---|---|"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "| จันทร์ | 1,000 |"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "======\n*n8n* report\n======\n| วัน | ยอด |\n|---|---|\n| จันทร์ | 1,000 |"
+  },
+  {
+   "input": "1. one\n2. two\n  - sub\n3. three",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "orderedList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "one"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "two"
+           }
+          ]
+         },
+         {
+          "type": "bulletList",
+          "content": [
+           {
+            "type": "listItem",
+            "content": [
+             {
+              "type": "paragraph",
+              "content": [
+               {
+                "type": "text",
+                "text": "sub"
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "three"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "1. one\n2. two\n  - sub\n3. three"
+  },
+  {
+   "input": "5) five\n6) six",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "orderedList",
+      "attrs": {
+       "start": 5
+      },
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "five"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "six"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "5. five\n6. six"
+  },
+  {
+   "input": "สวัสดีครับ @[3:สมชาย ใจดี]\n\n*สิ่งที่ต้องทำ*\n1. ตรวจ [เอกสาร](https://docs.example.com/a?b=1)\n2. ส่ง _ภายใน_ วันนี้ ~~พรุ่งนี้~~\n  - แนบ `report.pdf`\n> หมายเหตุ\n```\ncode *raw*\n```\nดู https://example.com/x",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "สวัสดีครับ "
+       },
+       {
+        "type": "campMention",
+        "attrs": {
+         "id": "3",
+         "name": "สมชาย ใจดี"
+        }
+       }
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "สิ่งที่ต้องทำ",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "orderedList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "ตรวจ "
+           },
+           {
+            "type": "text",
+            "text": "เอกสาร",
+            "marks": [
+             {
+              "type": "link",
+              "attrs": {
+               "href": "https://docs.example.com/a?b=1"
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "ส่ง "
+           },
+           {
+            "type": "text",
+            "text": "ภายใน",
+            "marks": [
+             {
+              "type": "italic"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": " วันนี้ "
+           },
+           {
+            "type": "text",
+            "text": "พรุ่งนี้",
+            "marks": [
+             {
+              "type": "strike"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "bulletList",
+          "content": [
+           {
+            "type": "listItem",
+            "content": [
+             {
+              "type": "paragraph",
+              "content": [
+               {
+                "type": "text",
+                "text": "แนบ "
+               },
+               {
+                "type": "text",
+                "text": "report.pdf",
+                "marks": [
+                 {
+                  "type": "code"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "blockquote",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "หมายเหตุ"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "code *raw*"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "ดู "
+       },
+       {
+        "type": "text",
+        "text": "https://example.com/x",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://example.com/x"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "สวัสดีครับ @[3:สมชาย ใจดี]\n\n*สิ่งที่ต้องทำ*\n1. ตรวจ [เอกสาร](https://docs.example.com/a?b=1)\n2. ส่ง _ภายใน_ วันนี้ ~~พรุ่งนี้~~\n  - แนบ `report.pdf`\n> หมายเหตุ\n```\ncode *raw*\n```\nดู https://example.com/x"
+  },
+  {
+   "input": "see https://a.io/x, <https://b.io|B site> @here snake_case_name 2*3*4",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "see "
+       },
+       {
+        "type": "text",
+        "text": "https://a.io/x",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://a.io/x"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": ", "
+       },
+       {
+        "type": "text",
+        "text": "B site",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://b.io"
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "campBroadcast",
+        "attrs": {
+         "kind": "here"
+        }
+       },
+       {
+        "type": "text",
+        "text": " snake_case_name 2*3*4"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "see https://a.io/x, [B site](https://b.io) @here snake_case_name 2*3*4"
+  },
+  {
+   "input": "a@b.com and x@here",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "a@b.com and x@here"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "a@b.com and x@here"
+  },
+  {
+   "input": "งานแร*ก สำคัญ* และ_ด่วน_",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "งานแร"
+       },
+       {
+        "type": "text",
+        "text": "ก สำคัญ",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " และ"
+       },
+       {
+        "type": "text",
+        "text": "ด่วน",
+        "marks": [
+         {
+          "type": "italic"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "งานแร*ก สำคัญ* และ_ด่วน_"
+  },
+  {
+   "input": "```sql\nSELECT 1;\n```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "attrs": {
+       "language": "sql"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "SELECT 1;"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```sql\nSELECT 1;\n```"
+  },
+  {
+   "input": "```inline```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "inline"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```\ninline\n```"
+  },
+  {
+   "input": "```not a lang here\nx\n```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "not a lang here\nx"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```\nnot a lang here\nx\n```"
+  },
+  {
+   "input": "```\nabc\ndef```",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "codeBlock",
+      "content": [
+       {
+        "type": "text",
+        "text": "abc\ndef```"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "```\nabc\ndef```\n```"
+  },
+  {
+   "input": "- a\n  1. b\n  2. c\n- d\n    - e",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "a"
+           }
+          ]
+         },
+         {
+          "type": "orderedList",
+          "content": [
+           {
+            "type": "listItem",
+            "content": [
+             {
+              "type": "paragraph",
+              "content": [
+               {
+                "type": "text",
+                "text": "b"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "listItem",
+            "content": [
+             {
+              "type": "paragraph",
+              "content": [
+               {
+                "type": "text",
+                "text": "c"
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "d"
+           }
+          ]
+         },
+         {
+          "type": "bulletList",
+          "content": [
+           {
+            "type": "listItem",
+            "content": [
+             {
+              "type": "paragraph",
+              "content": [
+               {
+                "type": "text",
+                "text": "e"
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "- a\n  1. b\n  2. c\n- d\n  - e"
+  },
+  {
+   "input": "- a\n1. b",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "a"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "orderedList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "b"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "- a\n1. b"
+  },
+  {
+   "input": "> *q* [l](https://x.io)\n>\n> b",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "blockquote",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "q",
+          "marks": [
+           {
+            "type": "bold"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": " "
+         },
+         {
+          "type": "text",
+          "text": "l",
+          "marks": [
+           {
+            "type": "link",
+            "attrs": {
+             "href": "https://x.io"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "paragraph"
+       },
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "b"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "> *q* [l](https://x.io)\n>\n> b"
+  },
+  {
+   "input": "[*go*](https://z.io) **x** ~y~ ~~z~~",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "go",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://z.io"
+          }
+         },
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "text",
+        "text": "x",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "text",
+        "text": "y",
+        "marks": [
+         {
+          "type": "strike"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "text",
+        "text": "z",
+        "marks": [
+         {
+          "type": "strike"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "[*go*](https://z.io) *x* ~~y~~ ~~z~~"
+  },
+  {
+   "input": "tab\tlist\n\t- t1",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "tab\tlist"
+       }
+      ]
+     },
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "t1"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "back": "tab\tlist\n- t1"
+  },
+  {
+   "input": "<@7|Ann> <!here> #ops",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "<@7|Ann> <!here> #ops"
+       }
+      ]
+     }
+    ]
+   },
+   "back": "<@7|Ann> <!here> #ops"
+  },
+  {
+   "input": "",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph"
+     }
+    ]
+   },
+   "back": ""
+  },
+  {
+   "input": "\n\n\na\n\n\n\nb\n\n",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "a"
+       }
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "b"
+       }
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph"
+     }
+    ]
+   },
+   "back": "a\n\nb"
+  }
+ ],
+ "paste": [
+  {
+   "text": "const a = 1;\nfunction b() {\n  return a;\n}",
+   "looks": true,
+   "clip": {
+    "code": "const a = 1;\nfunction b() {\n  return a;\n}",
+    "language": "javascript"
+   }
+  },
+  {
+   "text": "SELECT id\nFROM users\nWHERE id = 1;",
+   "looks": true,
+   "clip": {
+    "code": "SELECT id\nFROM users\nWHERE id = 1;",
+    "language": "sql"
+   }
+  },
+  {
+   "text": "{\"a\": 1, \"b\": [1, 2]}\n\n",
+   "looks": false,
+   "clip": null
+  },
+  {
+   "text": "{\n  \"a\": 1,\n  \"b\": 2\n}",
+   "looks": false,
+   "clip": null
+  },
+  {
+   "text": "def f(x):\n    return x\n\nprint(f(1))",
+   "looks": true,
+   "clip": {
+    "code": "def f(x):\n    return x\n\nprint(f(1))",
+    "language": "python"
+   }
+  },
+  {
+   "text": "<div class=\"a\">\n  <span>x</span>\n</div>",
+   "looks": true,
+   "clip": {
+    "code": "<div class=\"a\">\n  <span>x</span>\n</div>",
+    "language": "xml"
+   }
+  },
+  {
+   "text": "สวัสดีครับ\nวันนี้ประชุม 10:00\nขอบคุณครับ",
+   "looks": false,
+   "clip": null
+  },
+  {
+   "text": "Note: one\nTwo: three\nfour",
+   "looks": false,
+   "clip": null
+  },
+  {
+   "text": "```js\nconst a = 1;\nlet b;\nvar c;\n```",
+   "looks": false,
+   "clip": null
+  },
+  {
+   "text": ".a {\n  color: red;\n}\n.b {\n  margin: 0;\n}",
+   "looks": true,
+   "clip": {
+    "code": ".a {\n  color: red;\n}\n.b {\n  margin: 0;\n}",
+    "language": "css"
+   }
+  },
+  {
+   "text": "one line;",
+   "looks": false,
+   "clip": null
+  }
+ ],
+ "ide": [
+  {
+   "text": "const a = 1;\nconst b = 2;",
+   "vscodeData": "{\"mode\":\"typescriptreact\"}",
+   "clip": {
+    "code": "const a = 1;\nconst b = 2;",
+    "language": "typescript"
+   }
+  },
+  {
+   "text": "one liner()",
+   "vscodeData": "{\"mode\":\"javascript\"}",
+   "clip": null
+  },
+  {
+   "text": "echo hi\nls",
+   "vscodeData": "{\"mode\":\"shellscript\"}",
+   "clip": {
+    "code": "echo hi\nls",
+    "language": "bash"
+   }
+  }
+ ]
+}

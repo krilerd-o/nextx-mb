@@ -22,6 +22,7 @@ import 'package:nextx_mobile/services/chat_presence.dart';
 import 'package:nextx_mobile/widgets/nx_scroll_scaffold.dart';
 
 import 'support/fake_api.dart';
+import 'support/chat_input.dart';
 
 String _ago(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
 
@@ -250,7 +251,7 @@ void main() {
         expect(find.byKey(ValueKey('camp-strip-$k')), findsOneWidget, reason: k);
       }
       expect(find.text('บุ๊กมาร์ก 1'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'hi');
+      await enterChat(tester, 'hi');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-send')));
       await tester.pump(const Duration(milliseconds: 200));

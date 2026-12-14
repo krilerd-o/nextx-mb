@@ -6990,6 +6990,10 @@ const Map<String, String> enStrings = {
   'ไม่มีสิทธิ์เปิดเมนูนี้ — ติดต่อผู้ดูแลเพื่อขอสิทธิ์': 'You don\'t have access to this menu — ask an admin for permission',
   'กดที่แจ้งเตือนทดสอบ แอปจะเปิดหน้า Camp': 'Tap the test notification — the app opens Camp',
   'ตัดบรรทัดอัตโนมัติ': 'Wrap lines',
+  'แก้ไขลิงก์': 'Edit link',
+  'ไม่อยู่ในห้อง': 'Not in this room',
+  'แจ้งเตือนคนที่ออนไลน์ในห้องนี้': 'Notify everyone online in this room',
+  'แจ้งเตือนทุกคนในห้องนี้': 'Notify everyone in this room',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

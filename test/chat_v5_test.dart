@@ -22,6 +22,7 @@ import 'package:nextx_mobile/screens/chat/room/chat_message_bubble.dart';
 import 'package:nextx_mobile/screens/chat/room/chat_rich.dart';
 
 import 'support/fake_api.dart';
+import 'support/chat_input.dart';
 
 String _ago(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
 
@@ -149,7 +150,7 @@ void main() {
       expect(find.byKey(const ValueKey('chat-flat-10')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('chat-also-send')));
       await tester.pump();
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'รับทราบ');
+      await enterChat(tester, 'รับทราบ');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byKey(const ValueKey('chat-send')));
