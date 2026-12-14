@@ -18,6 +18,7 @@ import '../chat_search_screen.dart';
 import '../home/chat_create.dart';
 import '../home/chat_list_widgets.dart';
 import 'chat_notify_level.dart';
+import '../../camp/camp_clear_sheet.dart';
 import 'chat_room_manage.dart';
 import 'chat_attachments.dart';
 import 'chat_message_bubble.dart';
@@ -385,6 +386,16 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                         icon: NxI.magnifyingGlass,
                         label: 'ค้นหา',
                         onTap: () => nxPush<void>(context, ChatSearchScreen(rooms: [_room], roomId: _id, onOpenRoom: widget.onOpenRoom)),
+                      ),
+                      const SizedBox(width: 8),
+                      _RoundAction(
+                        key: const ValueKey('room-info-clear'),
+                        icon: NxI.eraser,
+                        label: 'ล้างแชท',
+                        danger: true,
+                        onTap: () async {
+                          if (await showCampClearSheet(context, _room) && context.mounted) Navigator.of(context).maybePop();
+                        },
                       ),
                       if (canLeave) ...[const SizedBox(width: 8), _RoundAction(key: const ValueKey('room-info-leave'), icon: NxI.signOut, label: 'ออกจากห้อง', danger: true, onTap: _leave)],
                     ],

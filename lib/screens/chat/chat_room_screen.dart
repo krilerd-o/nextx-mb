@@ -293,6 +293,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       case 'user_stopped_typing':
         final uid = e.data['user_id']?.toString();
         if (uid != null && _typing.containsKey(uid)) setState(() => _typing.remove(uid));
+      case 'room_cleared':
+        // cleared here or on another device / by a room admin → empty now, then load what is left
+        if (e.roomId != _id) return;
+        setState(() {
+          _messages = const [];
+          _hasOlder = false;
+        });
+        _load(focus: false);
     }
   }
 
@@ -996,6 +1004,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       canReaders: mine && _members.isNotEmpty,
       canHideUnfurl: mine && hasPreview,
       canCreateCase: _canCase,
+      // not inside my own notes room
+      canSaveSelf: !chatRoomIsSelfDm(_room, _me),
     );
     if (action == null || !mounted) return;
     final id = '${m['id']}';
@@ -1023,6 +1033,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           case ChatActionKind.forward:
             final n = await showChatForwardSheet(context, fromRoomId: _id, message: m);
             if (n != null) _snack('ส่งต่อแล้ว $n ห้อง');
+          case ChatActionKind.saveSelf:
+            // one tap: forward into my self-DM ("บันทึกถึงตัวเอง"); the server finds or creates it
+            try {
+              final self = await _api.createChatDm(_me ?? '');
+              final selfId = '${self['id'] ?? (self['room'] is Map ? (self['room'] as Map)['id'] : null) ?? ''}';
+              if (selfId.isEmpty) throw StateError('no self room');
+              await _api.forwardChatMessage(_id, id, [selfId]);
+              _snack('บันทึกถึงตัวเองแล้ว');
+            } catch (_) {
+              _snack('บันทึกถึงตัวเองไม่สำเร็จ');
+            }
           case ChatActionKind.createTask:
             final base = context.read<AppConfig>().apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
             final page = widget.sourceUi == 'camp' ? 'camp' : 'community-chat';
