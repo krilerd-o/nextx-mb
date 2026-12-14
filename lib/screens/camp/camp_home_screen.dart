@@ -33,6 +33,7 @@ import '../chat/chat_search_screen.dart';
 import '../chat/home/chat_create.dart';
 import '../chat/home/chat_list_widgets.dart';
 import '../chat/room/chat_v4.dart';
+import 'camp_canvas.dart';
 import 'camp_channel.dart';
 import 'camp_lists.dart';
 import 'camp_sheets.dart';
@@ -372,6 +373,13 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
         color: const Color(0xFF10B981),
         badge: _drafts,
         onTap: () => _go(CampDraftsScreen(rooms: _rooms)),
+      ),
+      _Shortcut(
+        key: const ValueKey('camp-short-canvas'),
+        icon: NxI.notePencil,
+        label: 'Canvas',
+        color: const Color(0xFF14B8A6),
+        onTap: () => _go(CampCanvasScreen(roomNames: _roomNames())),
       ),
       _Shortcut(
         key: const ValueKey('camp-short-files'),
