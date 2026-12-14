@@ -7255,6 +7255,8 @@ const Map<String, String> enStrings = {
   'ห้ามรบกวนถึง': 'Do not disturb until',
   'ตอบใน': 'Reply in',
   'แล้ว': 'done',
+  'ทุกห้อง (Super Admin)': 'All rooms (Super Admin)',
+  'คุณกำลังดูในฐานะ Super Admin · เข้าร่วมเพื่อพิมพ์': 'You are viewing as Super Admin · Join to post',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
