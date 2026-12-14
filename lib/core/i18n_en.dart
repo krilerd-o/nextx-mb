@@ -8185,4 +8185,8 @@ const Map<String, String> enHistory = {
   'อ่านแล้ว {} ห้อง': 'Marked {} rooms as read',
   'ข้อความถึง {}': 'Message {}',
   'ข้อความถึง #{}': 'Message #{}',
+  'ข้อความที่ส่งต่อ': 'Forwarded message',
+  'ดูข้อความต้นฉบับ ›': 'View original ›',
+  'ใน': 'in',
+  'ต้องมีสิทธิ์เข้าถึง': 'Access required',
 };

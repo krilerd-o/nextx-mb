@@ -1592,6 +1592,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 _editing = null;
               }),
               onJumpTo: _jumpTo,
+              onOpenForwardSource: (f) {
+                final rid = strId(f['room_id']);
+                final mid = '${f['message_id']}';
+                if (rid == _id) {
+                  _jumpTo(mid);
+                } else {
+                  nxPush<void>(context, ChatRoomScreen(room: {'id': f['room_id'], 'name': f['room_name'], 'room_type': f['room_type'] ?? 'channel'}, focusMessageId: mid, sourceUi: widget.sourceUi));
+                }
+              },
               onReact: (e) => _react(m, e),
               onOpenThread: () async {
                 setState(() => _messages = clearChatThreadUnread(_messages, '${m['id']}'));
