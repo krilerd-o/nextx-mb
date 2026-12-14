@@ -3147,6 +3147,49 @@ class ApiClient {
     return _dataMap(await _send('PUT', '/api/chat/rooms/$roomId', data: patch));
   }
 
+  /// One room with `can_manage` (room admin or business admin).
+  Future<Map<String, dynamic>> getChatRoomDetail(String roomId) async => _dataMap(await _send('GET', '/api/chat/rooms/$roomId'));
+
+  /// Archive / unarchive a channel (room admin).
+  Future<Map<String, dynamic>> setChatRoomArchived(String roomId, bool archived) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/${archived ? 'archive' : 'unarchive'}'));
+
+  Future<void> deleteChatRoom(String roomId) async {
+    await _send('DELETE', '/api/chat/rooms/$roomId');
+  }
+
+  /// Copy a channel: `copy` = {members, settings, bookmarks, canvas}. Returns the new room.
+  Future<Map<String, dynamic>> duplicateChatRoom(String roomId, {required String name, String? visibility, Map<String, bool> copy = const {}}) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/duplicate', data: {'name': name, 'visibility': ?visibility, 'copy': copy}));
+
+  /// Current invite link (null when none / turned off).
+  Future<Map<String, dynamic>?> getChatInviteLink(String roomId) async {
+    final l = _dataMap(await _send('GET', '/api/chat/rooms/$roomId/invite-link'))['link'];
+    return l is Map ? Map<String, dynamic>.from(l) : null;
+  }
+
+  /// New invite link — the old one stops working.
+  Future<Map<String, dynamic>?> createChatInviteLink(String roomId, {int? expiresInDays, int? maxUses}) async {
+    final l = _dataMap(await _send('POST', '/api/chat/rooms/$roomId/invite-link', data: {'expires_in_days': ?expiresInDays, 'max_uses': ?maxUses}))['link'];
+    return l is Map ? Map<String, dynamic>.from(l) : null;
+  }
+
+  Future<void> revokeChatInviteLink(String roomId) async {
+    await _send('DELETE', '/api/chat/rooms/$roomId/invite-link');
+  }
+
+  /// Bind (or unbind with null) a Workspace board → the updated room.
+  Future<Map<String, dynamic>> setChatRoomBoard(String roomId, String? boardId) async {
+    final d = _dataMap(await _send('PUT', '/api/chat/rooms/$roomId/board-link', data: {'board_id': boardId == null ? null : int.tryParse(boardId)}));
+    return d['room'] is Map ? Map<String, dynamic>.from(d['room'] as Map) : d;
+  }
+
+  /// Incoming webhooks of a room (admins): list + the URL prefix.
+  Future<List<Map<String, dynamic>>> getChatRoomWebhooks(String roomId) async => extractMapList(_dataMap(await _send('GET', '/api/chat/rooms/$roomId/webhooks'))['list']);
+
+  Future<Map<String, dynamic>> setChatWebhookEnabled(String roomId, String hookId, bool enabled) async =>
+      _dataMap(await _send('PATCH', '/api/chat/rooms/$roomId/webhooks/$hookId', data: {'enabled': enabled}));
+
   /// Camp channel: create with type / visibility / emoji / colour.
   Future<Map<String, dynamic>> createChatChannel({
     required String name,
