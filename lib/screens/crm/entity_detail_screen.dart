@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import '../omni/omni_record_chats_section.dart';
+import '../../core/ai_switch.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_confirm_sheet.dart';
@@ -931,7 +932,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
             // Phone: the record dock carries call / mail / map / share.
             quickActions: _wide || !loggedIn,
             onShare: loggedIn ? _shareLink : null,
-            onAsk: loggedIn ? () => context.push(AppRoutes.aiAsk(module: widget.module, id: _id, title: title)) : null,
+            onAsk: loggedIn && aiOnNow(context) ? () => context.push(AppRoutes.aiAsk(module: widget.module, id: _id, title: title)) : null,
             status: status != null && statusOptions.isEmpty && !_journey && !reserveBar && widget.module != 'case' ? statusValueLabel(status, module: widget.module) : null,
             tags: [for (final t in _tags) t['name']?.toString() ?? ''],
             onTags: canEdit && _catalog.isNotEmpty ? _pickTags : null,
@@ -1205,6 +1206,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
                     },
                   ),
                 NxHeaderMenuItem(label: 'แชร์ให้ผู้ใช้ / Role', icon: NxI.users, onTap: () => showEntityShareSheet(context, module: widget.module, id: _id, title: entityTitle(_row, module: widget.module))),
+                if (aiOnNow(context))
                 NxHeaderMenuItem(
                   label: 'ถามไอแซค',
                   icon: NxI.sparkle,

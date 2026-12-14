@@ -68,6 +68,8 @@ class IsaacAccess {
   }
 
   bool visible(IsaacMenuItem item, SessionState session) {
+    // Business switched AI off (Settings → AI) → no ISAAC menu at all, superadmin included.
+    if (!session.aiEnabled) return false;
     switch (item.key) {
       case 'ai-assistant':
         if (!aiChat) return false;

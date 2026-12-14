@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/ai_switch.dart';
 import '../../core/app_config.dart';
 import '../../core/chat_format.dart';
 import '../../core/i18n.dart';
@@ -124,7 +125,8 @@ class _CampChannelStripState extends State<CampChannelStrip> {
                 }, count: _bookmarks),
                 chip('files', NxI.paperclip, 'ไฟล์', () => _info(2)),
                 chip('pins', NxI.pushPin, 'ปักหมุด', () => _info(3)),
-                chip('summary', NxI.sparkle, 'สรุป AI', () => showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(widget.room))),
+                if (aiOnOf(context))
+                  chip('summary', NxI.sparkle, 'สรุป AI', () => showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(widget.room))),
                 if (!dm) chip('members', NxI.users, 'สมาชิก', () => _info(0), count: int.tryParse('${widget.room['member_count'] ?? ''}')),
               ],
             ),

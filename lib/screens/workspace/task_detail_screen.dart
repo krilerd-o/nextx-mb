@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/navigation/app_routes.dart';
+import '../../core/ai_switch.dart';
 import '../../core/app_config.dart';
 import '../../core/entity_display.dart';
 import '../../core/html_display.dart';
@@ -970,7 +971,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               item(NxI.hash, 'คัดลอกรหัส', _copyKey),
               item(NxI.shareNetwork, 'แชร์ลิงก์', () => Share.share(wsShareText(_item, _webUrl, boardCode: _code))),
               item(NxI.chatShare, 'ส่งไปห้อง Camp', _sendToCamp),
-              item(NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: 'workspace_item', id: _id, title: '${wsKey(_item, boardCode: _code)} ${_item['title'] ?? ''}'.trim()))),
+              if (aiOnNow(context)) item(NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: 'workspace_item', id: _id, title: '${wsKey(_item, boardCode: _code)} ${_item['title'] ?? ''}'.trim()))),
               item(NxI.trash, _isEpic ? 'ลบ Epic' : 'ลบงาน', _delete, color: cs.error),
             ],
           ),
@@ -1011,7 +1012,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       NxDockItem('copy-key', NxI.hash, 'คัดลอกรหัส', _copyKey, moreOnly: true),
       NxDockItem('send-camp', NxI.chatShare, 'ส่งไปห้อง Camp', _sendToCamp, moreOnly: true),
       NxDockItem('share', NxI.shareNetwork, 'แชร์ลิงก์', () => Share.share(wsShareText(_item, _webUrl, boardCode: _code)), moreOnly: true),
-      NxDockItem('ask', NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: 'workspace_item', id: _id, title: '${wsKey(_item, boardCode: _code)} ${_item['title'] ?? ''}'.trim())), moreOnly: true),
+      if (aiOnNow(context)) NxDockItem('ask', NxI.sparkle, 'ถามไอแซค', () => context.push(AppRoutes.aiAsk(module: 'workspace_item', id: _id, title: '${wsKey(_item, boardCode: _code)} ${_item['title'] ?? ''}'.trim())), moreOnly: true),
       NxDockItem('delete', NxI.trash, _isEpic ? 'ลบ Epic' : 'ลบงาน', _delete, danger: true),
     ];
   }

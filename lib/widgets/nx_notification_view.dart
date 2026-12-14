@@ -20,8 +20,11 @@ String notifCategory(Map<String, dynamic> n) {
     if (known.contains(m)) return m;
     if (m == 'system') return 'other';
   }
-  final path = '${n['link_path'] ?? ''}'.toLowerCase();
+  final path = '${n['link_path'] ?? n['url'] ?? n['path'] ?? ''}'.toLowerCase();
   final type = '${n['type'] ?? ''}'.toLowerCase();
+  // AI first (same as notificationCategory.js): ISAAC health / summaries / minutes / notebook.
+  if (type == 'ai' || type == 'ai_job' || type.startsWith('comm_ai') || '${n['link_extra'] ?? ''}'.startsWith('comm_ai')) return 'ai';
+  if (path.startsWith('/ai-minutes') || path.startsWith('/comm-ai') || path.startsWith('/settings/comm-ai') || path.startsWith('/notebook') || path.startsWith('/isaac')) return 'ai';
   if (path.startsWith('/workspace')) return 'work';
   if (type.contains('chat') || type.contains('mention') || path.startsWith('/community-chat') || path.startsWith('/camp')) return 'chat';
   if (type.contains('quotation') || path.contains('/quotation')) return 'quotation';

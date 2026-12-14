@@ -188,6 +188,8 @@ class LiveTranscription extends ChangeNotifier {
     try {
       final r = await api!.getCommAiSettings();
       settings = r['settings'] is Map ? Map<String, dynamic>.from(r['settings'] as Map) : {'stt_enabled': false};
+      // Business AI switch off / Package without comm-ai → no captions, consent or summary at all.
+      if (r['available'] == false) settings = {...?settings, 'stt_enabled': false};
     } catch (_) {
       settings = {'stt_enabled': false};
     }
