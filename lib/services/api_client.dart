@@ -3190,6 +3190,22 @@ class ApiClient {
   Future<Map<String, dynamic>> setChatWebhookEnabled(String roomId, String hookId, bool enabled) async =>
       _dataMap(await _send('PATCH', '/api/chat/rooms/$roomId/webhooks/$hookId', data: {'enabled': enabled}));
 
+  /// Bind a channel to a customer (`account` / `contact` / `lead`); null unbinds. Room admins.
+  Future<Map<String, dynamic>> setChatRoomCrmLink(String roomId, String? module, String? id) async =>
+      _dataMap(await _send('PUT', '/api/chat/rooms/$roomId/crm-link', data: {'module': module, 'id': id == null ? null : (int.tryParse(id) ?? id)}));
+
+  /// Cases opened from a room: `{list, hidden_count, related}`.
+  Future<Map<String, dynamic>> getChatRoomCases(String roomId) async => _dataMap(await _send('GET', '/api/chat/rooms/$roomId/cases'));
+
+  /// Remember a case opened from the room (+ the messages, and copy their files into the case).
+  Future<Map<String, dynamic>> linkChatRoomCase(String roomId, String caseId, {List<String> messageIds = const [], String? title, List<String> mediaKeys = const []}) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/cases', data: {
+        'case_id': int.tryParse(caseId) ?? caseId,
+        'message_ids': [for (final m in messageIds) int.tryParse(m) ?? m],
+        'title': ?title,
+        if (mediaKeys.isNotEmpty) 'media_keys': mediaKeys,
+      }));
+
   /// Camp channel: create with type / visibility / emoji / colour.
   Future<Map<String, dynamic>> createChatChannel({
     required String name,
@@ -3259,6 +3275,44 @@ class ApiClient {
 
   /// Ask the owner for edit access → `{sent, already?}`.
   Future<Map<String, dynamic>> requestCanvasEdit(String canvasId) async => _dataMap(await _send('POST', '/api/chat/canvases/$canvasId/request-edit'));
+
+  /// Every canvas I can open (all rooms + my own + shared), newest first: `[{id, title, icon, room_id, room_name, pinned, role, updated_at, excerpt}]`.
+  Future<List<Map<String, dynamic>>> listMyCanvases({String? q, bool archived = false}) async {
+    final env = await _send('GET', '/api/chat/canvases', query: {if (q != null && q.trim().isNotEmpty) 'q': q.trim(), if (archived) 'archived': '1'});
+    final data = env['data'];
+    return extractMapList(data is Map ? (data['list'] ?? data) : data);
+  }
+
+  /// Pin / unpin a canvas in its room.
+  Future<Map<String, dynamic>> pinCanvas(String canvasId, bool pinned) async =>
+      asStringKeyedMap(_dataMap(await _send('POST', '/api/chat/canvases/$canvasId/pin', data: {'pinned': pinned}))['canvas']) ?? <String, dynamic>{};
+
+  /// Archive / bring back a canvas.
+  Future<Map<String, dynamic>> setCanvasArchived(String canvasId, bool archived) async =>
+      asStringKeyedMap(_dataMap(await _send('POST', '/api/chat/canvases/$canvasId/${archived ? 'archive' : 'unarchive'}'))['canvas']) ?? <String, dynamic>{};
+
+  /// Copy a canvas (same room unless [roomId]).
+  Future<Map<String, dynamic>> duplicateCanvas(String canvasId, {String? roomId}) async =>
+      asStringKeyedMap(_dataMap(await _send('POST', '/api/chat/canvases/$canvasId/duplicate', data: {'room_id': ?roomId}))['canvas']) ?? <String, dynamic>{};
+
+  /// Sharing: `{mode: room|restricted|business, default_role, users:[{user_id, role}], roles:[…], link_enabled, rotate_link}`.
+  Future<Map<String, dynamic>> shareCanvas(String canvasId, Map<String, dynamic> share) async =>
+      asStringKeyedMap(_dataMap(await _send('PUT', '/api/chat/canvases/$canvasId/share', data: share))['canvas']) ?? <String, dynamic>{};
+
+  /// Saved versions: `[{id, at, by, by_name, title, version, reason}]`.
+  Future<List<Map<String, dynamic>>> listCanvasVersions(String canvasId) async {
+    final env = await _send('GET', '/api/chat/canvases/$canvasId/versions');
+    final data = env['data'];
+    return extractMapList(data is Map ? (data['list'] ?? data) : data);
+  }
+
+  /// One saved version with its `html`.
+  Future<Map<String, dynamic>> getCanvasVersion(String canvasId, String versionId) async =>
+      asStringKeyedMap(_dataMap(await _send('GET', '/api/chat/canvases/$canvasId/versions/$versionId'))['version']) ?? <String, dynamic>{};
+
+  /// Put a saved version back (the current one is kept as a version too).
+  Future<Map<String, dynamic>> restoreCanvasVersion(String canvasId, String versionId) async =>
+      asStringKeyedMap(_dataMap(await _send('POST', '/api/chat/canvases/$canvasId/versions/$versionId/restore'))['canvas']) ?? <String, dynamic>{};
 
   /// Room bookmarks: `[{id, title, url}]`.
   Future<List<Map<String, dynamic>>> getChatBookmarks(String roomId) async {
