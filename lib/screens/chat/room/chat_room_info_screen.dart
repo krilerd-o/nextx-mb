@@ -188,7 +188,7 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: NxAvatar(label: chatSenderName(m), size: 40),
+              leading: NxAvatar(label: chatSenderName(m), size: 40, imageUrl: nxPhotoOf(m)),
               title: Text(chatSenderName(m), style: Theme.of(ctx).textTheme.titleMedium),
               subtitle: Text('${m['email1'] ?? ''}'),
             ),
@@ -465,7 +465,7 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                               leading: Stack(
                                 clipBehavior: Clip.none,
                                 children: [
-                                  NxAvatar(label: chatSenderName(m), size: 38),
+                                  NxAvatar(label: chatSenderName(m), size: 38, imageUrl: nxPhotoOf(m)),
                                   if (online)
                                     Positioned(
                                       right: 0,

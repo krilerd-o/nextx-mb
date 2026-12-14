@@ -234,7 +234,7 @@ class _ChatWsItemCardState extends State<ChatWsItemCard> {
                   child: ListView.builder(
                     itemCount: list.length,
                     itemBuilder: (_, i) => ListTile(
-                      leading: NxAvatar(label: name(list[i]), size: 32),
+                      leading: NxAvatar(label: name(list[i]), size: 32, imageUrl: nxPhotoOf(list[i])),
                       title: Text(name(list[i])),
                       onTap: () => Navigator.pop(ctx, list[i]),
                     ),

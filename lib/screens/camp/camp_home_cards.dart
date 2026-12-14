@@ -198,7 +198,7 @@ class CampOnlineStrip extends StatelessWidget {
                   child: Column(children: [
                     const SizedBox(height: 6),
                     Stack(children: [
-                      NxAvatar(label: campPersonName(u), size: 44),
+                      NxAvatar(label: campPersonName(u), size: 44, imageUrl: nxPhotoOf(u)),
                       Positioned(
                         right: 0,
                         bottom: 0,
@@ -420,7 +420,7 @@ class _CampTeamScreenState extends State<CampTeamScreen> {
     return ListTile(
       key: ValueKey('camp-team-person-$id'),
       leading: Stack(children: [
-        NxAvatar(label: campPersonName(p), size: 40),
+        NxAvatar(label: campPersonName(p), size: 40, imageUrl: nxPhotoOf(p)),
         if (on)
           Positioned(
             right: 0,

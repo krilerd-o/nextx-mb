@@ -530,7 +530,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          NxAvatar(label: sender.isEmpty ? '?' : sender, size: 38),
+          NxAvatar(label: sender.isEmpty ? '?' : sender, size: 38, imageUrl: nxPhotoOf(m)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -756,7 +756,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
             for (final u in _people)
               ListTile(
                 key: ValueKey('chat-search-person-${u['id']}'),
-                leading: NxAvatar(label: userDisplayName(u), size: 40),
+                leading: NxAvatar(label: userDisplayName(u), size: 40, imageUrl: nxPhotoOf(u)),
                 title: Text.rich(chatHighlight(userDisplayName(u), n, theme.textTheme.titleSmall ?? const TextStyle(), TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w800))),
                 subtitle: Text(userEmail(u) ?? ''),
                 trailing: const Icon(NxI.chatCircle),

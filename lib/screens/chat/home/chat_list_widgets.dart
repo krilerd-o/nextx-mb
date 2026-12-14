@@ -241,7 +241,7 @@ class ChatRoomAvatar extends StatelessWidget {
             : custom,
       );
     } else if (dm || emoji.isEmpty) {
-      face = NxAvatar(label: title, size: size, imageUrl: peer?['avatar']?.toString());
+      face = NxAvatar(label: title, size: size, imageUrl: nxPhotoOf(peer, id: peerId));
     } else {
       face = Container(
         width: size,

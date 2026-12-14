@@ -1254,14 +1254,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               for (final id in ids)
                 ListTile(
                   key: ValueKey('chat-reader-$id'),
-                  leading: NxAvatar(label: byId[id] == null ? id : chatSenderName(byId[id]!), size: 34),
+                  leading: NxAvatar(label: byId[id] == null ? id : chatSenderName(byId[id]!), size: 34, imageUrl: nxPhotoOf(byId[id], id: id)),
                   title: Text(byId[id] == null ? tr('สมาชิก #$id') : chatSenderName(byId[id]!)),
                   trailing: Icon(NxI.checks, color: theme.colorScheme.primary, size: 18),
                 ),
               if (unread.isNotEmpty && !chatRoomIsDm(_room)) ...[
                 Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Text(tr('ยังไม่อ่าน ${unread.length} คน'), style: theme.textTheme.titleSmall)),
                 for (final m in unread)
-                  ListTile(leading: NxAvatar(label: chatSenderName(m), size: 34), title: Text(chatSenderName(m)), trailing: Icon(NxI.check, size: 18, color: theme.colorScheme.onSurfaceVariant)),
+                  ListTile(leading: NxAvatar(label: chatSenderName(m), size: 34, imageUrl: nxPhotoOf(m)), title: Text(chatSenderName(m)), trailing: Icon(NxI.check, size: 18, color: theme.colorScheme.onSurfaceVariant)),
               ],
             ]),
           ),

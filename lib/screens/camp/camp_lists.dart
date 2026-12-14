@@ -243,7 +243,7 @@ class _CampThreadsScreenState extends State<CampThreadsScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    NxAvatar(label: who.isEmpty ? '?' : who, size: 32),
+                    NxAvatar(label: who.isEmpty ? '?' : who, size: 32, imageUrl: nxPhotoOf(root)),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -280,7 +280,7 @@ class _CampThreadsScreenState extends State<CampThreadsScreen> {
                               left: 16.0 * i,
                               child: Container(
                                 decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 1.5)),
-                                child: NxAvatar(label: _users[p] == null ? '?' : chatFeedName(_users[p]), size: 21),
+                                child: NxAvatar(label: _users[p] == null ? '?' : chatFeedName(_users[p]), size: 21, imageUrl: nxPhotoOf(_users[p], id: p)),
                               ),
                             ),
                         ],

@@ -117,7 +117,7 @@ class ChatForwardCard extends StatelessWidget {
         decoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant, width: 3))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Row(mainAxisSize: MainAxisSize.min, children: [
-            ClipRRect(borderRadius: BorderRadius.circular(5), child: NxAvatar(label: who, size: 18)),
+            ClipRRect(borderRadius: BorderRadius.circular(5), child: NxAvatar(label: who, size: 18, imageUrl: nxPhotoOf(f))),
             const SizedBox(width: 6),
             Flexible(
               child: Text.rich(
@@ -451,7 +451,7 @@ class ChatMessageBubble extends StatelessWidget {
           if (!mine)
             SizedBox(
               width: 38,
-              child: showAvatar ? NxAvatar(label: chatSenderName(m), size: 30) : null,
+              child: showAvatar ? NxAvatar(label: chatSenderName(m), size: 30, imageUrl: nxPhotoOf(m)) : null,
             ),
           Flexible(child: content),
         ],
@@ -541,7 +541,7 @@ class ChatMessageBubble extends StatelessWidget {
           child: head
               ? Align(
                   alignment: Alignment.topLeft,
-                  child: Padding(padding: const EdgeInsets.only(top: 2), child: ClipRRect(borderRadius: BorderRadius.circular(9), child: NxAvatar(label: name, size: 36))),
+                  child: Padding(padding: const EdgeInsets.only(top: 2), child: ClipRRect(borderRadius: BorderRadius.circular(9), child: NxAvatar(label: name, size: 36, imageUrl: nxPhotoOf(m)))),
                 )
               : null,
         ),
@@ -649,7 +649,7 @@ class ChatThreadSummary extends StatelessWidget {
                         left: i * 15.0,
                         child: Container(
                           decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: cs.surface, width: 1.5)),
-                          child: ClipRRect(borderRadius: BorderRadius.circular(5), child: NxAvatar(label: names[i], size: 20)),
+                          child: ClipRRect(borderRadius: BorderRadius.circular(5), child: NxAvatar(label: names[i], size: 20, userId: ids[i])),
                         ),
                       ),
                   ]),

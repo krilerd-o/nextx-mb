@@ -41,6 +41,54 @@ void nxRememberUserPhotos(Iterable<Map<String, dynamic>> users, String Function(
   }
 }
 
+/// Turns an upload path into an absolute URL (`ApiClient.absoluteUrl`); set by AppConfig.
+/// Null (tests without a client) → stored paths are not shown, the initials stay.
+String Function(String)? nxPhotoBase;
+
+/// URL of a stored profile photo (`users.imagename`), built like the web's
+/// buildUploadsFileUrl: absolute URLs as-is, otherwise `<api>/uploads/<encoded path>`.
+String? nxPhotoUrl(String? stored) {
+  final raw = (stored ?? '').trim();
+  if (raw.isEmpty || raw == 'null' || raw == 'undefined') return null;
+  if (RegExp(r'^https?://', caseSensitive: false).hasMatch(raw)) return raw;
+  final path = raw.replaceFirst(RegExp(r'^/+'), '').replaceFirst(RegExp(r'^(uploads/)+', caseSensitive: false), '');
+  final segs = path.split('/').where((e) => e.isNotEmpty).map(Uri.encodeComponent).join('/');
+  if (segs.isEmpty) return null;
+  return nxPhotoBase?.call('/uploads/$segs');
+}
+
+/// Photo of a person row from any API shape — `avatar` (chat users / peers / senders),
+/// `imagename` (users), `avatar_url`, a nested `sender` / `user` — or, failing that,
+/// one seen earlier for the same id ([nxUserPhotos]). Found photos are remembered by id
+/// so later rows that only carry `user_id` (e.g. messages) can show them too.
+String? nxPhotoOf(Map? u, {Object? id}) {
+  final key = '${id ?? u?['user_id'] ?? u?['id'] ?? ''}';
+  String? url;
+  if (u != null) {
+    for (final k in const ['avatar', 'imagename', 'avatar_url', 'sender_avatar']) {
+      final v = u[k];
+      if (v is String) {
+        url = nxPhotoUrl(v);
+        if (url != null) break;
+      }
+    }
+    if (url == null) {
+      for (final k in const ['sender', 'user', 'peer', 'actor']) {
+        final n = u[k];
+        if (n is Map && n != u) {
+          url = nxPhotoOf(n);
+          if (url != null) break;
+        }
+      }
+    }
+  }
+  if (url != null) {
+    if (key.isNotEmpty && key != 'null') nxUserPhotos[key] = url;
+    return url;
+  }
+  return key.isEmpty ? null : nxUserPhotos[key];
+}
+
 /// [image] decoded at the size it is shown ([size] logical px × device pixel ratio) instead
 /// of at the photo's full resolution — a 12-megapixel profile photo in a 46px circle was
 /// decoded and kept in memory at full size.
@@ -53,7 +101,11 @@ ImageProvider nxSizedImage(BuildContext context, ImageProvider image, double siz
 /// Avatar photo at [url]: kept on disk between launches (cached_network_image) and decoded
 /// at its shown size (see [nxSizedImage]).
 ImageProvider nxAvatarImage(BuildContext context, String url, double size) =>
-    nxSizedImage(context, CachedNetworkImageProvider(url), size);
+    nxSizedImage(context, nxAvatarImageOverride?.call(url) ?? CachedNetworkImageProvider(url), size);
+
+/// Tests / screenshots: serve avatar photos without the network.
+@visibleForTesting
+ImageProvider Function(String url)? nxAvatarImageOverride;
 
 class NxAvatar extends StatelessWidget {
   const NxAvatar({
@@ -61,6 +113,7 @@ class NxAvatar extends StatelessWidget {
     required this.label,
     this.size = 44,
     this.imageUrl,
+    this.userId,
   });
 
   final String label;
@@ -69,10 +122,15 @@ class NxAvatar extends StatelessWidget {
   /// Profile photo; the initials stay underneath while it loads or if it fails.
   final String? imageUrl;
 
+  /// Falls back to the photo seen earlier for this user ([nxUserPhotos]).
+  final Object? userId;
+
   @override
   Widget build(BuildContext context) {
     final bg = nxAvatarColor(label);
-    final url = imageUrl;
+    final raw = imageUrl;
+    final url = (raw != null && raw.startsWith('http') ? raw : nxPhotoUrl(raw)) ??
+        (userId == null ? null : nxUserPhotos['$userId']);
     // Dark mode: the tint is deeper and the initials lighter, so they read.
     final dark = Theme.of(context).brightness == Brightness.dark;
     final fg = dark ? Color.lerp(bg, Colors.white, 0.45)! : bg;

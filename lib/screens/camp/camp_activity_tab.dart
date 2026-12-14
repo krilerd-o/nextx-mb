@@ -325,7 +325,7 @@ class _CampActivityTabState extends State<CampActivityTab> {
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Stack(clipBehavior: Clip.none, children: [
-              NxAvatar(label: who.isEmpty ? '?' : who, size: 40, imageUrl: actor?['avatar']?.toString()),
+              NxAvatar(label: who.isEmpty ? '?' : who, size: 40, imageUrl: nxPhotoOf(actor) ?? nxPhotoOf(msg)),
               Positioned(
                 right: -4,
                 bottom: -4,
