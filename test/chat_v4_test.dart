@@ -115,7 +115,8 @@ void main() {
 
     test('slash matches, payloads and message match the web', () {
       expect(chatSlashMatches('/').length, chatSlashCommands.length);
-      expect(chatSlashMatches('/le').map((c) => c.key), ['lead']);
+      expect(chatSlashMatches('/le').map((c) => c.key).take(2), ['lead', 'leave'], reason: 'key prefix first');
+      expect(chatSlashMatches('/le', isDm: true).map((c) => c.key), isNot(contains('leave')));
       expect(chatSlashMatches('/lead x'), isEmpty);
       expect(chatSlashMatches('hello /le'), isEmpty);
       final task = chatSlashCommands.firstWhere((c) => c.key == 'task');

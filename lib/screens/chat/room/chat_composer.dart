@@ -66,6 +66,7 @@ class ChatComposer extends StatefulWidget {
     this.accent,
     this.onSchedule,
     this.onSlash,
+    this.isDm = false,
     this.onDraftChanged,
     this.remoteDraft,
     this.richText = false,
@@ -113,7 +114,11 @@ class ChatComposer extends StatefulWidget {
   final Future<bool> Function(String text, Map<String, String> mentions)? onSchedule;
 
   /// `/` commands: typing `/` lists them; picking one calls this.
-  final Future<void> Function(ChatSlashCommand command)? onSlash;
+  /// Runs a `/` command with the text typed after it; false = keep the typed text (usage error).
+  final Future<bool> Function(ChatSlashCommand command, String args)? onSlash;
+
+  /// DMs: no channel-only commands (/invite, /topic, /leave).
+  final bool isDm;
 
   /// The draft text after each (debounced) save; '' when cleared — sync it to the server.
   final void Function(String text)? onDraftChanged;
@@ -439,6 +444,12 @@ class _ChatComposerState extends State<ChatComposer> {
   Future<void> _send() async {
     final text = _c.text.trim();
     if (text.isEmpty || widget.sending) return;
+    // "/case ลูกค้าแจ้ง…": the text after the command is its argument (like the web)
+    final cmd = widget.onSlash == null || widget.editing != null ? null : chatParseSlash(text);
+    if (cmd != null) {
+      await _runSlash(cmd.command, cmd.args, restore: _rich?.mrkdwn ?? _c.text);
+      return;
+    }
     // rich editor: mentions are already @[id:name] tokens in the text
     final mentions = _rich != null ? const <String, String>{} : {for (final e in _mentions.entries) if (text.contains('@${e.key}')) e.key: e.value};
     await widget.onSend(text, mentions);
@@ -471,10 +482,35 @@ class _ChatComposerState extends State<ChatComposer> {
     }
   }
 
+  /// From the list: a command without text runs at once; others become "/key " to type the rest.
   Future<void> _pickSlash(ChatSlashCommand c) async {
+    if (c.args == 'none' || c.isCreate) {
+      await _runSlash(c, '');
+      return;
+    }
+    final r = _rich;
+    if (r != null) {
+      r.setSlash(c.key);
+    } else {
+      _c.value = TextEditingValue(text: '/${c.key} ', selection: TextSelection.collapsed(offset: c.key.length + 2));
+    }
+    _focus.requestFocus();
+  }
+
+  /// Clears the box, runs the command; when the screen says so (wrong / missing text) the text comes back.
+  Future<void> _runSlash(ChatSlashCommand c, String args, {String? restore}) async {
     _c.clear();
-    _focus.unfocus();
-    await widget.onSlash?.call(c);
+    _rich?.clear();
+    await _clearDraft();
+    final done = await widget.onSlash?.call(c, args) ?? true;
+    if (!done && restore != null && mounted && _c.text.trim().isEmpty) {
+      if (_rich != null) {
+        _rich!.mrkdwn = restore;
+      } else {
+        _c.text = restore;
+      }
+      _focus.requestFocus();
+    }
   }
 
   Future<void> _plus() async {
@@ -769,7 +805,7 @@ class _ChatComposerState extends State<ChatComposer> {
     final trig = _rich?.trigger;
     final richMentions = trig?.kind == 'user' ? _mentionItems(trig!.query) : const <CampMentionItem>[];
     final richEmoji = trig?.kind == 'emoji' ? _emojiItems(trig!.query) : const <MapEntry<String, String>>[];
-    final slashList = widget.onSlash == null || editing != null ? const <ChatSlashCommand>[] : chatSlashMatches(_c.text);
+    final slashList = widget.onSlash == null || editing != null ? const <ChatSlashCommand>[] : chatSlashMatches(_c.text, isDm: widget.isDm);
 
     Widget popup(String key, List<Widget> rows, {double maxHeight = 260}) => Container(
           key: ValueKey(key),
@@ -880,15 +916,18 @@ class _ChatComposerState extends State<ChatComposer> {
             child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 4), children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-                child: Text(tr('คำสั่ง · สร้างรายการแล้วส่งเข้าแชท'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                child: Text(tr('คำสั่ง'), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
               ),
               for (final c in slashList)
                 ListTile(
                   dense: true,
                   key: ValueKey('chat-slash-${c.key}'),
                   leading: Text(c.icon, style: const TextStyle(fontSize: 20)),
-                  title: Text(tr(c.label)),
-                  trailing: Text('/${c.key}', style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  title: Text.rich(TextSpan(children: [
+                    TextSpan(text: '/${c.key}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    TextSpan(text: '  ${tr(c.label)}', style: TextStyle(color: cs.onSurfaceVariant)),
+                  ])),
+                  subtitle: c.desc.isEmpty ? null : Text(tr(c.desc), maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: () => _pickSlash(c),
                 ),
             ]),
