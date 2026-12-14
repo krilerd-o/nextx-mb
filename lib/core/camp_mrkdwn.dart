@@ -192,7 +192,7 @@ const campEntityLabels = <String, String>{
 /// "-----", "=====", "───", "***" … alone on a line (3+ of one character).
 final campHrRe = RegExp(r'^\s*([-=_*─━])(?:\s*\1){2,}\s*$');
 
-final _linkTokenRe = RegExp(r'<https?://[^|>\s]+\|[^>\n]+>|<https?://[^>\s]+>|\[[^\]\n]+\]\(https?://[^)\s]+\)');
+final _linkTokenRe = RegExp(r'<(?:https?://|mailto:)[^|>\s]+\|[^>\n]+>|<(?:https?://|mailto:)[^>\s]+>|\[[^\]\n]+\]\((?:https?://|mailto:)[^)\s]+\)');
 final _maskRe = RegExp('\u0000(\\d+)\u0000');
 
 ({String masked, String Function(String) restore}) _maskLinks(String line) {
@@ -462,7 +462,7 @@ String campLinkChipLabel(String url, {int max = 48}) {
 
 /// Bold / italic / strike that wrap a link, e.g. n8n's `_Automated with this <url|n8n workflow>_`.
 ({String before, String mark, String inner, String after})? campFindLinkWrappedSpan(String s) {
-  if (!RegExp(r'[*_~]').hasMatch(s) || !RegExp(r'<https?:|\]\(https?:').hasMatch(s)) return null;
+  if (!RegExp(r'[*_~]').hasMatch(s) || !RegExp(r'<(?:https?|mailto):|\]\((?:https?|mailto):').hasMatch(s)) return null;
   final links = <String>[];
   final masked = s.replaceAllMapped(_linkTokenRe, (m) {
     links.add(m[0]!);
@@ -495,38 +495,47 @@ const _wrapMark = {'*': 'b', '_': 'i', '~': 's'};
 final _entityRe = RegExp(
   r'\[(activity|task|lead|contact|account|case|product|service):(\d+)\]'
   r'|@?@\[(\d+):((?:[^\[\]]|\[[^\[\]]*\])+)\]'
-  r'|\[([^\]\n]+)\]\((https?://[^)\s]+)\)'
-  r'|<(https?://[^|>\s]+)\|([^>\n]+)>',
+  r'|\[([^\]\n]+)\]\(((?:https?://|mailto:)[^)\s]+)\)'
+  r'|<((?:https?://|mailto:)[^|>\s]+)\|([^>\n]+)>'
+  r'|<(mailto:[^|>\s]+)>',
 );
 
 /// Without mentions (Block Kit sections on the web): `@[id:name]` stays text.
 final _entityNoMentionRe = RegExp(
   r'\[(activity|task|lead|contact|account|case|product|service):(\d+)\]()()'
-  r'|\[([^\]\n]+)\]\((https?://[^)\s]+)\)'
-  r'|<(https?://[^|>\s]+)\|([^>\n]+)>',
+  r'|\[([^\]\n]+)\]\(((?:https?://|mailto:)[^)\s]+)\)'
+  r'|<((?:https?://|mailto:)[^|>\s]+)\|([^>\n]+)>'
+  r'|<(mailto:[^|>\s]+)>',
 );
 
-final _commentUrlRe = RegExp(r'https?://[^\s<]+', caseSensitive: false);
+/// Bare e-mail (web PLAIN_EMAIL_RE): not inside a word, URL or @mention.
+const _plainEmail = r'(?<![\w.%+\-@/])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])';
+final _urlOrEmailRe = RegExp('(https?://[^\\s<]+)|($_plainEmail)', caseSensitive: false);
 
 /// splitCommentPlainWithUrls: text / url pieces (trailing ")" "." … stay text).
-List<({bool url, String value})> _splitUrls(String text) {
+List<({bool url, String value, bool email})> _splitUrls(String text) {
   if (text.isEmpty) return const [];
-  final out = <({bool url, String value})>[];
+  final out = <({bool url, String value, bool email})>[];
   var last = 0;
-  for (final m in _commentUrlRe.allMatches(text)) {
-    if (m.start > last) out.add((url: false, value: text.substring(last, m.start)));
+  for (final m in _urlOrEmailRe.allMatches(text)) {
+    if (m.start > last) out.add((url: false, value: text.substring(last, m.start), email: false));
+    if (m[1] == null) {
+      out.add((url: false, value: m[0]!, email: true));
+      last = m.end;
+      continue;
+    }
     var url = m[0]!;
     var trailing = '';
     while (url.length > 8 && RegExp(r'[),.;:!?\]]$').hasMatch(url)) {
       trailing = url.substring(url.length - 1) + trailing;
       url = url.substring(0, url.length - 1);
     }
-    if (url.isNotEmpty) out.add((url: true, value: url));
-    if (trailing.isNotEmpty) out.add((url: false, value: trailing));
+    if (url.isNotEmpty) out.add((url: true, value: url, email: false));
+    if (trailing.isNotEmpty) out.add((url: false, value: trailing, email: false));
     last = m.end;
   }
-  if (last < text.length) out.add((url: false, value: text.substring(last)));
-  return out.isEmpty ? [(url: false, value: text)] : out;
+  if (last < text.length) out.add((url: false, value: text.substring(last), email: false));
+  return out.isEmpty ? [(url: false, value: text, email: false)] : out;
 }
 
 /// Inline nodes of one block's text: renderCampInline (mentions + link chips on, as in Camp).
@@ -545,7 +554,9 @@ List<CampNode> campInline(String? text, {bool linkChip = true, bool mentions = t
   var last = 0;
   void plain(String value) {
     for (final part in _splitUrls(value)) {
-      if (part.url) {
+      if (part.email) {
+        out.add(CampLink('mailto:${part.value}', [CampText(part.value)]));
+      } else if (part.url) {
         out.add(linkChip ? CampLinkChip(part.value) : CampLink(part.value, [CampText(part.value)]));
       } else {
         out.addAll(_inlineMarkdown(part.value));
@@ -561,6 +572,8 @@ List<CampNode> campInline(String? text, {bool linkChip = true, bool mentions = t
       out.add(CampLink(em[6]!, _inlineMarkdown(em[5]!)));
     } else if (em[7] != null) {
       out.add(CampLink(em[7]!, _inlineMarkdown(em[8]!)));
+    } else if (em[9] != null) {
+      out.add(CampLink(em[9]!, [CampText(em[9]!.substring(7))]));
     } else {
       out.add(CampEntity(em[1]!, em[2]!));
     }
@@ -589,7 +602,7 @@ void _pushTextWithBroadcasts(List<CampNode> out, String text) {
 }
 
 final _combinedRe = RegExp(
-  r'\[([^\]]+)\]\((https?://[^)\s]+)\)'
+  r'\[([^\]]+)\]\(((?:https?://|mailto:)[^)\s]+)\)'
   r'|~~([^~]+)~~'
   r'|\*\*([^*]+)\*\*'
   r'|\*([^*\n]+)\*'

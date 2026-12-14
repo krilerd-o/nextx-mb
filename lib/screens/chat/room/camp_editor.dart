@@ -189,6 +189,18 @@ class CampEditorController extends ChangeNotifier {
           return;
         }
       }
+      if (ch == ' ' && !style.containsKey(Attribute.inlineCode.key) && !style.containsKey(Attribute.link.key)) {
+        // autolink like the web composer: the word before the space is a URL, www. host or e-mail
+        final m = RegExp(r'(\S+) $').firstMatch(before);
+        final href = m == null ? null : campAutoLinkHref(m[1]!);
+        if (href != null) {
+          final word = m![1]!;
+          final start = caret - 1 - word.length;
+          quill.formatText(start, word.length, LinkAttribute(href));
+          quill.formatText(caret - 1, 1, const LinkAttribute(null));
+          return;
+        }
+      }
       if (ch == '`' && before == '```' && !hasBlock) {
         quill.replaceText(lineStart, 3, '', TextSelection.collapsed(offset: lineStart));
         quill.formatText(lineStart, 0, Attribute.codeBlock);

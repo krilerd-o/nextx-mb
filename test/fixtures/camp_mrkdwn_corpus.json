@@ -497,7 +497,94 @@
     {
      "t": "p",
      "c": [
-      "<mailto:a@b.com|อีเมล>"
+      {
+       "t": "a",
+       "href": "mailto:a@b.com",
+       "c": [
+        "อีเมล"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ติดต่อ sales@moai-crm.com หรือ a.b+c@sub.example.co.th ได้เลย",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ติดต่อ ",
+      {
+       "t": "a",
+       "href": "mailto:sales@moai-crm.com",
+       "c": [
+        "sales@moai-crm.com"
+       ]
+      },
+      " หรือ ",
+      {
+       "t": "a",
+       "href": "mailto:a.b+c@sub.example.co.th",
+       "c": [
+        "a.b+c@sub.example.co.th"
+       ]
+      },
+      " ได้เลย"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "[a@b.com](mailto:a@b.com) และ <mailto:x@y.io>",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "a",
+       "href": "mailto:a@b.com",
+       "c": [
+        "a@b.com"
+       ]
+      },
+      " และ ",
+      {
+       "t": "a",
+       "href": "mailto:x@y.io",
+       "c": [
+        "x@y.io"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "อีเมล test@ex.com. ส่งแล้ว @[3:สมชาย] ดู https://ex.com/a@b",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "อีเมล ",
+      {
+       "t": "a",
+       "href": "mailto:test@ex.com",
+       "c": [
+        "test@ex.com"
+       ]
+      },
+      ". ส่งแล้ว ",
+      {
+       "t": "mention",
+       "id": "3",
+       "name": "สมชาย"
+      },
+      " ดู ",
+      {
+       "t": "chip",
+       "href": "https://ex.com/a@b"
+      }
      ]
     }
    ]
@@ -590,7 +677,14 @@
     {
      "t": "p",
      "c": [
-      "email@here.com ไม่ใช่ mention"
+      {
+       "t": "a",
+       "href": "mailto:email@here.com",
+       "c": [
+        "email@here.com"
+       ]
+      },
+      " ไม่ใช่ mention"
      ]
     }
    ]
