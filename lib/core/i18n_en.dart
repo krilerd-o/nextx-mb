@@ -6987,6 +6987,9 @@ const Map<String, String> enStrings = {
   'เข้าร่วมห้อง': 'Join channel',
   'คุณอยู่ในห้องนี้แล้ว': 'You are already in this channel',
   'ลิงก์เชิญเข้าห้อง': 'Channel invite link',
+  'ไม่มีสิทธิ์เปิดเมนูนี้ — ติดต่อผู้ดูแลเพื่อขอสิทธิ์': 'You don\'t have access to this menu — ask an admin for permission',
+  'กดที่แจ้งเตือนทดสอบ แอปจะเปิดหน้า Camp': 'Tap the test notification — the app opens Camp',
+  'ตัดบรรทัดอัตโนมัติ': 'Wrap lines',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -7921,4 +7924,5 @@ const Map<String, String> enHistory = {
   '2 ปี': '2 years',
   'ดึงล่วงหน้าถึงวันที่': 'Pull ahead until',
   'ถึงวันที่…': 'Until date…',
+  'ดูทั้งหมด ({} บรรทัด)': 'Show all ({} lines)',
 };
