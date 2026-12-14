@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
-import '../../../core/entity_display.dart';
 import '../../../core/i18n.dart';
 import '../../../services/api_client.dart';
 import '../../../widgets/nx_skeleton.dart';
@@ -19,6 +18,7 @@ import '../chat_search_screen.dart';
 import '../home/chat_create.dart';
 import '../home/chat_list_widgets.dart';
 import 'chat_notify_level.dart';
+import 'chat_room_manage.dart';
 import 'chat_attachments.dart';
 import 'chat_message_bubble.dart';
 
@@ -52,17 +52,33 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
   late Future<List<Map<String, dynamic>>> _files = _api.getChatRoomFiles(_id);
   late final Future<List<Map<String, dynamic>>> _pins = _api.getChatPins(_id);
   String? _myRole;
+  bool _canManage = false;
 
   ApiClient get _api => context.read<AppConfig>().apiClient;
   String get _id => '${widget.room['id']}';
   String? get _me => context.read<AppConfig>().session.userId;
   bool get _v3 => context.read<AppConfig>().serverInfo?.has('chat_v3') ?? false;
   bool get _isGeneral => _room['is_general'] == true || _room['is_general'] == 1;
-  bool get _admin => _myRole == 'admin' || _myRole == 'owner';
+  bool get _admin => _myRole == 'admin' || _myRole == 'owner' || _canManage;
 
   @override
   void initState() {
     super.initState();
+    if (!chatRoomIsDm(_room)) {
+      // Topic / visibility / archive / board + whether I may manage (business admins too).
+      _api
+          .getChatRoomDetail(_id)
+          .then((r) {
+            if (!mounted || r.isEmpty) return;
+            setState(() {
+              _canManage = r['can_manage'] == true;
+              for (final k in const ['topic', 'visibility', 'archived_at', 'linked_board_id', 'linked_board_code', 'description']) {
+                if (r.containsKey(k)) _room[k] = r[k];
+              }
+            });
+          })
+          .catchError((Object _) {});
+    }
     _members
         .then((list) {
           final mine = list.where((m) => '${m['user_id']}' == _me).firstOrNull;
@@ -72,7 +88,9 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
   }
 
   void _reloadMembers() {
-    setState(() => _members = _api.getChatRoomMembers(_id));
+    setState(() {
+      _members = _api.getChatRoomMembers(_id);
+    });
     _members
         .then((list) {
           final mine = list.where((m) => '${m['user_id']}' == _me).firstOrNull;
@@ -250,44 +268,25 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
   }
 
   Future<void> _addMember(List<Map<String, dynamic>> current) async {
-    List<Map<String, dynamic>> users;
-    try {
-      users = await _api.getAllUsers();
-    } catch (e) {
-      _snack(formatApiError(e));
-      return;
-    }
-    if (!mounted) return;
-    final inRoom = current.map((m) => '${m['user_id']}').toSet();
-    final pick = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(ctx).height * 0.7,
-          child: ListView(
-            children: [
-              for (final u in users.where((u) => !inRoom.contains('${u['id']}')))
-                ListTile(
-                  leading: NxAvatar(label: userDisplayName(u), size: 34),
-                  title: Text(userDisplayName(u)),
-                  subtitle: Text(userEmail(u) ?? ''),
-                  onTap: () => Navigator.pop(ctx, u),
-                ),
-            ],
-          ),
-        ),
-      ),
+    final n = await showChatBulkAddSheet(context, roomId: _id, inRoom: current.map((m) => '${m['user_id']}').toSet());
+    if (n == null || !mounted) return;
+    _reloadMembers();
+    _snack(n > 0 ? 'เพิ่ม $n คนเข้าห้องแล้ว' : 'ทุกคนอยู่ในห้องแล้ว');
+  }
+
+  Future<void> _manage() async {
+    final r = await showChatRoomManageSheet(
+      context,
+      room: _room,
+      canManage: _admin,
+      onChanged: (room) {
+        if (!mounted) return;
+        setState(() => _room = {...room});
+        widget.onChanged?.call(_room);
+      },
+      onOpenRoom: (made) => Navigator.of(context).pop(made),
     );
-    if (pick == null) return;
-    try {
-      await _api.addChatRoomMember(_id, '${pick['id']}');
-      _reloadMembers();
-      _snack('เพิ่มสมาชิกแล้ว');
-    } catch (e) {
-      _snack(formatApiError(e));
-    }
+    if (r == ChatRoomManageResult.deleted && mounted) Navigator.of(context).pop('left');
   }
 
   @override
@@ -302,7 +301,10 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
       child: Scaffold(
         appBar: NxAppHeader(
           title: tr(dm ? 'ข้อมูลแชท' : 'ข้อมูลห้อง'),
-          actions: [if (_admin && !dm) IconButton(key: const ValueKey('room-info-edit'), tooltip: tr('แก้ไขห้อง'), icon: const Icon(NxI.pencilSimple), onPressed: _edit)],
+          actions: [
+            if (_admin && !dm) IconButton(key: const ValueKey('room-info-edit'), tooltip: tr('แก้ไขห้อง'), icon: const Icon(NxI.pencilSimple), onPressed: _edit),
+            if (!dm && _v3) IconButton(key: const ValueKey('room-info-manage'), tooltip: tr('จัดการห้อง'), icon: const Icon(NxI.dotsThreeVertical), onPressed: _manage),
+          ],
         ),
         body: NestedScrollView(
           headerSliverBuilder: (_, _) => [
@@ -317,6 +319,28 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                     style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                     textAlign: TextAlign.center,
                   ),
+                  if (_room['archived_at'] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Chip(key: const ValueKey('room-info-archived'), avatar: const Icon(NxI.archive, size: 16), label: Text(tr('เก็บถาวรแล้ว')), visualDensity: VisualDensity.compact),
+                    ),
+                  if ((_room['topic']?.toString() ?? '').trim().isNotEmpty)
+                    Padding(
+                      key: const ValueKey('room-info-topic'),
+                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${tr('หัวข้อ')}: ',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            TextSpan(text: _room['topic'].toString().trim()),
+                          ],
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                   if ((_room['description']?.toString() ?? '').isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
@@ -340,7 +364,11 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                       const SizedBox(width: 8),
                       _RoundAction(
                         key: const ValueKey('room-info-notify'),
-                        icon: switch (chatNotifyLevelOf(_room)) { 'mentions' => NxI.at, 'none' => NxI.bellSlash, _ => NxI.bellRinging },
+                        icon: switch (chatNotifyLevelOf(_room)) {
+                          'mentions' => NxI.at,
+                          'none' => NxI.bellSlash,
+                          _ => NxI.bellRinging,
+                        },
                         label: 'แจ้งเตือน',
                         onTap: _notifyLevel,
                       ),
@@ -383,7 +411,13 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                 future: _members,
                 builder: (context, snap) {
                   if (snap.hasError) {
-                    return NxErrorRetry(key: const ValueKey('room-members-error'), error: snap.error!, onRetry: () => setState(() => _members = _api.getChatRoomMembers(_id)));
+                    return NxErrorRetry(
+                      key: const ValueKey('room-members-error'),
+                      error: snap.error!,
+                      onRetry: () => setState(() {
+                        _members = _api.getChatRoomMembers(_id);
+                      }),
+                    );
                   }
                   if (!snap.hasData) {
                     return const NxSkeletonRows(key: ValueKey('room-members-skeleton'), count: 6, style: NxSkelRowStyle.flat, leadingSize: 40, trailing: NxSkelTrailing.none);
@@ -460,7 +494,12 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                 future: _files,
                 builder: (context, snap) {
                   if (snap.hasError) {
-                    return NxErrorRetry(error: snap.error!, onRetry: () => setState(() => _files = _api.getChatRoomFiles(_id)));
+                    return NxErrorRetry(
+                      error: snap.error!,
+                      onRetry: () => setState(() {
+                        _files = _api.getChatRoomFiles(_id);
+                      }),
+                    );
                   }
                   if (!snap.hasData) {
                     return const SingleChildScrollView(
@@ -501,7 +540,12 @@ class _ChatRoomInfoScreenState extends State<ChatRoomInfoScreen> {
                 future: _files,
                 builder: (context, snap) {
                   if (snap.hasError) {
-                    return NxErrorRetry(error: snap.error!, onRetry: () => setState(() => _files = _api.getChatRoomFiles(_id)));
+                    return NxErrorRetry(
+                      error: snap.error!,
+                      onRetry: () => setState(() {
+                        _files = _api.getChatRoomFiles(_id);
+                      }),
+                    );
                   }
                   if (!snap.hasData) {
                     return const NxSkeletonRows(

@@ -878,6 +878,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           return true;
       }
       if (c.isCreate) {
+        if (!mounted) return false;
         final msg = await showChatSlashForm(context, c, initial: args);
         if (msg != null && mounted) await _send(msg, const {});
         return true;
@@ -1638,6 +1639,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               Expanded(child: Text(tr(_uploading!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium)),
             ]),
           ),
+        if (_room['archived_at'] != null && !_isThread)
+          SafeArea(
+            top: false,
+            child: Container(
+              key: const ValueKey('chat-archived'),
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                Icon(NxI.archive, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 10),
+                Expanded(child: Text(tr('ห้องนี้ถูกเก็บถาวรแล้ว อ่านได้อย่างเดียว'), style: TextStyle(color: theme.colorScheme.onSurfaceVariant))),
+              ]),
+            ),
+          )
+        else ...[
         if (_isThread)
           ChatAlsoSendToggle(
             value: _alsoToChannel,
@@ -1670,6 +1688,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           searchUsers: (q) => _api.getUsers(q: q, limit: 20),
           selfId: _me,
         ),
+        ],
       ]),
     );
   }
