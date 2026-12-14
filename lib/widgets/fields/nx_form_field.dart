@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/html_display.dart' show looksLikeHtmlString;
 import '../../core/nx_breakpoint.dart';
 import '../nx_avatar.dart';
 import '../nx_html_view.dart';
@@ -132,15 +133,8 @@ class NxFormField extends StatelessWidget {
 
   Widget _control(BuildContext context) {
     switch (uiType) {
-      case FieldUiType.longText:
-      case FieldUiType.address:
-        return _text(
-          text: value?.toString() ?? '',
-          onChanged: _on ? (v) => onChanged?.call(v) : null,
-          hint: hint,
-          maxLines: uiType == FieldUiType.address ? 4 : 5,
-          enabled: _on,
-        );
+      case FieldUiType.longText when looksLikeHtmlString(value?.toString()):
+      // Long text that already holds HTML (e.g. a chat transcript the web saves as HTML) edits as rich text, not tags.
       case FieldUiType.richText:
         return NxRichTextField(
           label: label,
@@ -150,6 +144,15 @@ class NxFormField extends StatelessWidget {
           errorText: trn(errorText),
           enabled: _on,
           onChanged: _on ? (v) => onChanged?.call(v) : null,
+        );
+      case FieldUiType.longText:
+      case FieldUiType.address:
+        return _text(
+          text: value?.toString() ?? '',
+          onChanged: _on ? (v) => onChanged?.call(v) : null,
+          hint: hint,
+          maxLines: uiType == FieldUiType.address ? 4 : 5,
+          enabled: _on,
         );
       case FieldUiType.email:
         return _text(

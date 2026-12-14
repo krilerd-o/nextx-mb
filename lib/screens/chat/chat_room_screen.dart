@@ -34,6 +34,7 @@ import 'room/chat_room_info_screen.dart';
 import 'room/chat_task_sheet.dart';
 import 'room/chat_v4.dart';
 import 'chat_search_screen.dart';
+import '../camp/camp_customer.dart';
 import '../camp/camp_canvas.dart' show CampCanvasScreen;
 import '../camp/camp_sheets.dart' show showCampStatusSheet;
 import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
@@ -77,6 +78,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _sending = false;
   Map<String, dynamic>? _editing;
   Map<String, dynamic>? _replyTo;
+
+  /// Choosing messages to open a case from (Camp, like the web selection bar).
+  bool _selecting = false;
+  List<String> _sel = const [];
   String? _highlight;
   late Map<String, dynamic> _room = {...widget.room};
 
@@ -131,6 +136,56 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return null;
   }
   bool get _v4 => chatV4Of(context);
+  bool get _canCase => widget.sourceUi == 'camp' && !_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.caseKey);
+
+  void _startSelect(Map<String, dynamic> m) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selecting = true;
+      _replyTo = null;
+      _editing = null;
+      _sel = campSelectableMessage(m) ? ['${m['id']}'] : const [];
+    });
+  }
+
+  void _exitSelect() => setState(() {
+        _selecting = false;
+        _sel = const [];
+      });
+
+  void _toggleSel(Map<String, dynamic> m) {
+    if (!campSelectableMessage(m)) return;
+    final id = '${m['id']}';
+    if (!_sel.contains(id) && _sel.length >= kCampMaxSelectedMessages) {
+      _snack('เลือกได้สูงสุด $kCampMaxSelectedMessages ข้อความ');
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() => _sel = _sel.contains(id) ? [for (final x in _sel) if (x != id) x] : [..._sel, id]);
+  }
+
+  Future<void> _caseFromSelection() async {
+    final picked = {..._sel};
+    final list = [for (final m in _messages) if (picked.contains('${m['id']}') && campSelectableMessage(m)) m];
+    if (list.isEmpty) return;
+    final made = await openCampCaseCreate(context, room: _room, messages: list, nameOf: (m) => _memberName('${m['user_id']}') ?? chatSenderName(m));
+    if (made != null && mounted) _exitSelect();
+  }
+
+  /// "ชื่อ: ข้อความ" per chosen message, like the web's copy.
+  Future<void> _copySelection() async {
+    final picked = {..._sel};
+    final text = [
+      for (final m in _messages)
+        if (picked.contains('${m['id']}')) '${_memberName('${m['user_id']}') ?? chatSenderName(m)}: ${campCasePlain(m)}',
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('คัดลอก ${picked.length} ข้อความแล้ว'))));
+    _exitSelect();
+  }
+
+  Future<void> _openCustomer() => nxPush<void>(context, CampCustomerScreen(room: _room, onChanged: (r) => setState(() => _room = {..._room, ...r})));
   String? get _threadId => widget.threadRoot?['id']?.toString();
 
   @override
@@ -939,6 +994,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       canCreateTask: true,
       canReaders: mine && _members.isNotEmpty,
       canHideUnfurl: mine && hasPreview,
+      canCreateCase: _canCase,
     );
     if (action == null || !mounted) return;
     final id = '${m['id']}';
@@ -973,6 +1029,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             if (done == null || !mounted) return;
             _snack(done.key.startsWith('#') ? 'สร้างงานแล้ว' : 'สร้างงาน ${done.key} แล้ว');
             if (done.replied) _refreshLatest();
+          case ChatActionKind.createCase:
+            _startSelect(m);
           case ChatActionKind.pin || ChatActionKind.unpin:
             try {
               await _api.setChatPin(_id, id, pinned: kind == ChatActionKind.pin);
@@ -1305,6 +1363,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }),
           ),
         ),
+        if (_canCase && !chatRoomIsDm(_room))
+          IconButton(key: const ValueKey('chat-customer'), tooltip: tr('ลูกค้าและเคส'), icon: const Icon(NxI.briefcase), onPressed: _openCustomer),
         if (!_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi))
           IconButton(
             key: const ValueKey('chat-ai-summary'),
@@ -1317,6 +1377,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           IconButton(key: const ValueKey('chat-call-video'), tooltip: tr('วิดีโอคอล'), icon: const Icon(NxI.videoCamera), onPressed: () => _call(true)),
         ],
       ],
+    );
+  }
+
+  /// While choosing messages: a tick on the left, tap anywhere on the row toggles it.
+  Widget _selectable(Map<String, dynamic> m, Widget bubble) {
+    if (!_selecting) return bubble;
+    final cs = Theme.of(context).colorScheme;
+    final ok = campSelectableMessage(m);
+    final on = _sel.contains('${m['id']}');
+    return GestureDetector(
+      key: ValueKey('camp-sel-${m['id']}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: ok ? () => _toggleSel(m) : null,
+      child: Container(
+        color: on ? cs.primary.withValues(alpha: 0.08) : null,
+        child: Row(children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Icon(on ? NxI.checkCircleFill : NxI.circle, size: 22, color: !ok ? cs.outlineVariant : on ? cs.primary : cs.outline),
+          ),
+          Expanded(child: IgnorePointer(child: bubble)),
+        ]),
+      ),
     );
   }
 
@@ -1457,7 +1540,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           final replyId = m['reply_to_id']?.toString();
           return KeyedSubtree(
             key: key,
-            child: ChatMessageBubble(
+            child: _selectable(m, ChatMessageBubble(
               message: m,
               me: _me,
               showName: row.showName,
@@ -1481,7 +1564,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 await nxPush<void>(context, ChatRoomScreen(room: _room, threadRoot: m, sourceUi: widget.sourceUi));
                 _refreshLatest();
               },
-            ),
+            )),
           );
       }
     }
@@ -1639,7 +1722,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               Expanded(child: Text(tr(_uploading!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium)),
             ]),
           ),
-        if (_room['archived_at'] != null && !_isThread)
+        if (_selecting)
+          CampSelectionBar(count: _sel.length, onClose: _exitSelect, onCreate: _caseFromSelection, onCopy: _copySelection)
+        else if (_room['archived_at'] != null && !_isThread)
           SafeArea(
             top: false,
             child: Container(
