@@ -6,10 +6,10 @@ import 'menu_groups.dart';
 
 /// How the "เมนู" page shows its groups.
 enum MenuHubView {
-  /// Group cards in a grid.
+  /// Group cards in a grid. Default.
   groups,
 
-  /// Every menu as rows, grouped in rounded sections (Android Settings style). Default.
+  /// Every menu as rows, grouped in rounded sections (Android Settings style).
   list,
 }
 
@@ -32,7 +32,7 @@ class MenuHubPrefs {
   static MenuHubView? peekView(String scope) {
     final p = _prefs;
     if (p == null) return null;
-    return p.getString(viewKey(scope)) == 'groups' ? MenuHubView.groups : MenuHubView.list;
+    return p.getString(viewKey(scope)) == 'list' ? MenuHubView.list : MenuHubView.groups;
   }
 
   /// The saved group order, without waiting; null until [attach] ran.
@@ -52,9 +52,9 @@ class MenuHubPrefs {
   static Future<MenuHubView> loadView(String scope) async {
     try {
       final v = (await SharedPreferences.getInstance()).getString(viewKey(scope));
-      return v == 'groups' ? MenuHubView.groups : MenuHubView.list;
+      return v == 'list' ? MenuHubView.list : MenuHubView.groups;
     } catch (_) {
-      return MenuHubView.list;
+      return MenuHubView.groups;
     }
   }
 

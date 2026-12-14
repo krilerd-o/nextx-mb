@@ -13,6 +13,7 @@ import '../../core/ui_font.dart' show kUiScales;
 import '../../core/account_servers.dart';
 import '../../core/app_version.dart';
 import '../../core/hub_selection.dart';
+import '../nx_avatar.dart' show nxPhotoUrl, nxAvatarImage;
 import '../../core/i18n.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/nx_page_route.dart';
@@ -716,22 +717,78 @@ class _RailButton extends StatelessWidget {
 
 // ───────────────────────────── Panel parts ─────────────────────────────
 
-/// "บริษัท · แพ็กเกจ ⇅" on this server: one tap opens the switch sheet.
-class _ContextCard extends StatelessWidget {
+/// Packages per server + business (`<base>#<bid>`), shared by the context card and
+/// the business · package sheet, so the card shows the package's name and image.
+final Map<String, List<Map<String, dynamic>>> _pkgCache = {};
+String _pkgKey(AppConfig c, String bid) => '${c.activeSpace?.baseUrl ?? ''}#$bid';
+
+/// The current package row ({code, name, image_url}) when it is known.
+Map<String, dynamic>? _currentPackage(AppConfig c) {
+  final bid = c.session.businessId ?? '';
+  final code = (c.session.packageCode ?? '').toLowerCase();
+  if (bid.isEmpty || code.isEmpty) return null;
+  for (final p in _pkgCache[_pkgKey(c, bid)] ?? const <Map<String, dynamic>>[]) {
+    if ('${p['code'] ?? ''}'.toLowerCase() == code) return p;
+  }
+  return null;
+}
+
+/// Package label for people: its name (e.g. "NEXTX"), not the code ("next_x").
+String drawerPackageLabel(Map<String, dynamic>? pkg, String? code) {
+  final name = '${pkg?['name'] ?? ''}'.trim();
+  if (name.isNotEmpty && name != 'null') return name;
+  return (code ?? '').toUpperCase();
+}
+
+/// "บริษัท · แพ็กเกจ ⇅" on this server: one tap opens the switch sheet. The badge is the
+/// package's image (set in the CRM) when it has one, otherwise the business initials.
+class _ContextCard extends StatefulWidget {
   const _ContextCard({required this.server, required this.onTap});
   final String server;
   final VoidCallback onTap;
+
+  @override
+  State<_ContextCard> createState() => _ContextCardState();
+}
+
+class _ContextCardState extends State<_ContextCard> {
+  String? _loadedFor;
+
+  void _ensurePackages(AppConfig config) {
+    final bid = config.session.businessId ?? '';
+    if (bid.isEmpty) return;
+    final key = _pkgKey(config, bid);
+    if (_loadedFor == key) return;
+    _loadedFor = key;
+    () async {
+      try {
+        final list = visiblePackages(await config.apiClient.getPackagesFor(bid));
+        _pkgCache[key] = list;
+        if (mounted) setState(() {});
+      } catch (_) {}
+    }();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final config = context.watch<AppConfig>();
+    _ensurePackages(config);
     final s = config.session;
     final biz = (s.businessName ?? '').trim().isEmpty ? tr('เลือกธุรกิจ') : s.businessName!.trim();
-    final pkg = (s.packageCode ?? '').toUpperCase();
+    final pkgRow = _currentPackage(config);
+    final pkg = drawerPackageLabel(pkgRow, s.packageCode);
+    final image = nxPhotoUrl(pkgRow?['image_url']?.toString());
     final color = Color(spaceColorFor('${config.activeSpace?.baseUrl ?? ''}#${s.businessId ?? ''}'));
     final initials = DrawerBiz(space: null, id: '', name: biz).initials;
+    final badge = Container(
+      width: 38,
+      height: 38,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
+      child: Text(initials, style: theme.textTheme.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
+    );
     return Material(
       color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
       borderRadius: BorderRadius.circular(18),
@@ -740,25 +797,37 @@ class _ContextCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         onTap: () {
           HapticFeedback.selectionClick();
-          onTap();
+          widget.onTap();
         },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
           child: Row(children: [
-            Container(
-              width: 38,
-              height: 38,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
-              child: Text(initials, style: theme.textTheme.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
-            ),
+            if (image == null)
+              badge
+            else
+              ClipRRect(
+                key: const ValueKey('drawer-context-package-image'),
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: Image(
+                    image: nxAvatarImage(context, image, 38),
+                    fit: BoxFit.cover,
+                    // No photo / not loaded: the initials badge, as before.
+                    frameBuilder: (_, child, frame, sync) => frame == null && !sync ? badge : child,
+                    errorBuilder: (_, _, _) => badge,
+                  ),
+                ),
+              ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(biz, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 1),
                 Text(
-                  [if (pkg.isNotEmpty) pkg, server].join(' · '),
+                  [if (pkg.isNotEmpty) pkg, widget.server].join(' · '),
+                  key: const ValueKey('drawer-context-subtitle'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
@@ -921,7 +990,7 @@ class _QuickSettings extends StatelessWidget {
         const Padding(padding: EdgeInsets.symmetric(vertical: 5), child: _AccentStrip()),
         row(
           NxI.textSize,
-          'ขนาดหน้าจอ',
+          'ขนาดจอ',
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(999)),
@@ -954,7 +1023,7 @@ class _QuickSettings extends StatelessWidget {
             final light = pref == EffectsPreference.lite || pref == EffectsPreference.off;
             return row(
               NxI.lightning,
-              'โหมดลื่น (เอฟเฟกต์น้อย)',
+              'โหมดลื่น',
               SizedBox(
                 height: 32,
                 child: FittedBox(
@@ -976,8 +1045,8 @@ class _QuickSettings extends StatelessWidget {
   }
 }
 
-/// Theme colours in one row: as many presets as fit (the chosen one always
-/// shown), the colour-wheel swatch, and "more" for the full palette.
+/// Theme colours in one row: two colours (the chosen one first) and one
+/// palette button that opens every colour and the colour wheel.
 class _AccentStrip extends StatelessWidget {
   const _AccentStrip();
 
@@ -1028,14 +1097,11 @@ class _AccentStrip extends StatelessWidget {
     final config = context.watch<AppConfig>();
     const size = 26.0;
     const gap = 6.0;
-    return LayoutBuilder(builder: (context, box) {
-      // Icon + label take ~88; the wheel and "more" take two more slots.
-      final fit = ((box.maxWidth - 88 - 2 * (size + gap)) / (size + gap)).floor().clamp(3, 8);
-      final all = List<int>.generate(AppConfig.accentOptions.length, (i) => i);
-      final shown = all.take(fit).toList();
-      final sel = config.accentIsCustom ? -1 : config.accentIndex;
-      if (sel >= 0 && !shown.contains(sel)) shown[shown.length - 1] = sel;
-      final hidden = AppConfig.accentOptions.length - shown.length;
+    // Two colours + one palette ("ชุดสี") so the row never crowds the label: the chosen
+    // colour first (or the custom one), then one more preset; the palette opens every
+    // colour and the wheel.
+    final sel = config.accentIsCustom ? -1 : config.accentIndex;
+    final shown = sel >= 0 ? [sel, sel == 0 ? 1 : 0] : [0];
       Widget dot(int i) {
         final on = i == sel;
         final c = AppConfig.accentOptions[i];
@@ -1070,31 +1136,38 @@ class _AccentStrip extends StatelessWidget {
         Expanded(
           child: Text(tr('สีธีม'), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
         ),
+        if (sel < 0) ...[
+          NxWheelSwatch(
+            size: size,
+            color: config.customAccent,
+            selected: true,
+            onTap: () => _wheel(context, config),
+          ),
+          const SizedBox(width: gap),
+        ],
         for (final i in shown) ...[dot(i), const SizedBox(width: gap)],
-        NxWheelSwatch(
-          size: size,
-          color: config.customAccent,
-          selected: config.accentIsCustom,
-          onTap: () => _wheel(context, config),
-        ),
-        const SizedBox(width: 2),
         Tooltip(
-          message: tr('ดูเพิ่มเติม'),
+          message: tr('ชุดสีทั้งหมด'),
           child: InkResponse(
             key: const ValueKey('drawer-accent-more'),
-            radius: 18,
+            radius: 20,
             onTap: () => _more(context, config),
-            child: SizedBox(
-              width: size + 4,
+            child: Container(
+              width: size,
               height: size,
-              child: Center(
-                child: Text('+$hidden', style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: SweepGradient(colors: [Color(0xFFEF4444), Color(0xFFF59E0B), Color(0xFF22C55E), Color(0xFF0EA5E9), Color(0xFF8B5CF6), Color(0xFFEC4899), Color(0xFFEF4444)]),
+              ),
+              padding: const EdgeInsets.all(3),
+              child: Container(
+                decoration: BoxDecoration(shape: BoxShape.circle, color: cs.surface),
+                child: Icon(NxI.palette, size: 13, color: cs.onSurfaceVariant),
               ),
             ),
           ),
         ),
       ]);
-    });
   }
 }
 
@@ -1212,6 +1285,7 @@ class _WorkspaceBodyState extends State<_WorkspaceBody> {
         () async {
           try {
             _packages = visiblePackages(await config.apiClient.getPackagesFor(bid));
+            _pkgCache[_pkgKey(config, bid)] = _packages!;
           } catch (_) {}
         }(),
     ]);

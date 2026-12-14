@@ -63,10 +63,12 @@ void main() {
   });
 
   group('screen scale', () {
-    test('steps and default 95%', () {
-      expect(kUiScales, [0.9, 0.95, 1.0, 1.05, 1.1]);
-      expect(resolveUiScale(null), 0.95);
-      expect(resolveUiScale(0.33), 0.95);
+    test('steps 80–110% and default 90%', () {
+      expect(kUiScales, [0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1]);
+      expect(resolveUiScale(null), 0.9);
+      expect(resolveUiScale(0.33), 0.9);
+      expect(resolveUiScale(0.8), 0.8);
+      expect(NxUiScale.densityFor(0.8), greaterThanOrEqualTo(-4));
       expect(NxUiScale.densityFor(0.9), lessThan(0));
       expect(NxUiScale.densityFor(1.1), greaterThan(0));
     });
@@ -95,10 +97,10 @@ void main() {
       final slider = find.byKey(const ValueKey('ui-scale-slider'));
       await tester.tapAt(tester.getTopRight(slider) - const Offset(30, -20));
       await tester.pump();
-      expect(config.uiScale, greaterThan(0.95));
+      expect(config.uiScale, greaterThan(0.9));
       await tester.tap(find.byKey(const ValueKey('ui-scale-reset')));
       await tester.pump();
-      expect(config.uiScale, 0.95);
+      expect(config.uiScale, 0.9);
       await tester.pump(const Duration(minutes: 2));
     });
   });

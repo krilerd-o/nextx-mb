@@ -57,7 +57,7 @@ void main() {
 
   testWidgets('old settings rows are gone from การตั้งค่า (theme, devices, security, signature, delete)', (tester) async {
     await pumpProfilePage(tester, const SettingsScreen(), const {}, size: const Size(430, 3200));
-    for (final t in ['สีธีม', 'ฟอนต์', 'ขนาดหน้าจอ', 'ตำแหน่งเมนู (แท็บเล็ต)', 'แถบเมนูล่าง', 'บทบาทของฉัน', 'ปรับแต่งหน้าหลัก', 'ลายเซ็นของฉัน', 'เปลี่ยนรหัสผ่าน', 'ลบบัญชี', 'อุปกรณ์ที่เข้าใช้งาน', 'ศูนย์การแจ้งเตือน', 'มีอะไรใหม่']) {
+    for (final t in ['สีธีม', 'ฟอนต์', 'ขนาดจอ', 'ตำแหน่งเมนู (แท็บเล็ต)', 'แถบเมนูล่าง', 'บทบาทของฉัน', 'ปรับแต่งหน้าหลัก', 'ลายเซ็นของฉัน', 'เปลี่ยนรหัสผ่าน', 'ลบบัญชี', 'อุปกรณ์ที่เข้าใช้งาน', 'ศูนย์การแจ้งเตือน', 'มีอะไรใหม่']) {
       expect(find.text(t), findsNothing, reason: t);
     }
   });

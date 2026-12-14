@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../widgets/nx_icons.dart';
+import 'isaac_menu.dart';
 import 'menu_access.dart';
+import 'menu_groups.dart';
+import 'session_state.dart';
 
 /// A destination the user can pin to the bottom bar.
 class ShellTabDef {
@@ -14,6 +17,9 @@ class ShellTabDef {
     required this.selectedIcon,
     this.anyMenu = const [],
     this.description = '',
+    this.group = '',
+    this.route,
+    this.visible,
   });
 
   final String id;
@@ -25,7 +31,21 @@ class ShellTabDef {
   /// (empty = always available).
   final List<String> anyMenu;
   final String description;
+
+  /// Section of "เพิ่มแท็บ" (the เมนู page's group title, e.g. "งานบริการ").
+  final String group;
+
+  /// Tabs made from a เมนู page item: the app route its screen opens (see `menuTabScreen`).
+  final String? route;
+
+  /// Extra rule instead of [anyMenu] (ISAAC AI items follow the business' AI settings).
+  final bool Function(SessionState s)? visible;
+
+  bool get isMenuItem => id.startsWith(kMenuItemTabPrefix);
 }
+
+/// Tab ids made from a เมนู page item: `menu:<item id>` (e.g. `menu:job` = ใบสั่งงาน).
+const kMenuItemTabPrefix = 'menu:';
 
 /// Always the last tab: every module + settings, so nothing is unreachable.
 const kMenuTabId = 'menu';
@@ -55,11 +75,100 @@ const shellTabCatalog = <ShellTabDef>[
   ShellTabDef(id: 'notifications', label: 'แจ้งเตือน', icon: NxI.bell, selectedIcon: NxI.bellFill, description: 'การแจ้งเตือน'),
 ];
 
+/// Section of each built-in tab in "เพิ่มแท็บ" — the same groups as the เมนู page.
+const _builtInGroup = <String, String>{
+  'dashboard': 'ทั่วไป',
+  'search': 'ทั่วไป',
+  'notifications': 'ทั่วไป',
+  'workspace': 'งานของฉัน',
+  'approvals': 'งานของฉัน',
+  'calendar': 'งานของฉัน',
+  'leads': 'ลูกค้า',
+  'crm': 'ลูกค้า',
+  'quotation': 'งานขาย',
+  'cases': 'งานบริการ',
+  'jobs': 'งานบริการ',
+  'omni': 'สื่อสาร',
+  'camp': 'สื่อสาร',
+  'chat': 'สื่อสาร',
+  'mail': 'สื่อสาร',
+  'ai': 'ไอแซคเอไอ',
+  'hr': 'แอปอื่น',
+  'files': 'แอปอื่น',
+  'commerce': 'แอปอื่น',
+};
+
+/// เมนู page items that already have a built-in tab (not offered twice).
+const _builtInFor = <String, String>{
+  'workspace': 'workspace',
+  'approvals': 'approvals',
+  'calendar': 'calendar',
+  'lead': 'leads',
+  'quotation': 'quotation',
+  'case': 'cases',
+  'my-jobs': 'jobs',
+  'mail': 'mail',
+  'omni-chat': 'omni',
+  'camp': 'camp',
+  'chat': 'chat',
+  'hr': 'hr',
+  'files': 'files',
+  'store': 'commerce',
+  'ai-assistant': 'ai',
+};
+
+String shellTabGroup(ShellTabDef d) => d.group.isNotEmpty ? d.group : (_builtInGroup[d.id] ?? 'ทั่วไป');
+
+/// Every เมนู page item without a built-in tab, as a tab (`menu:<id>`), in the page's order.
+final List<ShellTabDef> menuItemTabs = [
+  for (final g in kMenuGroups)
+    if (!g.isaac)
+      for (final sec in g.sections)
+        for (final it in sec.items)
+          if (!_builtInFor.containsKey(it.id))
+            ShellTabDef(
+              id: '$kMenuItemTabPrefix${it.id}',
+              label: it.title,
+              icon: it.icon,
+              selectedIcon: it.icon,
+              anyMenu: it.menuKeys,
+              description: it.subtitle,
+              group: g.title,
+              route: it.route,
+              visible: it.extra,
+            ),
+  // ISAAC AI items (shown when the business' AI settings allow them, like the เมนู page).
+  for (final it in IsaacMenu.all)
+    if (!_builtInFor.containsKey(it.key) && it.subtitle != 'เร็วๆ นี้')
+      ShellTabDef(
+        id: '$kMenuItemTabPrefix${it.key}',
+        label: it.label,
+        icon: isaacMenuIcon(it.key),
+        selectedIcon: isaacMenuIcon(it.key),
+        description: it.subtitle,
+        group: 'ไอแซคเอไอ',
+        route: it.route,
+        visible: (s) => IsaacAccessCache.peek(s.businessId ?? '')?.visible(it, s) ?? false,
+      ),
+];
+
+/// Everything that can sit on the bottom bar: built-in tabs, then every other เมนู item.
+final List<ShellTabDef> allShellTabs = [...shellTabCatalog, ...menuItemTabs];
+
+/// Order of the "เพิ่มแท็บ" sections (the เมนู page's groups, "ทั่วไป" first).
+List<String> shellTabGroupOrder() => ['ทั่วไป', for (final g in kMenuGroups) g.title];
+
 ShellTabDef? shellTabById(String id) {
-  for (final t in shellTabCatalog) {
+  for (final t in allShellTabs) {
     if (t.id == id) return t;
   }
   return null;
+}
+
+/// May [session] open [d]? ([anyMenu] or the tab's own rule.)
+bool shellTabAllowed(ShellTabDef d, SessionState? session, bool Function(List<String> anyMenu) allowed) {
+  if (d.visible != null) return session != null && d.visible!(session);
+  return d.anyMenu.isEmpty || allowed(d.anyMenu);
 }
 
 /// "คุณทำงานด้านไหน" — work roles used to suggest a bottom bar.
@@ -96,12 +205,13 @@ List<String> resolveShellTabs({
   required List<String> roles,
   List<String>? custom,
   required bool Function(List<String> anyMenu) allowed,
+  SessionState? session,
   int max = kMaxCustomTabs,
 }) {
   bool ok(String id) {
     final def = shellTabById(id);
     if (def == null || id == kMenuTabId) return false;
-    return def.anyMenu.isEmpty || allowed(def.anyMenu);
+    return shellTabAllowed(def, session, allowed);
   }
 
   final out = <String>[];
