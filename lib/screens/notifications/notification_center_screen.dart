@@ -189,9 +189,18 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     if (_focusDone || id == null || id.isEmpty) return;
     _focusDone = true;
     final item = _items.where((n) => n['id']?.toString() == id).firstOrNull;
-    if (item == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _open(item);
+    if (item != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _open(item);
+      });
+      return;
+    }
+    // Tapped push whose row is not on the first page (or arrived without its link):
+    // fetch that one notification and open where it points.
+    _api.getNotification(id).then((row) {
+      if (mounted && row != null) _open(row);
+    }).catchError((Object e) {
+      debugPrint('[notif] focus $id: $e');
     });
   }
 
@@ -411,7 +420,7 @@ Future<void> showNotificationReader(BuildContext context, Map<String, dynamic> i
   final theme = Theme.of(context);
   final cs = theme.colorScheme;
   final style = notifCategoryStyle(notifCategory(item));
-  final body = '${item['body'] ?? ''}'.trim();
+  final body = notifBodyText(item).trim();
   final when = relativeTime(item['created_at']);
   return showAppBottomSheet<void>(
     context: context,

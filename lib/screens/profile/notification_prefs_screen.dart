@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../core/navigation/app_routes.dart';
+import '../../core/navigation/push_tap.dart';
 import '../../services/api_client.dart';
 import '../calls/full_screen_call_prompt.dart';
 import '../../widgets/app_bottom_sheet.dart';
@@ -438,7 +439,7 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
     String text;
     Map<String, dynamic>? result;
     try {
-      result = await _api.sendTestNotification();
+      result = await _api.sendTestNotification(url: AppRoutes.campHome);
       text = tr(notifTestResultText(result));
     } catch (e) {
       text = isMissingEndpoint(e) ? tr('ระบบของพื้นที่ทำงานนี้ยังส่งทดสอบไม่ได้ — ต้องอัปเดตก่อน') : tr('ส่งทดสอบไม่สำเร็จ · ${formatApiError(e)}');
@@ -649,6 +650,7 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
                     ),
                   ],
                 ),
+                const PushTapInfo(),
               ],
             ),
           ),
@@ -896,6 +898,47 @@ class _ChannelSwitch extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+/// The last notification tapped on this phone: when, how it arrived (fcm / hms /
+/// local / link), where it opened and the keys it carried — to check on a real
+/// phone that a tap reaches the right screen (and which keys the transport kept).
+class PushTapInfo extends StatelessWidget {
+  const PushTapInfo({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: PushTapLog.instance,
+      builder: (context, _) {
+        final r = PushTapLog.instance.last;
+        final theme = Theme.of(context);
+        final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+        final hint = tr('กดที่แจ้งเตือนทดสอบ แอปจะเปิดหน้า Camp');
+        if (r == null) {
+          return Padding(
+            key: const ValueKey('np-last-tap'),
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(hint, style: muted),
+          );
+        }
+        String two(int v) => v.toString().padLeft(2, '0');
+        final at = '${two(r.at.hour)}:${two(r.at.minute)}:${two(r.at.second)}';
+        final keys = r.data.keys.where((k) => k != 'title' && k != 'body').join(', ');
+        return Padding(
+          key: const ValueKey('np-last-tap'),
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            '${tr('กดแจ้งเตือนล่าสุด')} $at · ${r.source}\n'
+            '${tr('เปิดหน้า')}: ${r.location ?? tr('(ไม่มีลิงก์)')}\n'
+            '${tr('ข้อมูลที่ได้รับ')}: ${keys.isEmpty ? '-' : keys}',
+            style: muted,
+          ),
+        );
+      },
     );
   }
 }

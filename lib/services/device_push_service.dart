@@ -141,7 +141,7 @@ const highImportanceChannel = AndroidNotificationChannel(
 }
 
 /// What a foreground notification looks like on Android / iOS.
-NotificationDetails foregroundNotificationDetails({String? tag, int? badge}) => NotificationDetails(
+NotificationDetails foregroundNotificationDetails({String? tag, int? badge, String? body}) => NotificationDetails(
       android: AndroidNotificationDetails(
         _androidChannelId,
         'MOAI NEXT',
@@ -152,6 +152,8 @@ NotificationDetails foregroundNotificationDetails({String? tag, int? badge}) => 
         tag: tag,
         number: badge,
         color: const Color(0xFFFB923C),
+        // Expanded banner shows every line of the message (like the web), not one cut line.
+        styleInformation: body == null || body.isEmpty ? null : BigTextStyleInformation(body),
       ),
       iOS: const DarwinNotificationDetails(),
     );
@@ -203,7 +205,7 @@ Future<void> _showForegroundNotification(RemoteMessage message) async {
     slot.id,
     title,
     body,
-    foregroundNotificationDetails(tag: slot.tag, badge: int.tryParse('${data['badge'] ?? ''}')),
+    foregroundNotificationDetails(tag: slot.tag, badge: int.tryParse('${data['badge'] ?? ''}'), body: body),
     payload: loc,
   );
 }
@@ -229,7 +231,7 @@ Future<void> _initFirebasePush() async {
   // Tap listener first, so a tap made while the rest starts up is not lost.
   try {
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      handlePushTap(Map<String, dynamic>.from(message.data));
+      handlePushTap(Map<String, dynamic>.from(message.data), source: 'fcm');
     });
     FirebaseMessaging.onMessage.listen((message) {
       onForegroundPush(
@@ -265,7 +267,7 @@ Future<void> _initFirebasePush() async {
   await openLocalNotificationThatLaunchedApp();
   try {
     final initial = await FirebaseMessaging.instance.getInitialMessage();
-    if (initial != null) await handlePushTap(Map<String, dynamic>.from(initial.data));
+    if (initial != null) await handlePushTap(Map<String, dynamic>.from(initial.data), source: 'fcm-launch');
   } catch (e) {
     debugPrint('[push] initial message: $e');
   }

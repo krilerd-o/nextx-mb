@@ -83,7 +83,7 @@ class HmsPush {
 
   static void _remember(dynamic opened) {
     final data = hmsTapData(opened);
-    if (data != null) handlePushTap(data);
+    if (data != null) handlePushTap(data, source: 'hms');
   }
 }
 
@@ -111,6 +111,17 @@ Map<String, dynamic>? hmsTapData(dynamic opened) {
     } catch (_) {}
   } else if (raw is Map) {
     data.addAll(raw.map((k, v) => MapEntry('$k', v)));
+  }
+  // Opened through the click_action intent: the keys ride in its link.
+  for (final k in const ['uri', 'intentUri', 'url']) {
+    final v = opened[k];
+    final link = v is String ? Uri.tryParse(v) : null;
+    final q = link == null ? null : pushOpenLinkData(link);
+    if (q != null) {
+      for (final e in q.entries) {
+        data.putIfAbsent(e.key, () => e.value);
+      }
+    }
   }
   return data.isEmpty ? null : data;
 }
