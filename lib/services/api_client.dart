@@ -3146,6 +3146,13 @@ class ApiClient {
     return extractMapList(env['data']);
   }
 
+  /// Superadmin: channels of this business I have not joined (read / manage without joining).
+  Future<List<Map<String, dynamic>>> getOverseeChatRooms() async {
+    final env = await _send('GET', '/api/chat/rooms/oversee');
+    final d = env['data'];
+    return extractMapList(d is Map ? d['list'] : d);
+  }
+
   Future<void> joinChatChannel(String roomId) async {
     await _send('POST', '/api/chat/rooms/$roomId/join');
   }

@@ -45,6 +45,8 @@ Future<ChatAction?> showChatMessageActions(
   bool canHideUnfurl = false,
   bool canCreateCase = false,
   bool canSaveSelf = false,
+  // room admin / business admin / superadmin: delete other people's messages (moderation; never edit)
+  bool canDeleteOthers = false,
 }) {
   return showNxBlurPanel<ChatAction>(
     context: context,
@@ -97,7 +99,7 @@ Future<ChatAction?> showChatMessageActions(
           if (canReaders) item(ChatActionKind.readers, NxI.checks, 'ดูว่าใครอ่านแล้ว'),
           if (canHideUnfurl) item(ChatActionKind.hideUnfurl, NxI.unlink, 'เอาตัวอย่างลิงก์ออก'),
           if (mine && hasText) item(ChatActionKind.edit, NxI.pencilSimple, 'แก้ไข'),
-          if (mine) item(ChatActionKind.delete, NxI.trash, 'ลบข้อความ', color: cs.error),
+          if (mine || canDeleteOthers) item(ChatActionKind.delete, NxI.trash, 'ลบข้อความ', color: cs.error),
         ]),
       );
     },

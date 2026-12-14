@@ -85,6 +85,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   List<String> _sel = const [];
   String? _highlight;
   late Map<String, dynamic> _room = {...widget.room};
+  // can_manage: room admin / creator / business owner-admin / superadmin (channels only — server decides)
+  bool get _canManage => _room['can_manage'] == true;
+  // superadmin reading a channel they have not joined: read + manage, join to post
+  bool get _overseen => _room['overseen'] == true;
+  bool _joining = false;
 
   /// Sends in flight / failed (shown at the bottom with a retry), by local id.
   final List<Map<String, dynamic>> _pending = [];
@@ -214,6 +219,32 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _api.getChatRoomMembers(_id).then((m) {
       if (mounted) setState(() => _members = m);
     }).catchError((Object _) {});
+    if (!_isThread && !chatRoomIsDm(_room)) unawaited(_loadRoomDetail());
+  }
+
+  /// `can_manage` + `overseen` from GET /rooms/:id (the list row may be older or missing them).
+  Future<void> _loadRoomDetail() async {
+    try {
+      final r = await _api.getChatRoomDetail(_id);
+      if (!mounted || r.isEmpty) return;
+      setState(() => _room = {..._room, 'can_manage': r['can_manage'] == true, 'overseen': r['overseen'] == true});
+    } catch (_) {}
+  }
+
+  Future<void> _joinOverseen() async {
+    setState(() => _joining = true);
+    try {
+      await _api.joinChatChannel(_id);
+      if (!mounted) return;
+      setState(() => _room = {..._room, 'overseen': false, 'my_role': 'member'});
+      _api.getChatRoomMembers(_id).then((m) {
+        if (mounted) setState(() => _members = m);
+      }).catchError((Object _) {});
+    } catch (e) {
+      _snack(formatApiError(e));
+    } finally {
+      if (mounted) setState(() => _joining = false);
+    }
   }
 
   @override
@@ -1006,6 +1037,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       canCreateCase: _canCase,
       // not inside my own notes room
       canSaveSelf: !chatRoomIsSelfDm(_room, _me),
+      canDeleteOthers: _canManage && !chatRoomIsDm(_room),
     );
     if (action == null || !mounted) return;
     final id = '${m['id']}';
@@ -1795,6 +1827,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ),
         if (_selecting)
           CampSelectionBar(count: _sel.length, onClose: _exitSelect, onCreate: _caseFromSelection, onCopy: _copySelection)
+        else if (_overseen && !_isThread && _room['archived_at'] == null)
+          SafeArea(
+            top: false,
+            child: Container(
+              key: const ValueKey('chat-overseen'),
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                Icon(NxI.eye, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 10),
+                Expanded(child: Text(tr('คุณกำลังดูในฐานะ Super Admin · เข้าร่วมเพื่อพิมพ์'), style: TextStyle(color: theme.colorScheme.onSurfaceVariant))),
+                const SizedBox(width: 8),
+                FilledButton(key: const ValueKey('chat-overseen-join'), onPressed: _joining ? null : _joinOverseen, child: Text(tr('เข้าร่วม'))),
+              ]),
+            ),
+          )
         else if (_room['archived_at'] != null && !_isThread)
           SafeArea(
             top: false,
