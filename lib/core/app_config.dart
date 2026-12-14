@@ -45,6 +45,7 @@ import 'shell_tabs.dart';
 import 'push_navigation.dart';
 import 'spaces.dart';
 import 'account_servers.dart';
+import '../widgets/nx_avatar.dart' show nxPhotoBase;
 
 const String _keyApiBaseUrl = 'api_base_url';
 const String _keyThemeMode = 'theme_mode';
@@ -132,6 +133,7 @@ class AppConfig extends ChangeNotifier {
     _api.setOnUnauthorized(_handleUnauthorized);
     _api.setOnSessionEnded(_handleSessionEnded);
     _api.setOnSessionToken(_adoptSessionToken);
+    nxPhotoBase = _api.absoluteUrl;
     _load();
   }
 

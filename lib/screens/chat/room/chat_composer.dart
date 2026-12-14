@@ -1015,7 +1015,7 @@ class _ChatComposerState extends State<ChatComposer> {
               ListTile(
                 dense: true,
                 key: ValueKey('chat-mention-${u['user_id'] ?? u['id']}'),
-                leading: NxAvatar(label: chatSenderName(u), size: 28),
+                leading: NxAvatar(label: chatSenderName(u), size: 28, imageUrl: nxPhotoOf(u)),
                 title: Text(chatSenderName(u)),
                 onTap: () => _pickMention(u),
               ),

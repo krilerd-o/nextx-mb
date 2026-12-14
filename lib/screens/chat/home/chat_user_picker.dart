@@ -125,7 +125,7 @@ class ChatUserPickerSheetState extends State<ChatUserPickerSheet> {
                 itemBuilder: (_, i) {
                   final u = filtered[i];
                   final id = '${u['id']}';
-                  final leading = NxAvatar(label: userDisplayName(u), size: 38);
+                  final leading = NxAvatar(label: userDisplayName(u), size: 38, imageUrl: nxPhotoOf(u));
                   if (!widget.multi) {
                     final isMe = widget.meId != null && id == widget.meId;
                     return ListTile(

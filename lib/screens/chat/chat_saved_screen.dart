@@ -7,7 +7,7 @@ import '../../core/html_display.dart';
 import '../../core/i18n.dart';
 import '../../services/api_client.dart' show ApiClient, formatApiError;
 import '../../widgets/nx_app_header.dart';
-import '../../widgets/nx_avatar.dart';
+import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
 import '../../widgets/nx_cached_future.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
@@ -121,7 +121,7 @@ class _ChatSavedScreenState extends State<ChatSavedScreen> {
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            NxAvatar(label: chatRoomTitle(room), size: 36),
+                            ChatRoomAvatar(room: room, size: 36),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

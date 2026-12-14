@@ -713,7 +713,7 @@ class _BulkAddSheetState extends State<_BulkAddSheet> {
                       return CheckboxListTile(
                         key: ValueKey('bulk-user-$id'),
                         value: _picked.contains(id),
-                        secondary: NxAvatar(label: userDisplayName(u), size: 34),
+                        secondary: NxAvatar(label: userDisplayName(u), size: 34, imageUrl: nxPhotoOf(u)),
                         title: Text(userDisplayName(u)),
                         subtitle: Text(userEmail(u) ?? '', style: TextStyle(color: cs.onSurfaceVariant)),
                         onChanged: (v) => setState(() => v == true ? _picked.add(id) : _picked.remove(id)),

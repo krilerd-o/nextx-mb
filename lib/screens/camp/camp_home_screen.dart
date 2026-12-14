@@ -1366,7 +1366,7 @@ class _MyStatusButton extends StatelessWidget {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                NxAvatar(label: cfg.session.displayName ?? 'ฉัน', size: size),
+                NxAvatar(label: cfg.session.displayName ?? 'ฉัน', size: size, imageUrl: cfg.profileAvatarUrl),
                 Positioned(
                   right: -1,
                   bottom: -1,

@@ -494,7 +494,7 @@ class _CampFilesScreenState extends State<CampFilesScreen> {
                   ],
                 ),
               ),
-              if (who.isNotEmpty) ...[const SizedBox(width: 8), NxAvatar(label: who, size: 24)],
+              if (who.isNotEmpty) ...[const SizedBox(width: 8), NxAvatar(label: who, size: 24, userId: f['sender_id'])],
             ],
           ),
         ),

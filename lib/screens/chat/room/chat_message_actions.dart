@@ -6,7 +6,7 @@ import '../../../core/chat_format.dart';
 import '../../../core/i18n.dart';
 import '../../../core/workspace_chat.dart';
 import '../../../services/api_client.dart';
-import '../../../widgets/nx_avatar.dart';
+import '../home/chat_list_widgets.dart' show ChatRoomAvatar;
 import '../../../widgets/nx_emoji_picker.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
@@ -293,7 +293,7 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                         key: ValueKey('chat-forward-room-$id'),
                         value: on,
                         onChanged: (_) => setState(() => on ? _picked.remove(id) : _picked.add(id)),
-                        secondary: NxAvatar(label: chatRoomTitle(r), size: 36),
+                        secondary: ChatRoomAvatar(room: r, size: 36),
                         title: Text(chatRoomTitle(r), maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text(tr(chatRoomIsDm(r) ? 'แชทส่วนตัว' : '${r['member_count'] ?? 0} สมาชิก')
                             + ('${r['linked_board_code'] ?? ''}'.isEmpty ? '' : ' · ${tr('บอร์ด')} ${r['linked_board_code']}')),
