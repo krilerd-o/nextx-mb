@@ -3,6 +3,7 @@ import 'card_scan/card_scan_flow.dart';
 import 'card_scan/card_scan_models.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/ai_switch.dart';
 import '../../core/app_config.dart';
 import '../../core/nx_breakpoint.dart';
 import '../../services/api_client.dart';
@@ -112,7 +113,8 @@ class _EntityCreateScreenState extends State<EntityCreateScreen> {
 
   /// Card scan (Lead / Contact / Account): fields filled from the card and
   /// the photo(s) to attach after saving.
-  bool get _canScan => kCardScanModules.contains(widget.module) && _fields.isNotEmpty;
+  // AI card reading — hidden while the business has AI switched off.
+  bool get _canScan => kCardScanModules.contains(widget.module) && _fields.isNotEmpty && aiOnNow(context);
   List<String> _scannedLabels = const [];
   CardImages? _attachCard;
   bool _autoScanDone = false;
@@ -434,7 +436,7 @@ class _EntityCreateScreenState extends State<EntityCreateScreen> {
                       children: [
                         if (_error != null)
                           Text(tr(formatApiError(_error!)), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                        if (widget.aiFill != null && !widget.isEdit)
+                        if (widget.aiFill != null && !widget.isEdit && aiOnOf(context))
                           AiFillBox(
                             extract: widget.aiFill!,
                             onResult: _applyAi,

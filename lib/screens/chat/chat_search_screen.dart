@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
@@ -16,6 +20,7 @@ import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_search_debounce.dart';
+import '../crm/entity_detail_screen.dart';
 import 'chat_room_screen.dart';
 import 'home/chat_create.dart';
 import 'home/chat_list_widgets.dart';
@@ -62,7 +67,40 @@ TextSpan chatHighlight(String text, String needle, TextStyle base, TextStyle hit
 /// across every room I'm in, with filters (from whom, in which room, when).
 /// [roomId] limits it to one room (search inside a conversation).
 class ChatSearchScreen extends StatefulWidget {
-  const ChatSearchScreen({super.key, required this.rooms, this.initialQuery = '', this.roomId, this.onOpenRoom, this.initialScope = ChatSearchScope.all});
+  const ChatSearchScreen({
+    super.key,
+    required this.rooms,
+    this.initialQuery = '',
+    this.roomId,
+    this.onOpenRoom,
+    this.initialScope = ChatSearchScope.all,
+    this.title,
+    this.campLanding = false,
+    this.autofocus = true,
+    this.focusRequests,
+    this.loadRecentRooms,
+    this.onOpenFiles,
+  });
+
+  /// Header title (default "ค้นหาแชท").
+  final String? title;
+
+  /// Camp search tab: no back button, a landing page (recent searches with
+  /// swipe-to-delete, recent files, rooms I opened lately) and an "ใน CRM"
+  /// section in the results.
+  final bool campLanding;
+
+  /// Keyboard up when the page opens.
+  final bool autofocus;
+
+  /// Each change asks for the keyboard (Camp: tapping the search tab).
+  final ValueListenable<int>? focusRequests;
+
+  /// Rooms I opened lately, newest first (landing page).
+  final Future<List<Map<String, dynamic>>> Function()? loadRecentRooms;
+
+  /// "ไฟล์ล่าสุด ›" — the full files page.
+  final VoidCallback? onOpenFiles;
 
   /// Camp "ไฟล์" opens on the files scope.
   final ChatSearchScope initialScope;
@@ -99,6 +137,18 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
   List<String> _recent = const [];
   late final _recentStore = ChatRecentSearches(context.read<AppConfig>().businessScope);
 
+  // Camp landing page + cross-module results.
+  List<Map<String, dynamic>> _recentRooms = const [];
+  List<Map<String, dynamic>> _recentFiles = const [];
+  List<(String, Map<String, dynamic>)> _crm = const [];
+  CancelToken? _crmCancel;
+
+  static const _crmModules = <(String, String, IconData)>[
+    ('account', 'ลูกค้า', NxI.buildings),
+    ('contact', 'ผู้ติดต่อ', NxI.user),
+    ('case', 'เคส', NxI.headset),
+  ];
+
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _v3 => context.read<AppConfig>().serverInfo?.has('chat_v3') ?? false;
   bool get _inOneRoom => widget.roomId != null;
@@ -116,14 +166,64 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
       });
       if (widget.initialQuery.trim().length >= 2 || (_scope == ChatSearchScope.files && _v3)) {
         _run();
-      } else {
+      } else if (widget.autofocus) {
         _focus.requestFocus();
       }
+      if (widget.campLanding) _loadLanding();
     });
+    widget.focusRequests?.addListener(_focusRequested);
+  }
+
+  void _focusRequested() {
+    if (!mounted) return;
+    _focus.requestFocus();
+    if (widget.campLanding) _loadLanding();
+  }
+
+  Future<void> _loadLanding() async {
+    widget.loadRecentRooms?.call().then((r) {
+      if (mounted) setState(() => _recentRooms = r);
+    }).catchError((_) {});
+    if (!_v3) return;
+    try {
+      final out = await _api.listChatFiles(limit: 6);
+      final list = out['list'] is List ? [for (final f in out['list'] as List) if (f is Map) Map<String, dynamic>.from(f)] : const <Map<String, dynamic>>[];
+      if (mounted) setState(() => _recentFiles = list);
+    } catch (_) {}
+  }
+
+  /// CRM records matching the words (customers, contacts, cases) — modules I
+  /// cannot read just answer with an error and are skipped.
+  Future<void> _runCrm(String q) async {
+    _crmCancel?.cancel();
+    if (!widget.campLanding || q.length < 2 || _scope != ChatSearchScope.all) {
+      if (_crm.isNotEmpty) setState(() => _crm = const []);
+      return;
+    }
+    final cancel = _crmCancel = CancelToken();
+    final out = <(String, Map<String, dynamic>)>[];
+    await Future.wait([
+      for (final (module, _, _) in _crmModules)
+        _api.getEntityList(module, q: q, limit: 3, cancel: cancel).then((p) {
+          out.addAll([for (final r in p.items) (module, r)]);
+        }).catchError((_) {}),
+    ]);
+    if (!mounted || cancel.isCancelled) return;
+    out.sort((a, b) => _crmModules.indexWhere((m) => m.$1 == a.$1).compareTo(_crmModules.indexWhere((m) => m.$1 == b.$1)));
+    setState(() => _crm = out);
+  }
+
+  void _removeRecent(int i) {
+    HapticFeedback.lightImpact();
+    final next = [..._recent]..removeAt(i);
+    setState(() => _recent = next);
+    _recentStore.save(next);
   }
 
   @override
   void dispose() {
+    widget.focusRequests?.removeListener(_focusRequested);
+    _crmCancel?.cancel();
     _wait.dispose();
     _cancel?.cancel();
     _q.dispose();
@@ -156,6 +256,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
   Future<void> _run() async {
     final q = _q.text.trim();
     _filterPeople();
+    unawaited(_runCrm(q));
     final files = _scope == ChatSearchScope.files;
     if (q.length < 2 && !(files && _v3) && !(_filtered && _v3)) {
       setState(() {
@@ -429,7 +530,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          NxAvatar(label: sender.isEmpty ? '?' : sender, size: 38),
+          NxAvatar(label: sender.isEmpty ? '?' : sender, size: 38, imageUrl: nxPhotoOf(m)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -472,6 +573,121 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     );
   }
 
+  Widget _landingHeader(ThemeData theme, String title, {VoidCallback? onMore, Key? moreKey, String more = 'ดูทั้งหมด'}) => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 10, 0, 2),
+    child: Row(children: [
+      Expanded(child: Text(tr(title), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
+      if (onMore != null) TextButton(key: moreKey, onPressed: onMore, child: Text(tr(more))),
+    ]),
+  );
+
+  /// Slack-like start page of the Camp search tab.
+  List<Widget> _landing(ThemeData theme) {
+    final cs = theme.colorScheme;
+    final out = <Widget>[];
+    if (_recent.isNotEmpty) {
+      out.add(_landingHeader(theme, 'การค้นหาล่าสุด', onMore: _clearRecent, moreKey: const ValueKey('chat-search-recent-clear'), more: 'ล้างทั้งหมด'));
+      for (var i = 0; i < _recent.length && i < 6; i++) {
+        final q = _recent[i];
+        out.add(Dismissible(
+          key: ValueKey('chat-search-recent-swipe-$q'),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.only(right: 20),
+            color: cs.error.withValues(alpha: 0.12),
+            child: Icon(NxI.trash, color: cs.error),
+          ),
+          onDismissed: (_) => _removeRecent(i),
+          child: ListTile(
+            key: ValueKey('chat-search-recent-$i'),
+            leading: const Icon(NxI.clockCounterClockwise),
+            title: Text(q),
+            trailing: IconButton(
+              key: ValueKey('chat-search-recent-del-$i'),
+              tooltip: tr('ลบ'),
+              icon: Icon(NxI.x, size: 16, color: cs.onSurfaceVariant),
+              onPressed: () => _removeRecent(i),
+            ),
+            onTap: () {
+              _q.text = q;
+              _remember();
+              _run();
+            },
+          ),
+        ));
+      }
+    }
+    if (_recentFiles.isNotEmpty) {
+      out.add(_landingHeader(theme, 'ไฟล์ล่าสุด', onMore: widget.onOpenFiles, moreKey: const ValueKey('chat-search-files-all')));
+      out.add(SizedBox(
+        height: 64,
+        child: ListView.separated(
+          key: const ValueKey('chat-search-recent-files'),
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          itemCount: _recentFiles.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, i) {
+            final f = _recentFiles[i];
+            final name = '${f['file_name'] ?? f['name'] ?? ''}';
+            final kind = chatAttachmentKind(f['mime_type']?.toString(), name);
+            return Material(
+              color: cs.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                key: ValueKey('chat-search-file-${f['id'] ?? i}'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _open(_roomFor(f['room_id']), f['message_id']?.toString()),
+                child: SizedBox(
+                  width: 180,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(children: [
+                      Icon(switch (kind) { 'image' => NxI.image, 'video' => NxI.videoCamera, 'pdf' => NxI.filePdf, _ => NxI.file }, color: cs.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(name.isEmpty ? tr('ไฟล์') : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge),
+                          Text(chatRoomTitle(_roomFor(f['room_id'])), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ));
+    } else if (widget.onOpenFiles != null) {
+      out.add(ListTile(key: const ValueKey('chat-search-files-all'), leading: const Icon(NxI.paperclip), title: Text(tr('ไฟล์ทั้งหมด')), trailing: const Icon(NxI.caretRight, size: 16), onTap: widget.onOpenFiles));
+    }
+    if (_recentRooms.isNotEmpty) {
+      out.add(_landingHeader(theme, 'เพิ่งเปิดล่าสุด'));
+      for (final r in _recentRooms) {
+        out.add(ListTile(
+          key: ValueKey('chat-search-recent-room-${r['id']}'),
+          leading: ChatRoomAvatar(room: r, size: 36),
+          title: Text(chatRoomTitle(r), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: chatUnread(r) > 0 ? FontWeight.w800 : null)),
+          trailing: chatUnread(r) > 0 ? Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFE5484D), shape: BoxShape.circle)) : null,
+          onTap: () => _open(r),
+        ));
+      }
+    }
+    if (out.isEmpty) {
+      out.add(Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(children: [
+          Icon(NxI.magnifyingGlass, size: 40, color: cs.onSurfaceVariant),
+          const SizedBox(height: 8),
+          Text(tr('ค้นหาห้อง คน ข้อความ ไฟล์ และข้อมูลใน CRM'), textAlign: TextAlign.center),
+        ]),
+      ));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -485,17 +701,18 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     final hits = _hits ?? const <Map<String, dynamic>>[];
     final nothing = !_busy && _hits != null && hits.isEmpty && rooms.isEmpty && !showPeople;
     return NxScrollScaffold(
-      header: NxAppHeader(title: _inOneRoom ? 'ค้นหาในห้อง' : 'ค้นหาแชท'),
+      header: NxAppHeader(title: widget.title ?? (_inOneRoom ? 'ค้นหาในห้อง' : 'ค้นหาแชท'), automaticallyImplyLeading: !widget.campLanding),
       headerBottom: _headerBottom(),
       headerBottomHeight: 106,
       body: ListView(
         key: const ValueKey('chat-search-results'),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.fromLTRB(8, 4, 8, 24 + MediaQuery.paddingOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(8, 4, 8, (widget.campLanding ? 96 : 24) + MediaQuery.paddingOf(context).bottom),
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
           if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(tr('$_error'), style: TextStyle(color: theme.colorScheme.error))),
-          if (n.isEmpty && _hits == null && !_busy && _recent.isNotEmpty) ...[
+          if (widget.campLanding && n.isEmpty && _hits == null && !_busy) ..._landing(theme)
+          else if (n.isEmpty && _hits == null && !_busy && _recent.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 4, 0, 0),
               child: Row(children: [
@@ -539,13 +756,31 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
             for (final u in _people)
               ListTile(
                 key: ValueKey('chat-search-person-${u['id']}'),
-                leading: NxAvatar(label: userDisplayName(u), size: 40),
+                leading: NxAvatar(label: userDisplayName(u), size: 40, imageUrl: nxPhotoOf(u)),
                 title: Text.rich(chatHighlight(userDisplayName(u), n, theme.textTheme.titleSmall ?? const TextStyle(), TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w800))),
                 subtitle: Text(userEmail(u) ?? ''),
                 trailing: const Icon(NxI.chatCircle),
                 onTap: () async {
                   final room = await ChatCreate.dmWith(context, u);
                   if (room != null && mounted) _open(room);
+                },
+              ),
+          ],
+          if (_crm.isNotEmpty && n.isNotEmpty) ...[
+            ChatSectionLabel('ใน CRM (${_crm.length})'),
+            for (final (module, row) in _crm)
+              ListTile(
+                key: ValueKey('chat-search-crm-$module-${row['id']}'),
+                leading: CircleAvatar(
+                  backgroundColor: theme.colorScheme.secondaryContainer,
+                  child: Icon(_crmModules.firstWhere((m) => m.$1 == module).$3, size: 18, color: theme.colorScheme.onSecondaryContainer),
+                ),
+                title: Text.rich(chatHighlight(entityTitle(row, module: module), n, theme.textTheme.titleSmall ?? const TextStyle(), TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w800))),
+                subtitle: Text([tr(_crmModules.firstWhere((m) => m.$1 == module).$2), ?entitySubtitle(row, module: module)].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(NxI.caretRight, size: 16),
+                onTap: () {
+                  _remember();
+                  nxPush<void>(context, EntityDetailScreen(module: module, row: row));
                 },
               ),
           ],

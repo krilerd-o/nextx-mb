@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,6 +8,7 @@ import 'package:nextx_mobile/core/effects.dart';
 import 'package:nextx_mobile/screens/doc_form/barcode_scan_sheet.dart' show DocFormHooks;
 import 'package:nextx_mobile/services/realtime_service.dart';
 import 'package:nextx_mobile/widgets/nx_app_header.dart' show NxHubAvatar;
+import 'package:nextx_mobile/widgets/nx_avatar.dart' show nxAvatarImageOverride;
 import 'package:nextx_mobile/widgets/profile_drawer/drawer_sheets.dart';
 import 'package:nextx_mobile/widgets/profile_drawer/profile_drawer.dart';
 
@@ -74,7 +77,11 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('drawer-profile-card')), matching: find.text('QA User')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('drawer-status')), matching: find.text('ไม่ว่าง · ประชุม')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('drawer-context')), matching: find.text('QA Co')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('drawer-context')), matching: find.textContaining('NEXT_X')), findsOneWidget);
+    // The package's name (from the server), not its code.
+    expect(find.descendant(of: find.byKey(const ValueKey('drawer-context')), matching: find.textContaining('NEXT X')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('drawer-context')), matching: find.textContaining('NEXT_X')), findsNothing);
+    // No package image → the business initials badge.
+    expect(find.byKey(const ValueKey('drawer-context-package-image')), findsNothing);
     for (final k in ['drawer-profile', 'drawer-signatures', 'drawer-notifications', 'drawer-devices', 'drawer-theme', 'drawer-settings', 'drawer-help', 'drawer-logout']) {
       await tester.scrollUntilVisible(find.byKey(ValueKey(k)), 200, scrollable: find.descendant(of: find.byKey(const ValueKey('profile-drawer')), matching: find.byType(Scrollable)).last);
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
@@ -285,7 +292,7 @@ void main() {
     expect(config.uiLocaleCode, 'th');
   });
 
-  testWidgets('theme colours in one row with wheel and more; sign out visible without scrolling', (tester) async {
+  testWidgets('theme colours: two colours + one palette (no crowding the label); sign out visible without scrolling', (tester) async {
     final (config, _) = await _open(tester);
     // Sign out sits outside the scrolling list, on screen from the start.
     final logout = tester.getRect(find.byKey(const ValueKey('drawer-logout')));
@@ -294,13 +301,22 @@ void main() {
 
     final row = find.byKey(const ValueKey('drawer-accent-row'));
     expect(row, findsOneWidget);
-    expect(find.descendant(of: row, matching: find.byKey(const ValueKey('accent-custom'))), findsOneWidget);
+    // Exactly two colour dots and one palette button; the label keeps its room.
+    final dots = find.descendant(of: row, matching: find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('drawer-accent-') && (w.key as ValueKey<String>).value != 'drawer-accent-more' && (w.key as ValueKey<String>).value != 'drawer-accent-row'));
+    expect(dots, findsNWidgets(2));
+    expect(find.descendant(of: row, matching: find.byKey(const ValueKey('drawer-accent-more'))), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.byKey(const ValueKey('accent-custom'))), findsNothing);
+    final label = tester.getRect(find.descendant(of: row, matching: find.text('สีธีม')));
+    final firstDot = tester.getRect(dots.first);
+    expect(label.right, lessThanOrEqualTo(firstDot.left), reason: 'the colours never cover the label');
+    expect(find.descendant(of: row, matching: find.textContaining('+')), findsNothing);
+
     await tester.tap(find.byKey(ValueKey('drawer-accent-${AppConfig.accentKeys[1]}')));
     await tester.pump();
     expect(config.accentIndex, 1);
     expect(config.accentIsCustom, isFalse);
 
-    // "+N" opens the full palette.
+    // The palette opens every colour.
     await tester.tap(find.byKey(const ValueKey('drawer-accent-more')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('drawer-accent-sheet')), findsOneWidget);
@@ -310,11 +326,13 @@ void main() {
     expect(config.accentIndex, last);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
-    // The chosen colour is swapped into the row even if it wasn't one of the first.
+    // The chosen colour is shown first in the row.
     expect(find.byKey(ValueKey('drawer-accent-${AppConfig.accentKeys[last]}')), findsOneWidget);
 
-    // The wheel opens the custom colour sheet.
-    await tester.tap(find.descendant(of: row, matching: find.byKey(const ValueKey('accent-custom'))));
+    // The wheel (custom colour) is in the palette sheet.
+    await tester.tap(find.byKey(const ValueKey('drawer-accent-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('drawer-accent-sheet')), matching: find.byKey(const ValueKey('accent-custom'))));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nx-color-wheel-sheet')), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('nx-color-hex')), '#0F766E');
@@ -325,4 +343,38 @@ void main() {
     expect(config.accentIsCustom, isTrue);
     expect(config.accentColor, const Color(0xFF0F766E));
   });
+
+  testWidgets('company card: the package image from the CRM and the package name', (tester) async {
+    final loaded = <String>[];
+    nxAvatarImageOverride = (url) {
+      loaded.add(url);
+      return MemoryImage(Uint8List.fromList(_png1));
+    };
+    addTearDown(() => nxAvatarImageOverride = null);
+    await _open(tester, extra: {
+      'GET /api/businesses/1/packages': [
+        {'id': 11, 'code': 'next_x', 'name': 'NEXTX', 'image_url': 'packages/pkg_11_1.png'},
+      ],
+    });
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('drawer-context-package-image')), findsOneWidget);
+    expect(loaded.any((u) => u.endsWith('/uploads/packages/pkg_11_1.png')), isTrue, reason: '$loaded');
+    final sub = tester.widget<Text>(find.byKey(const ValueKey('drawer-context-subtitle')));
+    expect(sub.data, startsWith('NEXTX'));
+    expect(sub.data, isNot(contains('NEXT_X')));
+  });
+
+  test('package label: name, else the code in capitals', () {
+    expect(drawerPackageLabel({'code': 'next_x', 'name': 'NEXTX'}, 'next_x'), 'NEXTX');
+    expect(drawerPackageLabel(null, 'next_x'), 'NEXT_X');
+    expect(drawerPackageLabel({'code': 'next_x', 'name': ''}, 'next_x'), 'NEXT_X');
+  });
 }
+
+const _png1 = [
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
+  0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41,
+  0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00,
+  0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];

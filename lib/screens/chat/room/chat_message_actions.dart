@@ -6,7 +6,7 @@ import '../../../core/chat_format.dart';
 import '../../../core/i18n.dart';
 import '../../../core/workspace_chat.dart';
 import '../../../services/api_client.dart';
-import '../../../widgets/nx_avatar.dart';
+import '../home/chat_list_widgets.dart' show ChatRoomAvatar;
 import '../../../widgets/nx_emoji_picker.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
@@ -24,7 +24,7 @@ class ChatReact extends ChatAction {
   final String emoji;
 }
 
-enum ChatActionKind { reply, thread, copy, copyLink, forward, createTask, pin, unpin, save, remind, markUnread, edit, delete }
+enum ChatActionKind { reply, thread, copy, copyLink, forward, saveSelf, createTask, createCase, pin, unpin, save, remind, markUnread, readers, hideUnfurl, edit, delete }
 
 class ChatSimpleAction extends ChatAction {
   const ChatSimpleAction(this.kind);
@@ -41,6 +41,12 @@ Future<ChatAction?> showChatMessageActions(
   bool canRemind = false,
   bool canMarkUnread = false,
   bool canCreateTask = false,
+  bool canReaders = false,
+  bool canHideUnfurl = false,
+  bool canCreateCase = false,
+  bool canSaveSelf = false,
+  // room admin / business admin / superadmin: delete other people's messages (moderation; never edit)
+  bool canDeleteOthers = false,
 }) {
   return showNxBlurPanel<ChatAction>(
     context: context,
@@ -81,15 +87,19 @@ Future<ChatAction?> showChatMessageActions(
           item(ChatActionKind.reply, NxI.reply, 'ตอบกลับ'),
           if (canThread) item(ChatActionKind.thread, NxI.thread, 'ตอบในเธรด'),
           item(ChatActionKind.forward, NxI.forward, 'ส่งต่อ'),
+          if (canSaveSelf) item(ChatActionKind.saveSelf, NxI.notePencil, 'บันทึกถึงตัวเอง'),
           if (hasText) item(ChatActionKind.copy, NxI.copySimple, 'คัดลอกข้อความ'),
           item(ChatActionKind.copyLink, NxI.link, 'คัดลอกลิงก์ข้อความ'),
           if (canCreateTask) item(ChatActionKind.createTask, NxI.listPlus, 'สร้างงานจากข้อความ'),
+          if (canCreateCase) item(ChatActionKind.createCase, NxI.headset, 'เลือกข้อความเพื่อเปิดเคส'),
           item(pinned ? ChatActionKind.unpin : ChatActionKind.pin, NxI.pushPin, pinned ? 'เลิกปักหมุด' : 'ปักหมุด'),
           item(ChatActionKind.save, NxI.bookmark, 'บันทึกไว้ดูภายหลัง'),
           if (canRemind) item(ChatActionKind.remind, NxI.bell, 'เตือนฉันทีหลัง'),
           if (canMarkUnread) item(ChatActionKind.markUnread, NxI.envelope, 'ทำเครื่องหมายยังไม่อ่านจากตรงนี้'),
+          if (canReaders) item(ChatActionKind.readers, NxI.checks, 'ดูว่าใครอ่านแล้ว'),
+          if (canHideUnfurl) item(ChatActionKind.hideUnfurl, NxI.unlink, 'เอาตัวอย่างลิงก์ออก'),
           if (mine && hasText) item(ChatActionKind.edit, NxI.pencilSimple, 'แก้ไข'),
-          if (mine) item(ChatActionKind.delete, NxI.trash, 'ลบข้อความ', color: cs.error),
+          if (mine || canDeleteOthers) item(ChatActionKind.delete, NxI.trash, 'ลบข้อความ', color: cs.error),
         ]),
       );
     },
@@ -285,7 +295,7 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                         key: ValueKey('chat-forward-room-$id'),
                         value: on,
                         onChanged: (_) => setState(() => on ? _picked.remove(id) : _picked.add(id)),
-                        secondary: NxAvatar(label: chatRoomTitle(r), size: 36),
+                        secondary: ChatRoomAvatar(room: r, size: 36),
                         title: Text(chatRoomTitle(r), maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text(tr(chatRoomIsDm(r) ? 'แชทส่วนตัว' : '${r['member_count'] ?? 0} สมาชิก')
                             + ('${r['linked_board_code'] ?? ''}'.isEmpty ? '' : ' · ${tr('บอร์ด')} ${r['linked_board_code']}')),

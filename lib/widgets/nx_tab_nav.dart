@@ -11,8 +11,11 @@ class NxTabDestination {
     required this.icon,
     required this.selectedIcon,
     required this.label,
+    this.key,
   });
 
+  /// Optional key on the item (tests, and bars that are not the shell's).
+  final Key? key;
   final IconData icon;
   final IconData selectedIcon;
   final String label;
@@ -27,6 +30,8 @@ class NxTabNav extends StatelessWidget {
     this.rail = false,
     this.docked = false,
     this.badges = const {},
+    this.dots = const {},
+    this.onLongPress,
   });
 
   /// Floating card height (icon circle + label) — matches the tab-setup preview.
@@ -73,13 +78,19 @@ class NxTabNav extends StatelessWidget {
   /// Unread counts per destination index (0 / missing = no badge).
   final Map<int, int> badges;
 
+  /// Destinations that show a small dot (something new, no count).
+  final Set<int> dots;
+
+  /// Long-press on a destination (quick actions).
+  final ValueChanged<int>? onLongPress;
+
   @override
   Widget build(BuildContext context) {
     if (docked) {
       if (rail) return _RailCard(nav: this);
       return ConstrainedBox(
         constraints: BoxConstraints(maxWidth: destinations.length * 84.0 + 12),
-        child: NxTabBarCard(destinations: destinations, selectedIndex: selectedIndex, onSelect: onSelect, badges: badges),
+        child: NxTabBarCard(destinations: destinations, selectedIndex: selectedIndex, onSelect: onSelect, badges: badges, dots: dots, onLongPress: onLongPress),
       );
     }
     return rail ? _Rail(nav: this) : _Bar(nav: this);
@@ -95,12 +106,16 @@ class NxTabBarCard extends StatelessWidget {
     required this.selectedIndex,
     this.onSelect,
     this.badges = const {},
+    this.dots = const {},
+    this.onLongPress,
   });
 
   final List<NxTabDestination> destinations;
   final int selectedIndex;
   final ValueChanged<int>? onSelect;
   final Map<int, int> badges;
+  final Set<int> dots;
+  final ValueChanged<int>? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -114,9 +129,17 @@ class NxTabBarCard extends StatelessWidget {
             for (var i = 0; i < destinations.length; i++)
               Expanded(
                 child: _Item(
+                  key: destinations[i].key,
                   dest: destinations[i],
                   selected: i == selectedIndex,
                   badge: badges[i] ?? 0,
+                  dot: dots.contains(i),
+                  onLongPress: onLongPress == null
+                      ? null
+                      : () {
+                          HapticFeedback.mediumImpact();
+                          onLongPress!(i);
+                        },
                   onTap: onSelect == null
                       ? null
                       : () {
@@ -147,6 +170,8 @@ class _Bar extends StatelessWidget {
         selectedIndex: nav.selectedIndex,
         onSelect: nav.onSelect,
         badges: nav.badges,
+        dots: nav.dots,
+        onLongPress: nav.onLongPress,
       ),
     );
   }
@@ -190,9 +215,12 @@ class _RailCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: _Item(
+                  key: nav.destinations[i].key,
                   dest: nav.destinations[i],
                   selected: i == nav.selectedIndex,
                   badge: nav.badges[i] ?? 0,
+                  dot: nav.dots.contains(i),
+                  onLongPress: nav.onLongPress == null ? null : () => nav.onLongPress!(i),
                   onTap: nav.onSelect == null
                       ? null
                       : () {
@@ -210,16 +238,21 @@ class _RailCard extends StatelessWidget {
 
 class _Item extends StatelessWidget {
   const _Item({
+    super.key,
     required this.dest,
     required this.selected,
     required this.onTap,
     this.badge = 0,
+    this.dot = false,
+    this.onLongPress,
   });
 
   final NxTabDestination dest;
   final bool selected;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final int badge;
+  final bool dot;
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +294,24 @@ class _Item extends StatelessWidget {
       ),
     );
     final withBadge = badge <= 0
-        ? circle
+        ? (!dot
+            ? circle
+            : Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  circle,
+                  Positioned(
+                    right: 2,
+                    top: 2,
+                    child: Container(
+                      key: const ValueKey('nx-tab-dot'),
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(color: cs.error, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 1.5)),
+                    ),
+                  ),
+                ],
+              ))
         : Stack(
             clipBehavior: Clip.none,
             children: [
@@ -269,7 +319,14 @@ class _Item extends StatelessWidget {
               Positioned(
                 right: -2,
                 top: -2,
-                child: Container(
+                // The count pops a little when it changes.
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey(badge),
+                  tween: Tween(begin: 0.6, end: 1),
+                  duration: d,
+                  curve: Curves.easeOutBack,
+                  builder: (context, s, child) => Transform.scale(scale: s, child: child),
+                  child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                   constraints: const BoxConstraints(minWidth: 18),
                   decoration: BoxDecoration(
@@ -282,6 +339,7 @@ class _Item extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(color: cs.onError, fontSize: 10, fontWeight: FontWeight.w700, height: 1.3),
                   ),
+                ),
                 ),
               ),
             ],
@@ -312,6 +370,6 @@ class _Item extends StatelessWidget {
       ),
     );
     if (onTap == null) return body;
-    return NxPressScale(onTap: onTap!, child: body);
+    return NxPressScale(onTap: onTap!, onLongPress: onLongPress, child: body);
   }
 }

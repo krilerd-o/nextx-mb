@@ -1,0 +1,1595 @@
+{
+ "generated_by": "NEXTX frontend/scripts/campMrkdwnCorpus.mjs",
+ "cases": [
+  {
+   "input": "สวัสดีครับ",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "สวัสดีครับ"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "บรรทัดหนึ่ง\nบรรทัดสอง",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "บรรทัดหนึ่ง\nบรรทัดสอง"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ย่อหน้าแรก\n\nย่อหน้าที่สอง",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ย่อหน้าแรก"
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      "ย่อหน้าที่สอง"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "  เว้นหน้า\n\n\n\nหลายบรรทัดว่าง",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "  เว้นหน้า"
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      "หลายบรรทัดว่าง"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "*ตัวหนา* ปกติ",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "ตัวหนา"
+       ]
+      },
+      " ปกติ"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "**ตัวหนา markdown**",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "ตัวหนา markdown"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "_ตัวเอียง_ และ ~~ขีดฆ่า~~",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "i",
+       "c": [
+        "ตัวเอียง"
+       ]
+      },
+      " และ ",
+      {
+       "t": "s",
+       "c": [
+        "ขีดฆ่า"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "~ขีดฆ่าแบบ Slack~",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "~ขีดฆ่าแบบ Slack~"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ใช้ `npm run build` ก่อน",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ใช้ ",
+      {
+       "t": "code",
+       "c": [
+        "npm run build"
+       ]
+      },
+      " ก่อน"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "snake_case_name และ file_name.js",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "snake_case_name และ file_name.js"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "¯\\_(ツ)_/¯",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "¯\\_(ツ)_/¯"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ราคา 5*3 = 15 และ 2*4",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ราคา 5",
+      {
+       "t": "b",
+       "c": [
+        "3 = 15 และ 2"
+       ]
+      },
+      "4"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "*หนา* _เอียง_ `code` ~~ขีด~~ รวมกัน",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "หนา"
+       ]
+      },
+      " ",
+      {
+       "t": "i",
+       "c": [
+        "เอียง"
+       ]
+      },
+      " ",
+      {
+       "t": "code",
+       "c": [
+        "code"
+       ]
+      },
+      " ",
+      {
+       "t": "s",
+       "c": [
+        "ขีด"
+       ]
+      },
+      " รวมกัน"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "*[FIRING:1] HighCPU*",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "[FIRING:1] HighCPU"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "*Severity:* critical",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "Severity:"
+       ]
+      },
+      " critical"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ตัวหนาติดไทย*ไม่หนา*ต่อ",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ตัวหนาติดไทย",
+      {
+       "t": "b",
+       "c": [
+        "ไม่หนา"
+       ]
+      },
+      "ต่อ"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "a *b* c *d*",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "a ",
+      {
+       "t": "b",
+       "c": [
+        "b"
+       ]
+      },
+      " c ",
+      {
+       "t": "b",
+       "c": [
+        "d"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "**หนา *ซ้อน* ใน**",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "*",
+      {
+       "t": "b",
+       "c": [
+        "หนา "
+       ]
+      },
+      "ซ้อน",
+      {
+       "t": "b",
+       "c": [
+        " ใน"
+       ]
+      },
+      "*"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "`*ไม่หนาในโค้ด*`",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "code",
+       "c": [
+        "*ไม่หนาในโค้ด*"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ดูที่ https://moainext.moai-crm.com/camp?room=26 นะ",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ดูที่ ",
+      {
+       "t": "chip",
+       "href": "https://moainext.moai-crm.com/camp?room=26"
+      },
+      " นะ"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ลิงก์ https://example.com/path).",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ลิงก์ ",
+      {
+       "t": "chip",
+       "href": "https://example.com/path"
+      },
+      ")."
+     ]
+    }
+   ]
+  },
+  {
+   "input": "<https://grafana.moai-crm.com/d/abc|🔗 ดูใน Grafana>",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "a",
+       "href": "https://grafana.moai-crm.com/d/abc",
+       "c": [
+        "🔗 ดูใน Grafana"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "<https://example.com>",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "<",
+      {
+       "t": "chip",
+       "href": "https://example.com>"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "[เอกสาร](https://docs.example.com/a?b=1)",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "a",
+       "href": "https://docs.example.com/a?b=1",
+       "c": [
+        "เอกสาร"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "*<https://example.com|ลิงก์หนา>*",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        {
+         "t": "a",
+         "href": "https://example.com",
+         "c": [
+          "ลิงก์หนา"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "_Automated with this <https://n8n.io/workflow/1|n8n workflow>_",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "i",
+       "c": [
+        "Automated with this ",
+        {
+         "t": "a",
+         "href": "https://n8n.io/workflow/1",
+         "c": [
+          "n8n workflow"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "url_with_underscore https://ex.com/a_b_c_d",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "url_with_underscore ",
+      {
+       "t": "chip",
+       "href": "https://ex.com/a_b_c_d"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "https://th.wikipedia.org/wiki/%E0%B8%A0%E0%B8%B2%E0%B8%A9%E0%B8%B2",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "chip",
+       "href": "https://th.wikipedia.org/wiki/%E0%B8%A0%E0%B8%B2%E0%B8%A9%E0%B8%B2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "<mailto:a@b.com|อีเมล>",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "a",
+       "href": "mailto:a@b.com",
+       "c": [
+        "อีเมล"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ติดต่อ sales@moai-crm.com หรือ a.b+c@sub.example.co.th ได้เลย",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ติดต่อ ",
+      {
+       "t": "a",
+       "href": "mailto:sales@moai-crm.com",
+       "c": [
+        "sales@moai-crm.com"
+       ]
+      },
+      " หรือ ",
+      {
+       "t": "a",
+       "href": "mailto:a.b+c@sub.example.co.th",
+       "c": [
+        "a.b+c@sub.example.co.th"
+       ]
+      },
+      " ได้เลย"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "[a@b.com](mailto:a@b.com) และ <mailto:x@y.io>",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "a",
+       "href": "mailto:a@b.com",
+       "c": [
+        "a@b.com"
+       ]
+      },
+      " และ ",
+      {
+       "t": "a",
+       "href": "mailto:x@y.io",
+       "c": [
+        "x@y.io"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "อีเมล test@ex.com. ส่งแล้ว @[3:สมชาย] ดู https://ex.com/a@b",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "อีเมล ",
+      {
+       "t": "a",
+       "href": "mailto:test@ex.com",
+       "c": [
+        "test@ex.com"
+       ]
+      },
+      ". ส่งแล้ว ",
+      {
+       "t": "mention",
+       "id": "3",
+       "name": "สมชาย"
+      },
+      " ดู ",
+      {
+       "t": "chip",
+       "href": "https://ex.com/a@b"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "@[7:Atthaphon Poosadet] ช่วยดูหน่อย",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "mention",
+       "id": "7",
+       "name": "Atthaphon Poosadet"
+      },
+      " ช่วยดูหน่อย"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "@[4:ทิพาภรณ์ [QA]] รับทราบ",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "mention",
+       "id": "4",
+       "name": "ทิพาภรณ์ [QA]"
+      },
+      " รับทราบ"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "@channel ประกาศ",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bc",
+       "kind": "channel"
+      },
+      " ประกาศ"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "<!here> ด่วน",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bc",
+       "kind": "here"
+      },
+      " ด่วน"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ถึง @everyone และ <!channel>",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ถึง ",
+      {
+       "t": "bc",
+       "kind": "everyone"
+      },
+      " และ ",
+      {
+       "t": "bc",
+       "kind": "channel"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "email@here.com ไม่ใช่ mention",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "a",
+       "href": "mailto:email@here.com",
+       "c": [
+        "email@here.com"
+       ]
+      },
+      " ไม่ใช่ mention"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "@here-ish ไม่ใช่",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "@here-ish ไม่ใช่"
+     ]
+    }
+   ]
+  },
+  {
+   "input": ":white_check_mark: ผ่าน :fire:",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "✅ ผ่าน 🔥"
+     ]
+    }
+   ]
+  },
+  {
+   "input": ":unknown_code: คงไว้",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      ":unknown_code: คงไว้"
+     ]
+    }
+   ]
+  },
+  {
+   "input": ":+1: ok",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "👍 ok"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ดู [lead:12] และ [case:3]",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ดู ",
+      {
+       "t": "entity",
+       "label": "ผู้มุ่งหวัง #12"
+      },
+      " และ ",
+      {
+       "t": "entity",
+       "label": "เคส #3"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "# หัวข้อใหญ่\nเนื้อหา",
+   "blocks": [
+    {
+     "t": "h",
+     "level": 1,
+     "c": [
+      "หัวข้อใหญ่"
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      "เนื้อหา"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "## หัวข้อรอง *หนา*",
+   "blocks": [
+    {
+     "t": "h",
+     "level": 2,
+     "c": [
+      "หัวข้อรอง ",
+      {
+       "t": "b",
+       "c": [
+        "หนา"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "### ย่อย",
+   "blocks": [
+    {
+     "t": "h",
+     "level": 3,
+     "c": [
+      "ย่อย"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "#ไม่ใช่หัวข้อ",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "#ไม่ใช่หัวข้อ"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "> อ้างอิง\n> บรรทัดสอง",
+   "blocks": [
+    {
+     "t": "quote",
+     "c": [
+      "อ้างอิง\nบรรทัดสอง"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "&gt; อ้างแบบ escape",
+   "blocks": [
+    {
+     "t": "quote",
+     "c": [
+      "อ้างแบบ escape"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "> *หนา* ใน quote\nไม่อยู่ใน quote",
+   "blocks": [
+    {
+     "t": "quote",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "หนา"
+       ]
+      },
+      " ใน quote"
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      "ไม่อยู่ใน quote"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "- หนึ่ง\n- สอง\n- สาม",
+   "blocks": [
+    {
+     "t": "ul",
+     "items": [
+      {
+       "c": [
+        "หนึ่ง"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "สอง"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "สาม"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "* ดาว\n• จุด",
+   "blocks": [
+    {
+     "t": "ul",
+     "items": [
+      {
+       "c": [
+        "ดาว"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "จุด"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "1. แรก\n2. สอง\n3. สาม",
+   "blocks": [
+    {
+     "t": "ol",
+     "start": 1,
+     "items": [
+      {
+       "c": [
+        "แรก"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "สอง"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "สาม"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "3. เริ่มที่สาม\n4. ต่อ",
+   "blocks": [
+    {
+     "t": "ol",
+     "start": 3,
+     "items": [
+      {
+       "c": [
+        "เริ่มที่สาม"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "ต่อ"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "1) วงเล็บ\n2) สอง",
+   "blocks": [
+    {
+     "t": "ol",
+     "start": 1,
+     "items": [
+      {
+       "c": [
+        "วงเล็บ"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "สอง"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "- แม่\n  - ลูก\n    - หลาน\n- แม่สอง",
+   "blocks": [
+    {
+     "t": "ul",
+     "items": [
+      {
+       "c": [
+        "แม่"
+       ],
+       "children": [
+        {
+         "t": "ul",
+         "items": [
+          {
+           "c": [
+            "ลูก"
+           ],
+           "children": [
+            {
+             "t": "ul",
+             "items": [
+              {
+               "c": [
+                "หลาน"
+               ],
+               "children": []
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "c": [
+        "แม่สอง"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "1. ข้อ\n   - ย่อย\n2. ข้อสอง",
+   "blocks": [
+    {
+     "t": "ol",
+     "start": 1,
+     "items": [
+      {
+       "c": [
+        "ข้อ"
+       ],
+       "children": [
+        {
+         "t": "ul",
+         "items": [
+          {
+           "c": [
+            "ย่อย"
+           ],
+           "children": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "c": [
+        "ข้อสอง"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "- รายการ\n  ต่อบรรทัด",
+   "blocks": [
+    {
+     "t": "ul",
+     "items": [
+      {
+       "c": [
+        "รายการ\nต่อบรรทัด"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ข้อความ\n- รายการ\nข้อความต่อ",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ข้อความ"
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      {
+       "c": [
+        "รายการ"
+       ],
+       "children": []
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      "ข้อความต่อ"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "- *หนา* ในรายการ <https://ex.com|ลิงก์>",
+   "blocks": [
+    {
+     "t": "ul",
+     "items": [
+      {
+       "c": [
+        {
+         "t": "b",
+         "c": [
+          "หนา"
+         ]
+        },
+        " ในรายการ ",
+        {
+         "t": "a",
+         "href": "https://ex.com",
+         "c": [
+          "ลิงก์"
+         ]
+        }
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "```\nconst a = 1;\n```",
+   "blocks": [
+    {
+     "t": "codeblock",
+     "lang": "",
+     "text": "const a = 1;"
+    }
+   ]
+  },
+  {
+   "input": "```js\nconsole.log(\"hi\")\n```",
+   "blocks": [
+    {
+     "t": "codeblock",
+     "lang": "js",
+     "text": "console.log(\"hi\")"
+    }
+   ]
+  },
+  {
+   "input": "```sql\nSELECT * FROM t WHERE id = 1;\n```",
+   "blocks": [
+    {
+     "t": "codeblock",
+     "lang": "sql",
+     "text": "SELECT * FROM t WHERE id = 1;"
+    }
+   ]
+  },
+  {
+   "input": "```python\ndef f():\n    return 1\n```",
+   "blocks": [
+    {
+     "t": "codeblock",
+     "lang": "python",
+     "text": "def f():\n    return 1"
+    }
+   ]
+  },
+  {
+   "input": "```SELECT 1```",
+   "blocks": [
+    {
+     "t": "codeblock",
+     "lang": "",
+     "text": "SELECT 1"
+    }
+   ]
+  },
+  {
+   "input": "```some code\nmore\n```",
+   "blocks": [
+    {
+     "t": "codeblock",
+     "lang": "",
+     "text": "some code\nmore"
+    }
+   ]
+  },
+  {
+   "input": "ก่อน\n```\nโค้ด\n```\nหลัง",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ก่อน"
+     ]
+    },
+    {
+     "t": "codeblock",
+     "lang": "",
+     "text": "โค้ด"
+    },
+    {
+     "t": "p",
+     "c": [
+      "หลัง"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "```\nไม่ปิด",
+   "blocks": [
+    {
+     "t": "codeblock",
+     "lang": "",
+     "text": "ไม่ปิด"
+    }
+   ]
+  },
+  {
+   "input": "```json\n{\"a\": 1,\n \"b\": [1,2]}```",
+   "blocks": [
+    {
+     "t": "codeblock",
+     "lang": "json",
+     "text": "{\"a\": 1,\n \"b\": [1,2]}"
+    }
+   ]
+  },
+  {
+   "input": "ก่อน\n---\nหลัง",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ก่อน"
+     ]
+    },
+    {
+     "t": "hr"
+    },
+    {
+     "t": "p",
+     "c": [
+      "หลัง"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "=====",
+   "blocks": [
+    {
+     "t": "hr"
+    }
+   ]
+  },
+  {
+   "input": "───────",
+   "blocks": [
+    {
+     "t": "hr"
+    }
+   ]
+  },
+  {
+   "input": "| ชื่อ | ค่า |\n|---|---:|\n| A | 1 |\n| B | 2 |",
+   "blocks": [
+    {
+     "t": "table",
+     "align": [
+      null,
+      "right"
+     ],
+     "head": [
+      [
+       "ชื่อ"
+      ],
+      [
+       "ค่า"
+      ]
+     ],
+     "rows": [
+      [
+       [
+        "A"
+       ],
+       [
+        "1"
+       ]
+      ],
+      [
+       [
+        "B"
+       ],
+       [
+        "2"
+       ]
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "input": "a | b\n--|--\n1 | 2",
+   "blocks": [
+    {
+     "t": "table",
+     "align": [
+      null,
+      null
+     ],
+     "head": [
+      [
+       "a"
+      ],
+      [
+       "b"
+      ]
+     ],
+     "rows": [
+      [
+       [
+        "1"
+       ],
+       [
+        "2"
+       ]
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "input": "| ลิงก์ | หมายเหตุ |\n|:--|:-:|\n| <https://ex.com|เว็บ> | *ok* |",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "| ลิงก์ | หมายเหตุ |\n|:--|:-:|\n| ",
+      {
+       "t": "a",
+       "href": "https://ex.com",
+       "c": [
+        "เว็บ"
+       ]
+      },
+      " | ",
+      {
+       "t": "b",
+       "c": [
+        "ok"
+       ]
+      },
+      " |"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "ไม่ใช่ตาราง | เพราะไม่มีเส้นคั่น",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "ไม่ใช่ตาราง | เพราะไม่มีเส้นคั่น"
+     ]
+    }
+   ]
+  },
+  {
+   "input": "🔥 *[FIRING:1] HighCPU — api-01*\n`api-01` CPU 97% นานกว่า 5 นาที\n\n*Severity:* critical\n*Summary:* ตรวจ process ที่กิน CPU\n<https://grafana.moai-crm.com/d/abc|🔗 ดูใน Grafana>",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      "🔥 ",
+      {
+       "t": "b",
+       "c": [
+        "[FIRING:1] HighCPU — api-01"
+       ]
+      },
+      "\n",
+      {
+       "t": "code",
+       "c": [
+        "api-01"
+       ]
+      },
+      " CPU 97% นานกว่า 5 นาที"
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "Severity:"
+       ]
+      },
+      " critical\n",
+      {
+       "t": "b",
+       "c": [
+        "Summary:"
+       ]
+      },
+      " ตรวจ process ที่กิน CPU\n",
+      {
+       "t": "a",
+       "href": "https://grafana.moai-crm.com/d/abc",
+       "c": [
+        "🔗 ดูใน Grafana"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "@channel\nประกาศย้ายแพลทฟอร์มการสื่อสาร Slack ไปยัง Camp อย่างเป็นทางการ\n[moainext.moai-crm.com](https://moainext.moai-crm.com/)\n\nหมายเหตุ:\n- สำหรับผู้ที่เข้าระบบไม่ได้ แจ้งด่วนได้เลยครับ\n- อัพเดตแอปพลิเคชั่นบน iOS หรือ Android\n\n@[7:Atthaphon Poosadet] @[4:Thipaporn Wansangthong]",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bc",
+       "kind": "channel"
+      },
+      "\nประกาศย้ายแพลทฟอร์มการสื่อสาร Slack ไปยัง Camp อย่างเป็นทางการ\n",
+      {
+       "t": "a",
+       "href": "https://moainext.moai-crm.com/",
+       "c": [
+        "moainext.moai-crm.com"
+       ]
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      "หมายเหตุ:"
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      {
+       "c": [
+        "สำหรับผู้ที่เข้าระบบไม่ได้ แจ้งด่วนได้เลยครับ"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "อัพเดตแอปพลิเคชั่นบน iOS หรือ Android"
+       ],
+       "children": []
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "mention",
+       "id": "7",
+       "name": "Atthaphon Poosadet"
+      },
+      " ",
+      {
+       "t": "mention",
+       "id": "4",
+       "name": "Thipaporn Wansangthong"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "*Deploy* `v2.05.001` เสร็จแล้ว :rocket:\n> changelog: https://github.com/x/y/releases/tag/v2\n1. backend\n2. frontend",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "Deploy"
+       ]
+      },
+      " ",
+      {
+       "t": "code",
+       "c": [
+        "v2.05.001"
+       ]
+      },
+      " เสร็จแล้ว 🚀"
+     ]
+    },
+    {
+     "t": "quote",
+     "c": [
+      "changelog: ",
+      {
+       "t": "chip",
+       "href": "https://github.com/x/y/releases/tag/v2"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "start": 1,
+     "items": [
+      {
+       "c": [
+        "backend"
+       ],
+       "children": []
+      },
+      {
+       "c": [
+        "frontend"
+       ],
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "======\n*n8n* report\n======\n| วัน | ยอด |\n|---|---|\n| จันทร์ | 1,000 |",
+   "blocks": [
+    {
+     "t": "hr"
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "b",
+       "c": [
+        "n8n"
+       ]
+      },
+      " report"
+     ]
+    },
+    {
+     "t": "hr"
+    },
+    {
+     "t": "table",
+     "align": [
+      null,
+      null
+     ],
+     "head": [
+      [
+       "วัน"
+      ],
+      [
+       "ยอด"
+      ]
+     ],
+     "rows": [
+      [
+       [
+        "จันทร์"
+       ],
+       [
+        "1,000"
+       ]
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

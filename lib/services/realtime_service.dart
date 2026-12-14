@@ -41,6 +41,10 @@ class RealtimeService extends ChangeNotifier {
     'new_message',
     // A room I'm in changed (new room / renamed / members) — the chat list refreshes.
     'room_updated',
+    // A room was emptied (clear for me / for everyone) — the open room reloads.
+    'room_cleared',
+    // My sidebar sections changed on another device.
+    'sidebar_updated',
     'message_edited',
     'message_deleted',
     'message_reaction',

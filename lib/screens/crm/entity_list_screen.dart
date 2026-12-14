@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/ai_switch.dart';
 import '../../core/app_config.dart';
 import '../../core/nx_swr_cache.dart';
 import '../../services/api_client.dart';
@@ -1001,7 +1002,8 @@ class _EntityListScreenState extends State<EntityListScreen> {
 
   /// Lead / Contact / Account: "สร้างเอง" or "สแกนนามบัตร" first (like Zoho).
   Future<void> _openCreate() async {
-    if (!kCardScanModules.contains(widget.module)) return _create();
+    // No card scan (AI) for this module, or the business switched AI off → straight to the form.
+    if (!kCardScanModules.contains(widget.module) || !aiOnNow(context)) return _create();
     final scan = await showAppBottomSheet<bool>(
       context: context,
       title: tr('ตัวเลือก$_title ใหม่'),

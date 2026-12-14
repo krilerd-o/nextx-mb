@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -12,13 +11,15 @@ import '../../../core/app_config.dart';
 import '../../../core/card_layout.dart' show formatMoney;
 import '../../../core/entity_display.dart';
 import '../../../core/i18n.dart';
+import '../../../core/link_provider.dart';
 import '../../../core/navigation/app_routes.dart';
+import '../../../core/navigation/notification_deep_link.dart' show campInAppRoute;
 import '../../../core/status_labels.dart';
 import '../../../core/thai_time.dart';
 import '../../../services/api_client.dart';
 import '../../../widgets/nx_confirm_sheet.dart' show nxStatusTone;
 import '../../../widgets/nx_icons.dart';
-import '../../../widgets/nx_markdown.dart' show NxCodeBlock;
+import 'camp_mrkdwn_view.dart';
 import 'chat_v4.dart' show chatWhenLabel;
 
 // ---- what a message holds -------------------------------------------------------
@@ -96,8 +97,10 @@ ChatModuleLook chatModuleLook(String module) => chatModuleLooks[module] ?? ChatM
 final _modulesAlt = chatModuleLooks.keys.join('|');
 final _tokenRe = RegExp('(?:(?:กดดูรายละเอียด|ดูรายละเอียด|View details)\\s*:\\s*)?\\[($_modulesAlt):(\\d+)\\]');
 final _slashRe = RegExp('^\\s*(\\S+)\\s+([^:\\n]{2,40}):\\s*(.+?)\\.?\\s*(?:กดดูรายละเอียด|View details)\\s*:\\s*\\[($_modulesAlt):(\\d+)\\]\\s*\$');
-final _appUrlRe = RegExp(r'https?://([^/\s]+)/(?:modules|crm|fsm)/([a-z_]+)/(\d+)[^\s]*');
-/// /workspace/CODE-N · /workspace/CODE/CODE-N · /workspace/all-space/CODE-N (query/hash ok)
+final _appUrlRe = RegExp(r'https?://([^/\s]+)/(?:modules|crm|fsm)/([a-z_]+)/(?:view/)?(\d+)[^\s]*');
+/// Record share links: `/modules/<module>?open=<id>`, `/calendar?open=<id>` (activity).
+final _openUrlRe = RegExp(r'https?://([^/\s]+)/(?:modules/([a-z_]+)|calendar)/?\?(?:[^\s#]*&)?open=(\d+)(?=[&#\s]|$)[^\s]*');
+/// `/workspace/CODE-N`, `/workspace/CODE/CODE-N`, `/workspace/all-space/CODE-N` (query/hash ok)
 final _wsUrlRe = RegExp(r'https?://([^/\s]+)/workspace/(?:all-space/|[A-Za-z0-9]+/)?([A-Za-z][A-Za-z0-9]*-\d+)(?=[/?#\s]|$)[^\s]*');
 const chatWorkspaceMax = 50;
 final _geoRe = RegExp(r'https?://(?:www\.)?(?:maps\.)?google\.[a-z.]+/(?:maps)?/?\?q=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)[^\s]*');
@@ -108,32 +111,59 @@ final _pictographic = RegExp(r'\p{Extended_Pictographic}', unicode: true);
 /// Text that came in as HTML (web editor) keeps the HTML renderer.
 bool chatBodyIsHtml(String body) => RegExp(r'<(p|br|b|i|strong|em|a|div|span|ul|ol|li)\b', caseSensitive: false).hasMatch(body);
 
-ChatRichParts parseChatRich(String body, {String? appHost}) {
+/// The link a preview card is made for: the URL up to a Slack `|label` (the web's
+/// URL_RE keeps "|label" and the card then shows the wrong page).
+String _cardUrl(String url) {
+  final bar = url.indexOf('|');
+  return bar > 0 ? url.substring(0, bar) : url;
+}
+
+/// Port of the web's parseChatRich (components/chat/rich/chatRich.js): shared records
+/// become cards, a Google Maps link a location card, the first other link a preview,
+/// 1–3 emoji a big emoji; the rest is the text.
+/// [keepLinkText] / [noInternalPreview]: Camp (Slack style) — a message that is only a
+/// link keeps the link text; links into this app get no preview card.
+ChatRichParts parseChatRich(String body, {String? appHost, bool keepLinkText = false, bool noInternalPreview = false}) {
   var text = body;
   final records = <ChatRecordRef>[];
+  final seen = <String>{};
+  void add(ChatRecordRef r) {
+    if (seen.add('${r.module}:${r.id}')) records.add(r);
+  }
 
+  // "/" command message: "🎯 มีผู้มุ่งหวังใหม่: สมชาย. กดดูรายละเอียด: [lead:5]" → one card.
   final slash = _slashRe.firstMatch(text.trim());
   if (slash != null) {
     return ChatRichParts(records: [ChatRecordRef(slash[4]!, slash[5]!, headline: '${slash[1]} ${slash[2]!.trim()}', title: slash[3]!.trim())]);
   }
   text = text.replaceAllMapped(_tokenRe, (m) {
-    records.add(ChatRecordRef(m[1]!, m[2]!));
-    return '';
+    add(ChatRecordRef(m[1]!, m[2]!));
+    return ' ';
   });
-  if (appHost != null && appHost.isNotEmpty) {
+  final host = appHost?.toLowerCase();
+  if (host != null && host.isNotEmpty) {
     text = text.replaceAllMapped(_appUrlRe, (m) {
-      if (m[1]!.toLowerCase() != appHost.toLowerCase()) return m[0]!;
-      records.add(ChatRecordRef(m[2]!, m[3]!));
-      return '';
+      if (m[1]!.toLowerCase() != host || !chatModuleLooks.containsKey(m[2])) return m[0]!;
+      add(ChatRecordRef(m[2]!, m[3]!));
+      return ' ';
+    });
+    text = text.replaceAllMapped(_openUrlRe, (m) {
+      final mod = m[2] ?? 'activity';
+      if (m[1]!.toLowerCase() != host || !chatModuleLooks.containsKey(mod)) return m[0]!;
+      add(ChatRecordRef(mod, m[3]!));
+      return ' ';
     });
   }
   final workspace = <ChatWsRef>[];
-  if (appHost != null && appHost.isNotEmpty) {
-    final seen = <String>{};
+  if (host != null && host.isNotEmpty) {
+    final wsSeen = <String>{};
     text = text.replaceAllMapped(_wsUrlRe, (m) {
-      if (m[1]!.toLowerCase() != appHost.toLowerCase()) return m[0]!;
+      if (m[1]!.toLowerCase() != host) return m[0]!;
       final key = m[2]!.toUpperCase();
-      if (seen.add(key) && workspace.length < chatWorkspaceMax) workspace.add(ChatWsRef(key, m[0]!));
+      if (!wsSeen.contains(key) && workspace.length < chatWorkspaceMax) {
+        wsSeen.add(key);
+        workspace.add(ChatWsRef(key, m[0]!));
+      }
       return ' ';
     });
     if (workspace.isNotEmpty) {
@@ -143,7 +173,7 @@ ChatRichParts parseChatRich(String body, {String? appHost}) {
         final l = line.trim();
         if (l.isEmpty) return true;
         final bare = l.replaceAll(RegExp(r'^`|`$'), '').toUpperCase();
-        if (seen.contains(bare)) return false;
+        if (wsSeen.contains(bare)) return false;
         final head = RegExp(r'^\[([A-Za-z0-9]+)\]:\s').firstMatch(l);
         return !(head != null && codes.contains(head[1]!.toUpperCase()));
       }).join('\n');
@@ -153,26 +183,51 @@ ChatRichParts parseChatRich(String body, {String? appHost}) {
   final g = _geoRe.firstMatch(text);
   if (g != null) {
     final lat = double.tryParse(g[1]!), lng = double.tryParse(g[2]!);
-    if (lat != null && lng != null) {
-      text = text.replaceRange(g.start, g.end, '');
-      final label = text.replaceAll('📍', '').trim();
-      geo = ChatGeo(lat, lng, label.isEmpty ? 'ตำแหน่ง' : label.split('\n').first);
-      text = label.contains('\n') ? label.substring(label.indexOf('\n') + 1) : '';
+    if (lat != null && lng != null && lat.abs() <= 90 && lng.abs() <= 180) {
+      final before = text.substring(0, g.start).split('\n').where((l) => l.trim().isNotEmpty).lastOrNull ?? '';
+      final label = before.replaceAll('📍', '').trim();
+      geo = ChatGeo(lat, lng, label.isEmpty ? 'ตำแหน่ง' : label);
+      text = text.replaceFirst(g[0]!, ' ');
+      if (label.isNotEmpty) text = text.replaceFirst(before, ' ');
     }
   }
-  text = text.replaceAll(RegExp(r'[ \t]{2,}'), ' ').replaceAll(RegExp(r'[ \t]+\n'), '\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+
+  // a link to a chat message in this app gets Camp's quote card, not a preview of the app itself
+  bool isOwnMessageLink(String u) {
+    if (host == null) return false;
+    final x = Uri.tryParse(u);
+    if (x == null || x.host.toLowerCase() != host) return false;
+    if (RegExp(r'^/camp/r/\d+').hasMatch(x.path)) return true;
+    return RegExp(r'^/(camp|community-chat)/?$').hasMatch(x.path) && x.queryParameters.containsKey('mid');
+  }
+
+  bool isInternal(String u) => noInternalPreview && host != null && Uri.tryParse(u)?.host.toLowerCase() == host;
+  final link = _urlRe.allMatches(text).map((m) => _cardUrl(m[0]!)).where((u) => !isOwnMessageLink(u) && !isInternal(u)).firstOrNull;
+  if (link != null && text.trim() == link && !keepLinkText) text = '';
+
+  // tidy spaces outside ``` fences only — code keeps its indentation
+  final tidy = StringBuffer();
+  var at = 0;
+  for (final f in RegExp(r'```[\s\S]*?```').allMatches(text)) {
+    tidy.write(_tidy(text.substring(at, f.start)));
+    tidy.write(f[0]);
+    at = f.end;
+  }
+  tidy.write(_tidy(text.substring(at)));
+  text = tidy.toString().trim();
   if (records.isNotEmpty || workspace.isNotEmpty) text = text.replaceAll(RegExp(r'[.:·\s]+$'), '').trim();
-  final link = _urlRe.firstMatch(text)?[0];
-  if (link != null && text == link) text = '';
 
   var jumbo = 0;
   final t = text.replaceAll(RegExp(r'\s'), '');
-  if (records.isEmpty && workspace.isEmpty && geo == null && link == null && t.isNotEmpty && _emojiOnly.hasMatch(t) && _pictographic.hasMatch(t)) {
-    final n = t.characters.length;
-    if (n <= 3) jumbo = n;
+  if (t.isNotEmpty && records.isEmpty && workspace.isEmpty && geo == null && _emojiOnly.hasMatch(t)) {
+    // per emoji as seen (👨‍👩‍👧 is one), not per code point like the web
+    final n = _pictographic.hasMatch(t) ? t.characters.length : 0;
+    if (n >= 1 && n <= 3) jumbo = n;
   }
   return ChatRichParts(text: text, records: records, workspace: workspace, link: link, geo: geo, jumbo: jumbo);
 }
+
+String _tidy(String part) => part.replaceAll(RegExp(r'[ \t]{2,}'), ' ').replaceAll(RegExp(r'[ \t]+\n'), '\n').replaceAll(RegExp(r'\n{3,}'), '\n\n');
 
 /// Opens a record in the app (activities in the calendar).
 void chatOpenRecord(BuildContext context, String module, String id) {
@@ -218,10 +273,11 @@ class _PressableState extends State<_Pressable> {
 
 // ---- text ------------------------------------------------------------------------
 
-/// Chat text: **bold**, _italic_, ~~strike~~, `code`, ``` blocks, > quotes,
-/// lists, @mentions (mine highlighted), and tappable links, e-mails and phones.
-class ChatRichText extends StatefulWidget {
-  const ChatRichText({super.key, required this.text, required this.color, required this.onBubble, this.me, this.style});
+/// Chat text: *bold* / **bold**, _italic_, ~strike~ / ~~strike~~, `code`, ``` blocks,
+/// > quotes, bullet and numbered lists (nested), @mentions (mine highlighted),
+/// `[text](url)` / `<url|text>` links and tappable links, e-mails and phones.
+class ChatRichText extends StatelessWidget {
+  const ChatRichText({super.key, required this.text, required this.color, required this.onBubble, this.me, this.style, this.linkChip = true});
   final String text;
   final Color color;
 
@@ -230,186 +286,41 @@ class ChatRichText extends StatefulWidget {
   final String? me;
   final TextStyle? style;
 
+  /// Bare links as chips (Camp, like the web); off = underlined links.
+  final bool linkChip;
+
   @override
-  State<ChatRichText> createState() => _ChatRichTextState();
+  Widget build(BuildContext context) => CampMrkdwnView(
+        text: text,
+        color: color,
+        onBubble: onBubble,
+        style: style,
+        linkChip: linkChip,
+        onEntity: (module, id) => chatOpenRecord(context, module, id),
+        onOpenUrl: (target) {
+          // Camp links of this app open in the app (room / message / thread), others in the browser
+          final inApp = campInAppRoute(target, context.read<AppConfig>().apiBaseUrl);
+          if (inApp != null) {
+            context.push(inApp);
+            return;
+          }
+          launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication).catchError((Object _) => false);
+        },
+      );
 }
 
-final _inlineRe = RegExp(
-  r'(@\[(\d+):((?:[^\[\]]|\[[^\[\]]*\])+)\])'
-  r'|(\*\*(.+?)\*\*)'
-  r'|(~~(.+?)~~)'
-  r'|(`([^`\n]+)`)'
-  r'|((?<=^|[\s(])_(\S(?:.*?\S)?)_(?=$|[\s).,!?]))'
-  r'|(https?://[^\s<>"]+[^\s<>".,)!?])'
-  r'|([\w.+-]+@[\w-]+\.[\w.-]*\w)'
-  r'|((?<![\d])0\d{1,2}[- ]?\d{3}[- ]?\d{3,4}(?![\d]))',
-);
-
-class _ChatRichTextState extends State<ChatRichText> {
-  final _recognizers = <TapGestureRecognizer>[];
-
-  @override
-  void dispose() {
-    for (final r in _recognizers) {
-      r.dispose();
-    }
-    super.dispose();
-  }
-
-  TapGestureRecognizer _tap(VoidCallback f) {
-    final r = TapGestureRecognizer()..onTap = f;
-    _recognizers.add(r);
-    return r;
-  }
-
-  static String _shortUrl(String url) {
-    final u = Uri.tryParse(url);
-    if (u == null) return url;
-    var s = '${u.host.replaceFirst(RegExp(r'^www\.'), '')}${u.path == '/' ? '' : u.path}';
-    if (u.hasQuery) s += '?…';
-    return s.length > 42 ? '${s.substring(0, 40)}…' : s;
-  }
-
-  List<InlineSpan> _inline(String line, TextStyle base) {
-    final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final accent = widget.onBubble ? widget.color : (dark ? cs.primary : cs.primary);
-    final out = <InlineSpan>[];
-    var at = 0;
-    for (final m in _inlineRe.allMatches(line)) {
-      if (m.start > at) out.add(TextSpan(text: line.substring(at, m.start)));
-      at = m.end;
-      if (m[1] != null) {
-        final isMe = widget.me != null && m[2] == widget.me;
-        final bg = isMe ? const Color(0xFFF59E0B).withValues(alpha: widget.onBubble ? 0.45 : 0.28) : accent.withValues(alpha: widget.onBubble ? 0.22 : 0.12);
-        out.add(TextSpan(
-          text: ' @${m[3]} ',
-          style: base.copyWith(fontWeight: FontWeight.w700, color: widget.onBubble ? widget.color : (isMe ? const Color(0xFFB45309) : accent), backgroundColor: bg),
-        ));
-      } else if (m[4] != null) {
-        out.add(TextSpan(text: m[5], style: base.copyWith(fontWeight: FontWeight.w700)));
-      } else if (m[6] != null) {
-        out.add(TextSpan(text: m[7], style: base.copyWith(decoration: TextDecoration.lineThrough, decorationColor: base.color)));
-      } else if (m[8] != null) {
-        out.add(TextSpan(
-          text: ' ${m[9]} ',
-          style: base.copyWith(
-            fontFamily: 'monospace',
-            fontSize: (base.fontSize ?? 14) * 0.92,
-            color: widget.onBubble ? widget.color : (dark ? const Color(0xFFFCA5A5) : const Color(0xFFBE123C)),
-            backgroundColor: (widget.onBubble ? Colors.white : cs.onSurface).withValues(alpha: widget.onBubble ? 0.18 : 0.07),
-          ),
-        ));
-      } else if (m[10] != null) {
-        out.add(TextSpan(text: m[11], style: base.copyWith(fontStyle: FontStyle.italic)));
-      } else {
-        final raw = m[0]!;
-        final (shown, target) = m[12] != null
-            ? (_shortUrl(raw), raw)
-            : m[13] != null
-                ? (raw, 'mailto:$raw')
-                : (raw, 'tel:${raw.replaceAll(RegExp(r'[- ]'), '')}');
-        out.add(TextSpan(
-          text: shown,
-          style: base.copyWith(
-            color: accent,
-            fontWeight: FontWeight.w600,
-            decoration: TextDecoration.underline,
-            decorationColor: accent.withValues(alpha: 0.45),
-          ),
-          recognizer: _tap(() => launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication).catchError((Object _) => false)),
-        ));
-      }
-    }
-    if (at < line.length) out.add(TextSpan(text: line.substring(at)));
-    return out;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    for (final r in _recognizers) {
-      r.dispose();
-    }
-    _recognizers.clear();
-    final theme = Theme.of(context);
-    final base = (widget.style ?? theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(color: widget.color);
-    final blocks = <Widget>[];
-    final para = <String>[];
-    final quote = <String>[];
-
-    void flushPara() {
-      if (para.isEmpty) return;
-      final spans = <InlineSpan>[];
-      for (var i = 0; i < para.length; i++) {
-        if (i > 0) spans.add(const TextSpan(text: '\n'));
-        var l = para[i];
-        final bullet = RegExp(r'^\s*[-*•] (.*)$').firstMatch(l);
-        if (bullet != null) {
-          spans.add(TextSpan(text: '•  ', style: base.copyWith(fontWeight: FontWeight.w800, color: widget.onBubble ? widget.color : theme.colorScheme.primary)));
-          l = bullet[1]!;
-        }
-        spans.addAll(_inline(l, base));
-      }
-      blocks.add(Text.rich(TextSpan(style: base, children: spans)));
-      para.clear();
-    }
-
-    void flushQuote() {
-      if (quote.isEmpty) return;
-      final accent = widget.onBubble ? widget.color : theme.colorScheme.primary;
-      blocks.add(Container(
-        margin: const EdgeInsets.symmetric(vertical: 2),
-        padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: 0.08),
-          border: Border(left: BorderSide(color: accent.withValues(alpha: 0.7), width: 3)),
-          borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
-        ),
-        child: Text.rich(TextSpan(
-          style: base.copyWith(color: widget.color.withValues(alpha: 0.85)),
-          children: [
-            for (var i = 0; i < quote.length; i++) ...[
-              if (i > 0) const TextSpan(text: '\n'),
-              ..._inline(quote[i], base.copyWith(color: widget.color.withValues(alpha: 0.85))),
-            ],
-          ],
-        )),
-      ));
-      quote.clear();
-    }
-
-    final parts = widget.text.split('```');
-    for (var p = 0; p < parts.length; p++) {
-      final chunk = parts[p];
-      if (p.isOdd && p < parts.length - 1) {
-        flushPara();
-        flushQuote();
-        final nl = chunk.indexOf('\n');
-        final lang = nl > 0 && !chunk.substring(0, nl).contains(' ') ? chunk.substring(0, nl).trim() : '';
-        final code = (lang.isNotEmpty ? chunk.substring(nl + 1) : chunk).replaceAll(RegExp(r'^\n|\n$'), '');
-        blocks.add(Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: NxCodeBlock(code: code, language: lang)));
-        continue;
-      }
-      final text = p.isOdd ? '```$chunk' : chunk;
-      final lines = text.split('\n');
-      for (var i = 0; i < lines.length; i++) {
-        final l = lines[i];
-        // Lines around a code block: skip the empty edges.
-        if (l.isEmpty && ((i == 0 && p > 0) || (i == lines.length - 1 && p < parts.length - 1))) continue;
-        final q = RegExp(r'^(?:>|&gt;) ?(.*)$').firstMatch(l);
-        if (q != null) {
-          flushPara();
-          quote.add(q[1]!);
-        } else {
-          flushQuote();
-          para.add(l);
-        }
-      }
-    }
-    flushPara();
-    flushQuote();
-    if (blocks.length == 1) return blocks.first;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: blocks);
+/// Nested list markers like the web: • ◦ ▪ for bullets; 1. a. i. for numbers.
+String chatListMarker(String marker, int depth) {
+  final n = int.tryParse(marker.replaceAll(RegExp(r'[.)]'), ''));
+  if (n == null) return const ['•', '◦', '▪'][depth % 3];
+  switch (depth % 3) {
+    case 1:
+      return '${String.fromCharCode(0x60 + ((n - 1) % 26) + 1)}.';
+    case 2:
+      const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+      return '${n >= 1 && n <= 10 ? roman[n - 1] : n}.';
+    default:
+      return '$n.';
   }
 }
 
@@ -746,8 +657,11 @@ class ChatComposerLinkPreview extends StatelessWidget {
       future: api.getLinkPreview(url).catchError((Object _) => const <String, dynamic>{}),
       builder: (context, snap) {
         final d = snap.data ?? const <String, dynamic>{};
-        final title = '${d['title'] ?? ''}'.trim();
-        final img = '${d['image'] ?? ''}'.trim();
+        final g = detectLinkProvider(url);
+        final google = g != null && g.google ? g : null;
+        var title = '${d['title'] ?? ''}'.trim();
+        if (title.isEmpty && google != null) title = chatGoogleFallbackTitle(google, url);
+        final img = google != null ? '' : '${d['image'] ?? ''}'.trim();
         final yt = chatYoutubeId(url);
         final thumb = img.isNotEmpty ? img : (yt != null ? 'https://i.ytimg.com/vi/$yt/hqdefault.jpg' : '');
         return Container(
@@ -765,7 +679,9 @@ class ChatComposerLinkPreview extends StatelessWidget {
               child: SizedBox(
                 width: 44,
                 height: 44,
-                child: thumb.isEmpty
+                child: google != null
+                    ? ColoredBox(color: google.color, child: Icon(chatLinkProviderIcon(google.key), size: 20, color: Colors.white))
+                    : thumb.isEmpty
                     ? ColoredBox(color: cs.primary.withValues(alpha: 0.1), child: Icon(NxI.link2, size: 20, color: cs.primary))
                     : CachedNetworkImage(imageUrl: thumb, fit: BoxFit.cover, errorWidget: (_, _, _) => ColoredBox(color: cs.primary.withValues(alpha: 0.1), child: Icon(NxI.link2, size: 20, color: cs.primary))),
               ),
@@ -773,7 +689,7 @@ class ChatComposerLinkPreview extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text('${d['siteName'] ?? d['site_name'] ?? host}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+                Text(google != null ? '${google.label}${d['restricted'] == true ? ' · ${tr('ต้องมีสิทธิ์เข้าถึง')}' : ''}' : '${d['siteName'] ?? d['site_name'] ?? host}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
                 Text(
                   title.isNotEmpty ? title : (snap.connectionState == ConnectionState.done ? url : tr('กำลังโหลดตัวอย่างลิงก์…')),
                   maxLines: 1,
@@ -786,6 +702,148 @@ class ChatComposerLinkPreview extends StatelessWidget {
           ]),
         );
       },
+    );
+  }
+}
+
+// ---- Google file card -----------------------------------------------------------
+
+IconData chatLinkProviderIcon(String key) => switch (key) {
+      'gdoc' => NxI.linkDoc,
+      'gsheet' => NxI.linkSheet,
+      'gslide' => NxI.linkSlides,
+      'gform' => NxI.linkForm,
+      'gdrive_file' => NxI.linkDrive,
+      'gdrive_folder' => NxI.linkFolder,
+      'gmaps' => NxI.linkMap,
+      'gcal' => NxI.linkCalendar,
+      'gmeet' => NxI.linkMeet,
+      'gsite' => NxI.linkSite,
+      _ => NxI.link2,
+    };
+
+/// abc-defg-hij from a Meet link (null when the link has no meeting code).
+String? chatMeetCode(String url) {
+  final seg = Uri.tryParse(url)?.pathSegments.where((x) => x.isNotEmpty).firstOrNull ?? '';
+  return RegExp(r'^[a-z]{3,4}-[a-z]{3,4}-[a-z]{3,4}$', caseSensitive: false).hasMatch(seg) ? seg.toLowerCase() : null;
+}
+
+/// Name to show for a Google link when the file's own title is not readable.
+String chatGoogleFallbackTitle(LinkProvider p, String url) {
+  return switch (p.key) {
+    'gmeet' => tr('ประชุม Google Meet'),
+    'gdoc' => tr('เอกสาร Google Docs'),
+    'gsheet' => tr('สเปรดชีต Google Sheets'),
+    'gslide' => tr('งานนำเสนอ Google Slides'),
+    'gform' => tr('แบบฟอร์ม Google Forms'),
+    'gdrive_file' => tr('ไฟล์ใน Google Drive'),
+    'gdrive_folder' => tr('โฟลเดอร์ Google Drive'),
+    'gmaps' => tr('ตำแหน่งบน Google Maps'),
+    'gcal' => tr('กิจกรรม Google Calendar'),
+    'gsite' => tr('เว็บไซต์ Google Sites'),
+    _ => p.label,
+  };
+}
+
+/// Google Docs / Sheets / Slides / Forms / Drive / Maps / Meet …: the type's icon on its
+/// colour, the file name (or "Google Sheets spreadsheet"), and "Access needed" for a
+/// private file — the same card as the web's GoogleFileCard.
+class ChatGoogleFileCard extends StatelessWidget {
+  const ChatGoogleFileCard({super.key, required this.url, required this.provider, this.data = const {}});
+  final String url;
+  final LinkProvider provider;
+  final Map<String, dynamic> data;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final tone = provider.color;
+    final realTitle = '${data['title'] ?? ''}'.trim();
+    final restricted = data['restricted'] == true;
+    final desc = restricted ? '' : '${data['description'] ?? ''}'.trim();
+    final u = Uri.tryParse(url);
+    final host = (u?.host ?? '').replaceFirst(RegExp(r'^www\.'), '');
+    // a meeting is named by its code (meet.google.com/abc-defg-hij): on the second line, not glued to the title
+    final meet = provider.key == 'gmeet' ? chatMeetCode(url) : null;
+    final where = realTitle.isNotEmpty
+        ? provider.label
+        : provider.key == 'gmeet'
+            ? (meet != null ? '${tr('รหัส')} $meet' : 'meet.google.com')
+            : host;
+    final gid = '${data['sheet_gid'] ?? provider.sheetGid ?? ''}';
+    final sub = <InlineSpan>[
+      TextSpan(text: where, style: TextStyle(color: tone, fontWeight: FontWeight.w600)),
+      if (provider.key == 'gsheet' && gid.isNotEmpty && gid != '0') TextSpan(text: ' · ${tr('แท็บ')} gid $gid'),
+      if (!restricted && desc.isNotEmpty && desc != realTitle) TextSpan(text: ' · $desc'),
+    ];
+    return _Pressable(
+      onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).catchError((Object _) => false),
+      child: Container(
+        key: ValueKey('chat-gfile-${provider.key}'),
+        width: double.infinity,
+        constraints: const BoxConstraints(maxWidth: 340),
+        margin: const EdgeInsets.only(top: 6, bottom: 2),
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+        decoration: BoxDecoration(
+          color: _cardBg(context),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: dark ? 0.5 : 0.7)),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.25 : 0.05), blurRadius: 8, offset: const Offset(0, 2))],
+        ),
+        child: Row(children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: tone,
+              borderRadius: BorderRadius.circular(10),
+              border: Border(bottom: BorderSide(color: Colors.black.withValues(alpha: 0.12), width: 2)),
+            ),
+            child: Icon(chatLinkProviderIcon(provider.key), size: 20, color: Colors.white),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(
+                realTitle.isNotEmpty ? realTitle : chatGoogleFallbackTitle(provider, url),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.25),
+              ),
+              const SizedBox(height: 2),
+              Text.rich(TextSpan(children: sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+              // its own line, so "ต้องมีสิทธิ์เข้าถึง" is never cut off
+              if (restricted)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Row(key: const ValueKey('chat-gfile-restricted'), mainAxisSize: MainAxisSize.min, children: [
+                    Icon(NxI.lock, size: 11, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 3),
+                    Flexible(child: Text(tr('ต้องมีสิทธิ์เข้าถึง'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
+                  ]),
+                ),
+            ]),
+          ),
+          const SizedBox(width: 6),
+          // narrow card (bubble on a small phone): the icon alone leaves room for the name
+          Builder(builder: (context) {
+            final narrow = MediaQuery.sizeOf(context).width < 380;
+            return Container(
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 9, vertical: 5),
+              decoration: BoxDecoration(color: tone.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(99)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (!narrow) ...[
+                  Text(tr('เปิด'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tone)),
+                  const SizedBox(width: 3),
+                ],
+                Icon(NxI.arrowSquareOut, size: 13, color: tone),
+              ]),
+            );
+          }),
+        ]),
+      ),
     );
   }
 }
@@ -835,13 +893,16 @@ class _ChatLinkCardState extends State<ChatLinkCard> {
     final uri = Uri.tryParse(widget.url);
     final host = (uri?.host ?? widget.url).replaceFirst(RegExp(r'^www\.'), '');
     final yt = chatYoutubeId(widget.url);
-    final tone = yt != null ? const Color(0xFFEF4444) : _hostColor(host);
+    final tone = yt != null ? const Color(0xFFEF4444) : detectLinkProvider(widget.url)?.color ?? _hostColor(host);
     return FutureBuilder<Map<String, dynamic>>(
       future: _f,
       builder: (context, snap) {
         final d = snap.data ?? const <String, dynamic>{};
+        final provider = detectLinkProvider(widget.url);
+        if (provider != null && provider.google) return ChatGoogleFileCard(url: widget.url, provider: provider, data: d);
         final waiting = snap.connectionState != ConnectionState.done;
-        final site = '${d['siteName'] ?? d['site_name'] ?? ''}'.trim();
+        final site = '${d['siteName'] ?? d['site_name'] ?? provider?.label ?? ''}'.trim();
+        final favicon = '${d['favicon'] ?? ''}'.trim();
         final title = '${d['title'] ?? ''}'.trim();
         final desc = '${d['description'] ?? ''}'.trim();
         var img = '${d['image'] ?? ''}'.trim();
@@ -849,7 +910,19 @@ class _ChatLinkCardState extends State<ChatLinkCard> {
         final path = uri == null ? '' : '${uri.path == '/' ? '' : uri.path}${uri.hasQuery ? '?…' : ''}';
 
         final siteRow = Row(children: [
-          Icon(yt != null ? NxI.play : NxI.globe, size: 13, color: tone),
+          if (favicon.isNotEmpty && ChatLinkCard.debugImage == null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: CachedNetworkImage(
+                imageUrl: favicon,
+                width: 14,
+                height: 14,
+                fit: BoxFit.contain,
+                errorWidget: (_, _, _) => Icon(yt != null ? NxI.play : NxI.globe, size: 13, color: tone),
+              ),
+            )
+          else
+            Icon(yt != null ? NxI.play : NxI.globe, size: 13, color: tone),
           const SizedBox(width: 5),
           Expanded(child: Text(site.isNotEmpty ? site : host, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tone))),
         ]);
@@ -939,7 +1012,7 @@ class _ChatLinkCardState extends State<ChatLinkCard> {
             child: Container(
               key: ValueKey('chat-link-card-${waiting ? 'w' : 'd'}'),
               width: double.infinity,
-            constraints: const BoxConstraints(maxWidth: 268),
+              constraints: const BoxConstraints(maxWidth: 300),
               margin: const EdgeInsets.only(top: 6, bottom: 2),
               decoration: BoxDecoration(
                 color: _cardBg(context),

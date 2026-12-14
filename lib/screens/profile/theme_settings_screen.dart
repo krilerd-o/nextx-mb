@@ -62,6 +62,7 @@ class ThemeSettingsScreen extends StatelessWidget {
       roles: config.shellConfig?.roles ?? const ['general'],
       custom: config.shellConfig?.tabs,
       allowed: (keys) => MenuAccess.any(session, keys),
+      session: session,
     );
     var i = 0;
     return ProfileSubPage(
@@ -237,7 +238,7 @@ class ThemeSettingsScreen extends StatelessWidget {
                 key: ValueKey('theme-ui-scale'),
                 icon: NxI.monitorSmartphone,
                 tint: Color(0xFF22C55E),
-                title: 'ขนาดหน้าจอ',
+                title: 'ขนาดจอ',
                 subtitle: 'ตัวอักษร ปุ่ม และไอคอนทั้งแอป',
                 below: NxUiScaleControl(),
               ),

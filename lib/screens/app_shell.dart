@@ -20,18 +20,20 @@ import '../widgets/nx_back_handler.dart';
 import '../widgets/nx_icons.dart';
 import '../widgets/nx_invite_prompt.dart';
 import '../widgets/nx_tab_nav.dart';
+import '../widgets/nx_shell_bar_override.dart';
 import '../core/shell_tabs.dart';
 import '../core/nx_page_route.dart';
 import 'ai/assistant/ai_assistant_screen.dart';
 import 'auth/qr_login_scan_screen.dart';
 import 'approvals/approvals_screen.dart';
 import 'calendar/calendar_home_screen.dart';
-import 'camp/camp_home_screen.dart';
+import 'camp/camp_shell.dart';
 import 'chat/chat_home_screen.dart';
 import 'omni/omni_inbox_screen.dart';
 import 'commerce/commerce_home_screen.dart';
 import 'crm/crm_home_screen.dart';
 import 'crm/entity_list_screen.dart';
+import 'menu_item_tab_screen.dart';
 import 'dashboard/mobile_dashboard_screen.dart';
 import 'files/files_home_screen.dart';
 import 'hr/hr_home_screen.dart';
@@ -68,7 +70,7 @@ Widget shellTabScreen(String id) {
     case 'chat':
       return const ChatHomeScreen();
     case 'camp':
-      return const CampHomeScreen();
+      return const CampShellScreen();
     case 'omni':
       return const OmniInboxScreen();
     case 'mail':
@@ -92,6 +94,8 @@ Widget shellTabScreen(String id) {
     case 'notifications':
       return const NotificationCenterScreen();
     default:
+      final def = id.startsWith(kMenuItemTabPrefix) ? shellTabById(id) : null;
+      if (def != null) return MenuItemTabScreen(def: def);
       return const ModuleHubScreen();
   }
 }
@@ -215,6 +219,8 @@ class _AppShellState extends State<AppShell> {
           onSelect: (i) {
             // A new tab starts with its tools and the bar showing.
             NxChromeBus.reset();
+            // Choosing a tab that has its own bar (Camp) brings that bar back.
+            NxShellBarOverride.instance.showTabBar(ids[i]);
             setState(() => _current = ids[i]);
             config.setLastTab(ids[i]);
           },
@@ -278,7 +284,25 @@ class _AppShellState extends State<AppShell> {
         // Its layout height stays, so pages don't jump.
         bottomNavigationBar: ListenableBuilder(
           listenable: Listenable.merge([NxChromeBus.hidden, NxChromeBus.dragging]),
-          child: nav,
+          // A tab with its own bar (Camp) shows it in place of the app bar.
+          child: ListenableBuilder(
+            listenable: NxShellBarOverride.instance,
+            builder: (context, _) {
+              final own = NxShellBarOverride.instance.barFor(_current);
+              return AnimatedSwitcher(
+                duration: NxMotion.duration(context, 320),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(position: Tween(begin: const Offset(0, 0.35), end: Offset.zero).animate(a), child: child),
+                ),
+                child: own == null
+                    ? KeyedSubtree(key: const ValueKey('shell-app-bar'), child: nav)
+                    : KeyedSubtree(key: ValueKey('shell-own-bar-$_current'), child: Builder(builder: own)),
+              );
+            },
+          ),
           builder: (context, child) {
             final away = NxChromeBus.hidden.value || NxChromeBus.dragging.value;
             return IgnorePointer(

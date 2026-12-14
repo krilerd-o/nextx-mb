@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_config.dart';
+import '../../core/camp_doc.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_merge.dart';
 import '../../core/entity_display.dart';
@@ -33,6 +34,10 @@ import 'room/chat_room_info_screen.dart';
 import 'room/chat_task_sheet.dart';
 import 'room/chat_v4.dart';
 import 'chat_search_screen.dart';
+import '../camp/camp_customer.dart';
+import '../camp/camp_canvas.dart' show CampCanvasScreen, campCanvasInternalLink, campCanvasSubtitle;
+import 'room/camp_composer_sheets.dart' show CampPickItem;
+import '../camp/camp_sheets.dart' show showCampStatusSheet;
 import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
 
 /// A chat room (or one thread when [threadRoot] is set): Slack/LINE-like bubbles for every message type,
@@ -74,8 +79,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _sending = false;
   Map<String, dynamic>? _editing;
   Map<String, dynamic>? _replyTo;
+
+  /// Choosing messages to open a case from (Camp, like the web selection bar).
+  bool _selecting = false;
+  List<String> _sel = const [];
   String? _highlight;
   late Map<String, dynamic> _room = {...widget.room};
+  // can_manage: room admin / creator / business owner-admin / superadmin (channels only — server decides)
+  bool get _canManage => _room['can_manage'] == true;
+  // superadmin reading a channel they have not joined: read + manage, join to post
+  bool get _overseen => _room['overseen'] == true;
+  bool _joining = false;
 
   /// Sends in flight / failed (shown at the bottom with a retry), by local id.
   final List<Map<String, dynamic>> _pending = [];
@@ -128,6 +142,56 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return null;
   }
   bool get _v4 => chatV4Of(context);
+  bool get _canCase => widget.sourceUi == 'camp' && !_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.caseKey);
+
+  void _startSelect(Map<String, dynamic> m) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selecting = true;
+      _replyTo = null;
+      _editing = null;
+      _sel = campSelectableMessage(m) ? ['${m['id']}'] : const [];
+    });
+  }
+
+  void _exitSelect() => setState(() {
+        _selecting = false;
+        _sel = const [];
+      });
+
+  void _toggleSel(Map<String, dynamic> m) {
+    if (!campSelectableMessage(m)) return;
+    final id = '${m['id']}';
+    if (!_sel.contains(id) && _sel.length >= kCampMaxSelectedMessages) {
+      _snack('เลือกได้สูงสุด $kCampMaxSelectedMessages ข้อความ');
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() => _sel = _sel.contains(id) ? [for (final x in _sel) if (x != id) x] : [..._sel, id]);
+  }
+
+  Future<void> _caseFromSelection() async {
+    final picked = {..._sel};
+    final list = [for (final m in _messages) if (picked.contains('${m['id']}') && campSelectableMessage(m)) m];
+    if (list.isEmpty) return;
+    final made = await openCampCaseCreate(context, room: _room, messages: list, nameOf: (m) => _memberName('${m['user_id']}') ?? chatSenderName(m));
+    if (made != null && mounted) _exitSelect();
+  }
+
+  /// "ชื่อ: ข้อความ" per chosen message, like the web's copy.
+  Future<void> _copySelection() async {
+    final picked = {..._sel};
+    final text = [
+      for (final m in _messages)
+        if (picked.contains('${m['id']}')) '${_memberName('${m['user_id']}') ?? chatSenderName(m)}: ${campCasePlain(m)}',
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('คัดลอก ${picked.length} ข้อความแล้ว'))));
+    _exitSelect();
+  }
+
+  Future<void> _openCustomer() => nxPush<void>(context, CampCustomerScreen(room: _room, onChanged: (r) => setState(() => _room = {..._room, ...r})));
   String? get _threadId => widget.threadRoot?['id']?.toString();
 
   @override
@@ -155,6 +219,32 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _api.getChatRoomMembers(_id).then((m) {
       if (mounted) setState(() => _members = m);
     }).catchError((Object _) {});
+    if (!_isThread && !chatRoomIsDm(_room)) unawaited(_loadRoomDetail());
+  }
+
+  /// `can_manage` + `overseen` from GET /rooms/:id (the list row may be older or missing them).
+  Future<void> _loadRoomDetail() async {
+    try {
+      final r = await _api.getChatRoomDetail(_id);
+      if (!mounted || r.isEmpty) return;
+      setState(() => _room = {..._room, 'can_manage': r['can_manage'] == true, 'overseen': r['overseen'] == true});
+    } catch (_) {}
+  }
+
+  Future<void> _joinOverseen() async {
+    setState(() => _joining = true);
+    try {
+      await _api.joinChatChannel(_id);
+      if (!mounted) return;
+      setState(() => _room = {..._room, 'overseen': false, 'my_role': 'member'});
+      _api.getChatRoomMembers(_id).then((m) {
+        if (mounted) setState(() => _members = m);
+      }).catchError((Object _) {});
+    } catch (e) {
+      _snack(formatApiError(e));
+    } finally {
+      if (mounted) setState(() => _joining = false);
+    }
   }
 
   @override
@@ -234,6 +324,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       case 'user_stopped_typing':
         final uid = e.data['user_id']?.toString();
         if (uid != null && _typing.containsKey(uid)) setState(() => _typing.remove(uid));
+      case 'room_cleared':
+        // cleared here or on another device / by a room admin → empty now, then load what is left
+        if (e.roomId != _id) return;
+        setState(() {
+          _messages = const [];
+          _hasOlder = false;
+        });
+        _load(focus: false);
     }
   }
 
@@ -518,6 +616,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   // ---- send ---------------------------------------------------------------
 
+  /// `@name` picks (plain composer) and `@[id:name]` chips (rich composer) → body + mention ids.
+  ({String body, List<int> ids}) _encodeMentions(String text, Map<String, String> mentions) {
+    final enc = chatEncodeMentions(text, mentions);
+    return (body: enc.body, ids: {...enc.ids, ...campMentionIdsOf(enc.body)}.toList());
+  }
+
+  /// Web addMissingMembers: someone mentioned from outside the room is added before sending.
+  Future<void> _addMentionedToRoom(List<int> ids) async {
+    if (chatRoomIsDm(_room) || _members.isEmpty) return;
+    final inRoom = {for (final m in _members) '${m['user_id']}'};
+    final add = [for (final id in ids) if (!inRoom.contains('$id') && '$id' != _me) '$id'];
+    if (add.isEmpty) return;
+    for (final uid in add) {
+      try {
+        await _api.addChatRoomMember(_id, uid);
+      } catch (_) {}
+    }
+    try {
+      final m = await _api.getChatRoomMembers(_id);
+      if (mounted) setState(() => _members = m);
+    } catch (_) {}
+  }
+
   Future<void> _send(String text, Map<String, String> mentions, {List<Map<String, dynamic>>? attachments}) async {
     if (text.trim().isEmpty && (attachments == null || attachments.isEmpty)) return;
     setState(() => _sending = true);
@@ -535,7 +656,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _noMarkRead = false;
         if (_hasNewer) await _toLatest();
         if (!mounted) return;
-        final enc = chatEncodeMentions(text, mentions);
+        final enc = _encodeMentions(text, mentions);
+        await _addMentionedToRoom(enc.ids);
+        if (!mounted) return;
         final reply = _replyTo;
         // Shows at once (clock); the server copy replaces it. On failure it
         // stays with "ส่งไม่สำเร็จ · ลองใหม่" instead of losing the text.
@@ -692,7 +815,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<bool> _schedule(String text, Map<String, String> mentions) async {
     final at = await showChatWhenSheet(context, title: 'ตั้งเวลาส่ง', subtitle: text);
     if (at == null || !mounted) return false;
-    final enc = chatEncodeMentions(text, mentions);
+    final enc = _encodeMentions(text, mentions);
+    await _addMentionedToRoom(enc.ids);
     try {
       await _api.scheduleChatMessage(
         _id,
@@ -720,10 +844,145 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     unawaited(_refreshLatest());
   }
 
-  Future<void> _slash(ChatSlashCommand c) async {
-    final msg = await showChatSlashForm(context, c);
-    if (msg == null || !mounted) return;
-    await _send(msg, const {});
+  /// Runs a `/` command like the web (`useCampCommands`). false = keep the typed text (usage / error).
+  Future<bool> _slash(ChatSlashCommand c, String args) async {
+    final dm = chatRoomIsDm(_room);
+    bool usage() {
+      _snack('ใช้แบบนี้: ${c.example}');
+      return false;
+    }
+
+    if (c.channelOnly && dm) {
+      _snack('ใช้ได้เฉพาะในแชนแนล');
+      return false;
+    }
+    final reply = _replyTo;
+    try {
+      switch (c.key) {
+        case 'work':
+          final base = context.read<AppConfig>().apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+          final page = widget.sourceUi == 'camp' ? 'camp' : 'community-chat';
+          final msg = reply ?? {'id': null, 'room_id': _id, 'user_id': _me, 'body': args, 'created_at': DateTime.now().toUtc().toIso8601String()};
+          final done = await showChatCreateTaskSheet(context, room: _room, message: msg, messageLink: reply == null ? '' : '$base/$page?room=$_id&mid=${reply['id']}', sourceUi: widget.sourceUi);
+          if (done != null && mounted) {
+            _snack(done.key.startsWith('#') ? 'สร้างงานแล้ว' : 'สร้างงาน ${done.key} แล้ว');
+            if (done.replied) _refreshLatest();
+          }
+          return true;
+        case 'remind':
+          final w = chatParseWhen(args);
+          if (w == null || (w.rest.isEmpty && reply == null)) return usage();
+          if (reply != null) {
+            await _api.remindChatMessage(_id, '${reply['id']}', w.at, note: w.rest);
+            setState(() => _replyTo = null);
+          } else {
+            await _api.remindChatNote(_id, w.at, w.rest);
+          }
+          _snack('จะเตือน ${chatWhenLabel(w.at)}');
+          return true;
+        case 'schedule':
+          final w = chatParseWhen(args);
+          if (w == null || w.rest.isEmpty) return usage();
+          await _api.scheduleChatMessage(_id, w.rest, w.at, threadRootId: _threadId, sourceUi: widget.sourceUi);
+          _snack('ตั้งเวลาส่ง ${chatWhenLabel(w.at)}');
+          unawaited(_loadScheduledCount());
+          return true;
+        case 'summary':
+          if (!MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi)) {
+            _snack('แพ็กเกจนี้ยังไม่มี AI สรุปแชท');
+            return true;
+          }
+          await showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(_room));
+          return true;
+        case 'canvas':
+          await nxPush<void>(context, CampCanvasScreen(room: _room));
+          return true;
+        case 'invite':
+          final ids = chatMentionIdsIn(args).where((x) => x != _me).toList();
+          if (ids.isEmpty) {
+            await _openInfo();
+            return true;
+          }
+          final added = await _api.bulkAddChatMembers(_id, ids);
+          _snack(added > 0 ? 'เพิ่ม $added คนเข้าห้องแล้ว' : 'ทุกคนอยู่ในห้องแล้ว');
+          unawaited(_api.getChatRoomMembers(_id).then((m) {
+            if (mounted) setState(() => _members = m);
+          }).catchError((Object _) {}));
+          return true;
+        case 'topic':
+          await _api.updateChatRoom(_id, {'topic': args});
+          if (mounted) setState(() => _room = {..._room, 'topic': args});
+          _snack(args.isEmpty ? 'ล้างหัวข้อแล้ว' : 'ตั้งหัวข้อแล้ว');
+          return true;
+        case 'mute':
+          final muted = _room['muted'] == true;
+          await _api.setChatRoomPrefs(_id, muted: !muted);
+          if (mounted) setState(() => _room = {..._room, 'muted': !muted});
+          _snack(muted ? 'เปิดการแจ้งเตือนแล้ว' : 'ปิดการแจ้งเตือนห้องนี้แล้ว');
+          return true;
+        case 'leave':
+          if (_room['is_general'] == true || _room['is_general'] == 1) {
+            _snack('ออกจากห้องทั่วไปไม่ได้');
+            return true;
+          }
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(tr('ออกจากห้อง')),
+              content: Text(tr('ออกจาก #${chatRoomTitle(_room)}? เข้าใหม่ได้ถ้าเป็นห้องสาธารณะหรือมีคนเชิญ')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
+                FilledButton(
+                  key: const ValueKey('chat-leave-confirm'),
+                  style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(tr('ออกจากห้อง')),
+                ),
+              ],
+            ),
+          );
+          if (ok != true || !mounted) return true;
+          await _api.leaveChatRoom(_id);
+          _snack('ออกจากห้องแล้ว');
+          if (mounted && !widget.embedded) Navigator.of(context).maybePop();
+          return true;
+        case 'status':
+          if (args.isEmpty) {
+            await showCampStatusSheet(context);
+            return true;
+          }
+          final st = chatSplitStatus(args);
+          await ChatPresence.instance.patchMine(_api, _me ?? '', {
+            'status_emoji': st.emoji ?? '💬',
+            'status_message': st.text.isEmpty ? null : st.text,
+            'status_expires_at': null,
+          });
+          _snack('ตั้งสถานะแล้ว');
+          return true;
+        case 'search':
+          await nxPush<void>(
+            context,
+            ChatSearchScreen(rooms: [_room], roomId: _id, initialQuery: args, onOpenRoom: (ctx, room, mid) {
+              Navigator.of(ctx).pop();
+              if (mid != null) _jumpToLoaded(mid);
+            }),
+          );
+          return true;
+        case 'shrug':
+          await _send('${args.isEmpty ? '' : '$args '}${r'¯\_(ツ)_/¯'}', const {});
+          return true;
+      }
+      if (c.isCreate) {
+        if (!mounted) return false;
+        final msg = await showChatSlashForm(context, c, initial: args);
+        if (msg != null && mounted) await _send(msg, const {});
+        return true;
+      }
+      return false;
+    } catch (e) {
+      _snack(formatApiError(e));
+      return false;
+    }
   }
 
   // Kept so the composer can sync its last draft while the room is closing.
@@ -763,7 +1022,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (m['deleted_at'] != null) return;
     final mine = isOwnChatMessage(m, _me);
     final text = chatPlainText(m['body']?.toString());
-    final action = await showChatMessageActions(context, mine: mine, pinned: _isPinned(m), hasText: text.isNotEmpty, canThread: !_isThread, canRemind: _v4, canMarkUnread: !_isThread && !mine, canCreateTask: true);
+    final hasPreview = m['unfurl_hidden'] != true && chatLinks('${m['body'] ?? ''}').isNotEmpty;
+    final action = await showChatMessageActions(
+      context,
+      mine: mine,
+      pinned: _isPinned(m),
+      hasText: text.isNotEmpty,
+      canThread: !_isThread,
+      canRemind: _v4,
+      canMarkUnread: !_isThread && !mine,
+      canCreateTask: true,
+      canReaders: mine && _members.isNotEmpty,
+      canHideUnfurl: mine && hasPreview,
+      canCreateCase: _canCase,
+      // not inside my own notes room
+      canSaveSelf: !chatRoomIsSelfDm(_room, _me),
+      canDeleteOthers: _canManage && !chatRoomIsDm(_room),
+    );
     if (action == null || !mounted) return;
     final id = '${m['id']}';
     switch (action) {
@@ -790,6 +1065,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           case ChatActionKind.forward:
             final n = await showChatForwardSheet(context, fromRoomId: _id, message: m);
             if (n != null) _snack('ส่งต่อแล้ว $n ห้อง');
+          case ChatActionKind.saveSelf:
+            // one tap: forward into my self-DM ("บันทึกถึงตัวเอง"); the server finds or creates it
+            try {
+              final self = await _api.createChatDm(_me ?? '');
+              final selfId = '${self['id'] ?? (self['room'] is Map ? (self['room'] as Map)['id'] : null) ?? ''}';
+              if (selfId.isEmpty) throw StateError('no self room');
+              await _api.forwardChatMessage(_id, id, [selfId]);
+              _snack('บันทึกถึงตัวเองแล้ว');
+            } catch (_) {
+              _snack('บันทึกถึงตัวเองไม่สำเร็จ');
+            }
           case ChatActionKind.createTask:
             final base = context.read<AppConfig>().apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
             final page = widget.sourceUi == 'camp' ? 'camp' : 'community-chat';
@@ -797,6 +1083,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             if (done == null || !mounted) return;
             _snack(done.key.startsWith('#') ? 'สร้างงานแล้ว' : 'สร้างงาน ${done.key} แล้ว');
             if (done.replied) _refreshLatest();
+          case ChatActionKind.createCase:
+            _startSelect(m);
           case ChatActionKind.pin || ChatActionKind.unpin:
             try {
               await _api.setChatPin(_id, id, pinned: kind == ChatActionKind.pin);
@@ -814,6 +1102,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }
           case ChatActionKind.remind:
             await chatRemindMe(context, _api, _id, m);
+          case ChatActionKind.readers:
+            await _showReaders(m);
+          case ChatActionKind.hideUnfurl:
+            await _hideUnfurl(m);
           case ChatActionKind.markUnread:
             try {
               final st = await _api.markChatUnread(_id, id);
@@ -828,8 +1120,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               _editing = m;
               _replyTo = null;
             });
-            _controller.text = text;
-            _controller.selection = TextSelection.collapsed(offset: text.length);
+            // the rich editor loads the stored mrkdwn (formatting, @[id:name] chips);
+            // old HTML bodies are edited as plain text
+            final raw = '${m['body'] ?? ''}';
+            final editText = RegExp(r'<(p|div|br|span|strong|em|b|i|a|ul|ol|li)\b', caseSensitive: false).hasMatch(raw) ? text : raw;
+            _controller.text = editText;
+            _controller.selection = TextSelection.collapsed(offset: editText.length);
           case ChatActionKind.delete:
             if (!await confirmChatDelete(context)) return;
             try {
@@ -948,8 +1244,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (mounted) await _jumpTo(id);
   }
 
-  Future<void> _showReaders() async {
-    final last = _messages.lastWhere((m) => isOwnChatMessage(m, _me), orElse: () => const {});
+  /// Remove the link preview under my message (optimistic, undone on error).
+  Future<void> _hideUnfurl(Map<String, dynamic> m) async {
+    final id = '${m['id']}';
+    void set(bool v) => setState(() => _messages = [for (final x in _messages) '${x['id']}' == id ? {...x, 'unfurl_hidden': v} : x]);
+    set(true);
+    try {
+      await _api.hideChatUnfurl(_id, id);
+    } catch (e) {
+      if (!mounted) return;
+      set(false);
+      _snack(formatApiError(e));
+    }
+  }
+
+  /// Who read [message] (default: my last message): its readers and readers of anything after it.
+  Future<void> _showReaders([Map<String, dynamic>? message]) async {
+    final last = message ?? _messages.lastWhere((m) => isOwnChatMessage(m, _me), orElse: () => const {});
     final ids = <String>{...?_readers['${last['id']}']}..remove(_me);
     // Anyone who read a later message also read this one.
     var after = false;
@@ -975,14 +1286,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               for (final id in ids)
                 ListTile(
                   key: ValueKey('chat-reader-$id'),
-                  leading: NxAvatar(label: byId[id] == null ? id : chatSenderName(byId[id]!), size: 34),
+                  leading: NxAvatar(label: byId[id] == null ? id : chatSenderName(byId[id]!), size: 34, imageUrl: nxPhotoOf(byId[id], id: id)),
                   title: Text(byId[id] == null ? tr('สมาชิก #$id') : chatSenderName(byId[id]!)),
                   trailing: Icon(NxI.checks, color: theme.colorScheme.primary, size: 18),
                 ),
               if (unread.isNotEmpty && !chatRoomIsDm(_room)) ...[
                 Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Text(tr('ยังไม่อ่าน ${unread.length} คน'), style: theme.textTheme.titleSmall)),
                 for (final m in unread)
-                  ListTile(leading: NxAvatar(label: chatSenderName(m), size: 34), title: Text(chatSenderName(m)), trailing: Icon(NxI.check, size: 18, color: theme.colorScheme.onSurfaceVariant)),
+                  ListTile(leading: NxAvatar(label: chatSenderName(m), size: 34, imageUrl: nxPhotoOf(m)), title: Text(chatSenderName(m)), trailing: Icon(NxI.check, size: 18, color: theme.colorScheme.onSurfaceVariant)),
               ],
             ]),
           ),
@@ -1063,7 +1374,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final typingNames = _typing.values.toSet().toList();
-    final title = _isThread ? tr('เธรด') : chatRoomTitle(_room);
+    final title = _isThread ? tr('เธรด') : chatRoomIsSelfDm(_room, _me) ? '${chatRoomTitle(_room)} ${tr('(คุณ)')}' : chatRoomTitle(_room);
     final sub = typingNames.isNotEmpty
         ? '${typingNames.join(', ')} ${tr('กำลังพิมพ์…')}'
         : _isThread
@@ -1106,6 +1417,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }),
           ),
         ),
+        if (_canCase && !chatRoomIsDm(_room))
+          IconButton(key: const ValueKey('chat-customer'), tooltip: tr('ลูกค้าและเคส'), icon: const Icon(NxI.briefcase), onPressed: _openCustomer),
         if (!_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi))
           IconButton(
             key: const ValueKey('chat-ai-summary'),
@@ -1113,12 +1426,68 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             icon: const Icon(NxI.sparkle, color: Color(0xFF7C3AED)),
             onPressed: () => showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(_room)),
           ),
-        if (!_isThread && ChatCallHooks.available) ...[
+        if (!_isThread && ChatCallHooks.available && !chatRoomIsSelfDm(_room, _me)) ...[
           IconButton(key: const ValueKey('chat-call-voice'), tooltip: tr('โทรด้วยเสียง'), icon: const Icon(NxI.phone), onPressed: () => _call(false)),
           IconButton(key: const ValueKey('chat-call-video'), tooltip: tr('วิดีโอคอล'), icon: const Icon(NxI.videoCamera), onPressed: () => _call(true)),
         ],
       ],
     );
+  }
+
+  /// While choosing messages: a tick on the left, tap anywhere on the row toggles it.
+  Widget _selectable(Map<String, dynamic> m, Widget bubble) {
+    if (!_selecting) return bubble;
+    final cs = Theme.of(context).colorScheme;
+    final ok = campSelectableMessage(m);
+    final on = _sel.contains('${m['id']}');
+    return GestureDetector(
+      key: ValueKey('camp-sel-${m['id']}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: ok ? () => _toggleSel(m) : null,
+      child: Container(
+        color: on ? cs.primary.withValues(alpha: 0.08) : null,
+        child: Row(children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Icon(on ? NxI.checkCircleFill : NxI.circle, size: 22, color: !ok ? cs.outlineVariant : on ? cs.primary : cs.outline),
+          ),
+          Expanded(child: IgnorePointer(child: bubble)),
+        ]),
+      ),
+    );
+  }
+
+  /// "+" › Canvas ล่าสุด (mine, newest first).
+  Future<List<CampPickItem>> _recentCanvases() async {
+    final base = context.read<AppConfig>().apiBaseUrl;
+    final list = await _api.listMyCanvases();
+    return [
+      for (final c in list.take(20))
+        CampPickItem(
+          id: '${c['id']}',
+          title: '${c['title'] ?? ''}'.trim().isEmpty ? tr('Canvas ไม่มีชื่อ') : '${c['title']}',
+          sub: campCanvasSubtitle(c),
+          link: campCanvasInternalLink(base, c['id']),
+          icon: NxI.notePencil,
+        ),
+    ];
+  }
+
+  /// "+" › ไฟล์ล่าสุด of this room: a link to the message that holds the file.
+  Future<List<CampPickItem>> _recentFiles() async {
+    final base = context.read<AppConfig>().apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+    final list = await _api.getChatRoomFiles(_id);
+    return [
+      for (final f in list.take(30))
+        if ((f['message_id'] ?? f['id']) != null)
+          CampPickItem(
+            id: '${f['id'] ?? f['message_id']}',
+            title: '${f['file_name'] ?? tr('ไฟล์')}',
+            sub: chatRoomTime(f['created_at']),
+            link: '$base/camp?room=$_id&mid=${f['message_id'] ?? f['id']}',
+            icon: chatAttachmentKind(f['mime_type']?.toString(), f['file_name']?.toString()) == 'image' ? NxI.images : NxI.file,
+          ),
+    ];
   }
 
   @override
@@ -1233,7 +1602,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               child: InkWell(
                 key: const ValueKey('chat-read-receipt'),
                 borderRadius: BorderRadius.circular(8),
-                onTap: _members.isEmpty ? null : _showReaders,
+                onTap: _members.isEmpty ? null : () => _showReaders(),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(seen == 0 ? NxI.check : NxI.checks, size: 14, color: seen == 0 ? cs.onSurfaceVariant : cs.primary),
                 const SizedBox(width: 3),
@@ -1258,7 +1627,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           final replyId = m['reply_to_id']?.toString();
           return KeyedSubtree(
             key: key,
-            child: ChatMessageBubble(
+            child: _selectable(m, ChatMessageBubble(
               message: m,
               me: _me,
               showName: row.showName,
@@ -1268,6 +1637,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               flat: _flat,
               nameOf: _memberName,
               onAddReaction: () => _onLongPress(m),
+              onHideUnfurl: () => _hideUnfurl(m),
               replyFallback: replyId == null ? null : byId[replyId],
               onLongPress: () => _onLongPress(m),
               onReply: () => setState(() {
@@ -1275,13 +1645,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 _editing = null;
               }),
               onJumpTo: _jumpTo,
+              onOpenForwardSource: (f) {
+                final rid = strId(f['room_id']);
+                final mid = '${f['message_id']}';
+                if (rid == _id) {
+                  _jumpTo(mid);
+                } else {
+                  nxPush<void>(context, ChatRoomScreen(room: {'id': f['room_id'], 'name': f['room_name'], 'room_type': f['room_type'] ?? 'channel'}, focusMessageId: mid, sourceUi: widget.sourceUi));
+                }
+              },
               onReact: (e) => _react(m, e),
               onOpenThread: () async {
                 setState(() => _messages = clearChatThreadUnread(_messages, '${m['id']}'));
                 await nxPush<void>(context, ChatRoomScreen(room: _room, threadRoot: m, sourceUi: widget.sourceUi));
                 _refreshLatest();
               },
-            ),
+            )),
           );
       }
     }
@@ -1326,9 +1705,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               : _messages.isEmpty
                   ? Center(
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(NxI.chatCircle, size: 48, color: cs.onSurfaceVariant),
+                        Icon(chatRoomIsSelfDm(_room, _me) ? NxI.notePencil : NxI.chatCircle, size: 48, color: cs.onSurfaceVariant),
                         const SizedBox(height: 8),
-                        Text(tr('เริ่มบทสนทนาได้เลย'), style: theme.textTheme.bodyLarge),
+                        if (chatRoomIsSelfDm(_room, _me))
+                          Padding(
+                            key: const ValueKey('chat-self-dm-intro'),
+                            padding: const EdgeInsets.symmetric(horizontal: 32),
+                            child: Text(tr('นี่คือพื้นที่ของคุณ ร่างข้อความ จดโน้ต เก็บลิงก์และไฟล์ไว้ที่นี่ได้ — มีแค่คุณที่เห็น'), textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
+                          )
+                        else
+                          Text(tr('เริ่มบทสนทนาได้เลย'), style: theme.textTheme.bodyLarge),
                       ]),
                     )
                   // Reversed + lazy: opens at the newest message without laying out the
@@ -1439,6 +1825,43 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               Expanded(child: Text(tr(_uploading!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium)),
             ]),
           ),
+        if (_selecting)
+          CampSelectionBar(count: _sel.length, onClose: _exitSelect, onCreate: _caseFromSelection, onCopy: _copySelection)
+        else if (_overseen && !_isThread && _room['archived_at'] == null)
+          SafeArea(
+            top: false,
+            child: Container(
+              key: const ValueKey('chat-overseen'),
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                Icon(NxI.eye, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 10),
+                Expanded(child: Text(tr('คุณกำลังดูในฐานะ Super Admin · เข้าร่วมเพื่อพิมพ์'), style: TextStyle(color: theme.colorScheme.onSurfaceVariant))),
+                const SizedBox(width: 8),
+                FilledButton(key: const ValueKey('chat-overseen-join'), onPressed: _joining ? null : _joinOverseen, child: Text(tr('เข้าร่วม'))),
+              ]),
+            ),
+          )
+        else if (_room['archived_at'] != null && !_isThread)
+          SafeArea(
+            top: false,
+            child: Container(
+              key: const ValueKey('chat-archived'),
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                Icon(NxI.archive, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 10),
+                Expanded(child: Text(tr('ห้องนี้ถูกเก็บถาวรแล้ว อ่านได้อย่างเดียว'), style: TextStyle(color: theme.colorScheme.onSurfaceVariant))),
+              ]),
+            ),
+          )
+        else ...[
         if (_isThread)
           ChatAlsoSendToggle(
             value: _alsoToChannel,
@@ -1447,7 +1870,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ),
         ChatComposer(
           controller: _controller,
-          hintText: _isThread ? 'ตอบกลับในเธรด…' : null,
+          hintText: _isThread ? 'ตอบกลับในเธรด…' : chatRoomIsSelfDm(_room, _me) ? 'จดบันทึกถึงตัวเอง…' : (chatRoomIsDm(_room) ? 'ข้อความถึง ${chatRoomTitle(_room)}' : 'ข้อความถึง #${chatRoomTitle(_room)}'),
           draftKey: 'chat_draft_${context.read<AppConfig>().businessScope}_$_id${_threadId == null ? '' : '_t$_threadId'}',
           members: [for (final m in _members) if ('${m['user_id']}' != _me) m],
           sending: _sending,
@@ -1463,9 +1886,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           onVoice: (file, _) => _sendFiles([file]),
           onSchedule: _v4 ? _schedule : null,
           onSlash: _v4 ? _slash : null,
+          isDm: chatRoomIsDm(_room),
           onDraftChanged: _v4 ? _syncDraft : null,
           remoteDraft: _v4 ? _remoteDraft : null,
+          richText: true,
+          recentCanvases: _v4 ? _recentCanvases : null,
+          recentFiles: _v4 ? _recentFiles : null,
+          broadcasts: !chatRoomIsDm(_room) && _room['room_type']?.toString() != 'mpim',
+          searchUsers: (q) => _api.getUsers(q: q, limit: 20),
+          selfId: _me,
         ),
+        ],
       ]),
     );
   }

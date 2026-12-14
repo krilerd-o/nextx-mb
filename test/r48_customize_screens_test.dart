@@ -47,7 +47,7 @@ Set<String> _keysWithPrefix(String prefix) => {
 
 Future<AppConfig> _pumpTabs(WidgetTester tester, SessionState session, {List<String> roles = const ['sales'], bool fromSettings = false}) async {
   SharedPreferences.setMockInitialValues({});
-  tester.view.physicalSize = const Size(430, 2000);
+  tester.view.physicalSize = const Size(430, 6000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final config = AppConfig();
@@ -177,7 +177,10 @@ void main() {
       expect(opts, isNot(contains('jobs')));
 
       await _pumpTabs(tester, _s(const [], superadmin: true), roles: ['sales']);
-      expect(_keysWithPrefix('tab-option-'), {for (final d in shellTabCatalog) d.id});
+      // Superadmin: every built-in tab and every เมนู page item (e.g. ใบสั่งงาน).
+      final all = _keysWithPrefix('tab-option-');
+      expect(all, containsAll({for (final d in shellTabCatalog) d.id}));
+      expect(all, containsAll(['menu:job', 'menu:account', 'menu:deal', 'menu:inspection']));
     });
 
     testWidgets('a saved tab without permission is dropped and does not count toward 4', (tester) async {

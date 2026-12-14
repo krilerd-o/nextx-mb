@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_theme.dart';
+import '../../core/ai_switch.dart';
 import '../../core/app_config.dart';
 import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
@@ -103,7 +104,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   // Unknown (not loaded / old server) = shown; the server still checks.
   static final Map<String, ({DateTime at, Map<String, dynamic> flags})> _aiFlags = {};
   Map<String, dynamic>? _ai;
-  bool _aiOn(String key) => _ai == null || _ai![key] != false;
+  bool _aiOn(String key) => aiOnNow(context) && (_ai == null || _ai![key] != false);
 
   // teammates in this chat (collision guard): user id → who / what / when
   final Map<String, ({String name, String state, DateTime at})> _presence = {};

@@ -113,7 +113,8 @@ class ChatImageGrid extends StatelessWidget {
       body = SizedBox(
         width: w * 2 + gap,
         child: Wrap(spacing: gap, runSpacing: gap, children: [
-          for (var i = 0; i < 4; i++) tile(i, w: w, h: w, extra: i == 3 ? images.length - 4 : 0),
+          // "+N" counts the 4th tile too (8 images → 3 + "+5"), like the web
+          for (var i = 0; i < 4; i++) tile(i, w: w, h: w, extra: i == 3 && images.length > 4 ? images.length - 3 : 0),
         ]),
       );
     }

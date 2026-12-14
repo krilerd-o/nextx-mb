@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/ai_switch.dart';
 import '../../core/app_config.dart';
 import '../../core/chat_format.dart';
 import '../../core/i18n.dart';
@@ -8,10 +9,11 @@ import '../../core/nx_launch.dart';
 import '../../core/nx_page_route.dart';
 import '../../services/api_client.dart';
 import '../../widgets/nx_icons.dart';
-import '../../widgets/nx_markdown.dart';
 import '../chat/chat_room_screen.dart';
 import '../chat/room/chat_room_info_screen.dart';
 import '../comm_ai/chat_summary_sheet.dart';
+import 'camp_canvas.dart';
+export 'camp_canvas.dart' show CampCanvasScreen, CampCanvasPageScreen;
 
 /// A Camp channel / DM: the shared conversation (messages, threads, files,
 /// reactions…) sent as `source_ui: camp`, with Slack-style channel tools
@@ -123,7 +125,8 @@ class _CampChannelStripState extends State<CampChannelStrip> {
                 }, count: _bookmarks),
                 chip('files', NxI.paperclip, 'ไฟล์', () => _info(2)),
                 chip('pins', NxI.pushPin, 'ปักหมุด', () => _info(3)),
-                chip('summary', NxI.sparkle, 'สรุป AI', () => showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(widget.room))),
+                if (aiOnOf(context))
+                  chip('summary', NxI.sparkle, 'สรุป AI', () => showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(widget.room))),
                 if (!dm) chip('members', NxI.users, 'สมาชิก', () => _info(0), count: int.tryParse('${widget.room['member_count'] ?? ''}')),
               ],
             ),
@@ -131,168 +134,6 @@ class _CampChannelStripState extends State<CampChannelStrip> {
           Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
         ],
       ),
-    );
-  }
-}
-
-/// Channel Canvas: a shared markdown page (agenda, links, decisions).
-class CampCanvasScreen extends StatefulWidget {
-  const CampCanvasScreen({super.key, required this.room});
-  final Map<String, dynamic> room;
-
-  @override
-  State<CampCanvasScreen> createState() => _CampCanvasScreenState();
-}
-
-class _CampCanvasScreenState extends State<CampCanvasScreen> {
-  final _title = TextEditingController();
-  final _body = TextEditingController();
-  bool _loading = true, _editing = false, _saving = false;
-  String? _error;
-  Map<String, dynamic> _doc = const {};
-
-  ApiClient get _api => context.read<AppConfig>().apiClient;
-  String get _id => '${widget.room['id']}';
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-  }
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _body.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final d = await _api.getChatCanvas(_id);
-      if (!mounted) return;
-      setState(() {
-        _doc = d;
-        _title.text = '${d['title'] ?? 'Canvas'}';
-        _body.text = '${d['body'] ?? ''}';
-        _loading = false;
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = formatApiError(e);
-          _loading = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _save() async {
-    setState(() => _saving = true);
-    try {
-      final d = await _api.saveChatCanvas(_id, title: _title.text.trim().isEmpty ? 'Canvas' : _title.text.trim(), body: _body.text);
-      if (!mounted) return;
-      setState(() {
-        _doc = {..._doc, ...d, 'title': _title.text.trim(), 'body': _body.text};
-        _editing = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('บันทึก Canvas แล้ว'))));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(formatApiError(e))));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final body = '${_doc['body'] ?? ''}'.trim();
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${_doc['title'] ?? 'Canvas'}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text(campRoomLabel(widget.room), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-          ],
-        ),
-        actions: [
-          if (!_loading && _error == null && !_editing)
-            IconButton(key: const ValueKey('camp-canvas-edit'), tooltip: tr('แก้ไข'), icon: const Icon(NxI.pencilSimple), onPressed: () => setState(() => _editing = true)),
-          if (_editing)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilledButton(
-                key: const ValueKey('camp-canvas-save'),
-                onPressed: _saving ? null : _save,
-                child: _saving ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr('บันทึก')),
-              ),
-            ),
-        ],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_error!),
-                  TextButton(onPressed: _load, child: Text(tr('ลองใหม่'))),
-                ],
-              ),
-            )
-          : _editing
-          ? ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                TextField(
-                  key: const ValueKey('camp-canvas-title'),
-                  controller: _title,
-                  style: theme.textTheme.titleLarge,
-                  decoration: InputDecoration(hintText: tr('หัวข้อ'), border: InputBorder.none),
-                ),
-                TextField(
-                  key: const ValueKey('camp-canvas-body'),
-                  controller: _body,
-                  maxLines: null,
-                  minLines: 12,
-                  decoration: InputDecoration(hintText: tr('เขียนบันทึก วาระ ลิงก์ หรือข้อตกลงของช่อง (รองรับ Markdown)'), border: InputBorder.none),
-                ),
-              ],
-            )
-          : body.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(NxI.notePencil, size: 44, color: cs.onSurfaceVariant),
-                    const SizedBox(height: 10),
-                    Text(tr('ยังไม่มี Canvas ของช่องนี้'), style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 6),
-                    Text(
-                      tr('ใช้จดวาระ ลิงก์สำคัญ และข้อตกลงร่วมกันของทีม'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: cs.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton.icon(onPressed: () => setState(() => _editing = true), icon: const Icon(NxI.pencilSimple, size: 18), label: Text(tr('เริ่มเขียน'))),
-                  ],
-                ),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-              children: [NxMarkdown(data: body, onOpenLink: (url) => nxLaunch(context, Uri.parse(url)))],
-            ),
     );
   }
 }

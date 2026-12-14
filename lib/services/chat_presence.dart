@@ -29,14 +29,36 @@ class ChatPresence extends ChangeNotifier {
 
   bool isOnline(String? userId) => of(userId)?['status'] == 'online';
 
-  /// Short label for a user's status ("ไม่ว่าง · ประชุมลูกค้า"), or null.
+  /// Short label for a user's status ("📅 ไม่ว่าง · ประชุมลูกค้า"), or null.
   String? label(String? userId) {
     final p = of(userId);
     if (p == null) return null;
     final type = statusTypes[p['status_type']?.toString()];
-    final msg = (p['status_message'] ?? '').toString().trim();
-    if (type == null && msg.isEmpty) return null;
-    return [?type, if (msg.isNotEmpty) msg].join(' · ');
+    final expired = _past(p['status_expires_at']);
+    final msg = expired ? '' : (p['status_message'] ?? '').toString().trim();
+    final emoji = emojiOf(userId);
+    if (type == null && msg.isEmpty && emoji == null) return null;
+    final text = [?type, if (msg.isNotEmpty) msg].join(' · ');
+    return [?emoji, if (text.isNotEmpty) text].join(' ');
+  }
+
+  /// The status emoji while the status has not expired.
+  String? emojiOf(String? userId) {
+    final p = of(userId);
+    final e = '${p?['status_emoji'] ?? ''}'.trim();
+    if (e.isEmpty || _past(p?['status_expires_at'])) return null;
+    return e;
+  }
+
+  /// Notifications paused until this time (DND), or null.
+  DateTime? dndUntil(String? userId) {
+    final t = DateTime.tryParse('${of(userId)?['dnd_until'] ?? ''}')?.toLocal();
+    return t != null && t.isAfter(DateTime.now()) ? t : null;
+  }
+
+  static bool _past(Object? iso) {
+    final t = DateTime.tryParse('${iso ?? ''}');
+    return t != null && !t.isAfter(DateTime.now());
   }
 
   /// Load (at most once a minute) and start listening for changes.
@@ -65,11 +87,22 @@ class ChatPresence extends ChangeNotifier {
     }();
   }
 
-  /// Set my own status; updates the local copy at once.
-  Future<void> setMine(ApiClient api, String myId, {required String status, String? statusType, String? message}) async {
-    await api.setPresence(status: status, statusType: statusType, message: message);
-    _byUser[myId] = {...?_byUser[myId], 'status': status, 'status_type': statusType, 'status_message': message};
+  /// Set my own status; updates the local copy at once. [extra] may hold
+  /// `status_emoji`, `status_expires_at`, `dnd_until` (null clears; left out keeps).
+  Future<void> setMine(ApiClient api, String myId, {required String status, String? statusType, String? message, Map<String, Object?> extra = const {}}) async {
+    await api.setPresence(status: status, statusType: statusType, message: message, extra: extra);
+    _byUser[myId] = {...?_byUser[myId], 'status': status, 'status_type': statusType, 'status_message': message, ...extra};
     notifyListeners();
+  }
+
+  /// Change only some fields of my status (keeps the rest as saved).
+  Future<void> patchMine(ApiClient api, String myId, Map<String, Object?> patch) {
+    final now = of(myId) ?? const {};
+    final status = '${patch['status'] ?? now['status'] ?? 'online'}';
+    final type = patch.containsKey('status_type') ? patch['status_type'] as String? : now['status_type']?.toString();
+    final msg = patch.containsKey('status_message') ? patch['status_message'] as String? : now['status_message']?.toString();
+    final extra = {for (final e in patch.entries) if (!const {'status', 'status_type', 'status_message'}.contains(e.key)) e.key: e.value};
+    return setMine(api, myId, status: status, statusType: type, message: msg, extra: extra);
   }
 
   @visibleForTesting

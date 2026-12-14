@@ -1,3 +1,4 @@
+import 'camp_mrkdwn.dart' show campReplaceShortcodes;
 import 'thai_time.dart';
 
 /// Chat display rules shared by the room list and the room (same as the NEXTX web:
@@ -20,6 +21,15 @@ String chatRoomTitle(Map<String, dynamic> room) {
 
 bool chatRoomIsDm(Map<String, dynamic> room) => room['room_type']?.toString() == 'dm';
 
+/// My own notes room (Slack: DM yourself) — the server marks it `is_self_dm` in the room
+/// list and `self_dm` on the room; otherwise the peer is me.
+bool chatRoomIsSelfDm(Map<String, dynamic> room, [String? me]) {
+  if (!chatRoomIsDm(room)) return false;
+  if (room['is_self_dm'] == true || room['self_dm'] == true) return true;
+  final peer = room['peer_user_id']?.toString();
+  return me != null && peer != null && peer == me;
+}
+
 /// 'image' | 'video' | 'audio' | 'file'
 String chatAttachmentKind(String? mime, [String? name]) {
   final m = (mime ?? '').toLowerCase();
@@ -40,6 +50,20 @@ const _kindLabel = {
 String chatKindLabel(String kind) => _kindLabel[kind] ?? _kindLabel['file']!;
 
 /// Text without HTML tags and with `@[12:Name]` mentions shown as `@Name`.
+/// One-line-friendly text of a Camp mrkdwn body (lists, Later, Sent): `<url|label>` → label,
+/// `<!channel>` → @channel, `*b*` / `_i_` / `~s~` / `` `c` `` lose their marks, `:smile:` → 😄.
+String chatMrkdwnPlain(String? body) {
+  var s = body ?? '';
+  s = s.replaceAllMapped(RegExp(r'<(https?://[^|>\s]+)\|([^>]+)>'), (m) => m[2]!);
+  s = s.replaceAllMapped(RegExp(r'<(https?://[^|>\s]+)>'), (m) => m[1]!);
+  s = s.replaceAllMapped(RegExp(r'<!(channel|here|everyone)>'), (m) => '@${m[1]}');
+  s = chatPlainText(s).replaceAll(RegExp(r'```[a-zA-Z0-9+#-]*\n?'), '');
+  for (final mark in const [r'\*\*', r'\*', '_', '~', '`']) {
+    s = s.replaceAllMapped(RegExp('(^|[^\\w$mark])$mark(?=\\S)(.+?)(?<=\\S)$mark(?![\\w$mark])', multiLine: true), (m) => '${m[1]}${m[2]}');
+  }
+  return campReplaceShortcodes(s);
+}
+
 String chatPlainText(String? body) {
   var s = body ?? '';
   s = s.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n').replaceAll(RegExp(r'</p>', caseSensitive: false), '\n');

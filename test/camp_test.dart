@@ -22,6 +22,7 @@ import 'package:nextx_mobile/services/chat_presence.dart';
 import 'package:nextx_mobile/widgets/nx_scroll_scaffold.dart';
 
 import 'support/fake_api.dart';
+import 'support/chat_input.dart';
 
 String _ago(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
 
@@ -199,19 +200,21 @@ void main() {
       expect(body['icon_emoji'], '💼');
     });
 
-    testWidgets('status sheet saves type and message', (tester) async {
+    testWidgets('status sheet saves message (+ default emoji) and keeps type', (tester) async {
       final a = FakeNextxAdapter(_replies());
+      ChatPresence.instance.debugSet({'3': {'status': 'online', 'status_type': 'busy'}});
       await _pump(tester, Builder(builder: (ctx) => Scaffold(body: TextButton(onPressed: () => showCampStatusSheet(ctx), child: const Text('open')))), a);
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('camp-status-busy')));
       await tester.enterText(find.byKey(const ValueKey('camp-status-msg')), '[QA] ประชุมลูกค้า');
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('camp-status-save')));
       await tester.pumpAndSettle();
       final body = _json(a, 'PUT', '/api/presence');
       expect(body['status_type'], 'busy');
       expect(body['status_message'], '[QA] ประชุมลูกค้า');
-      expect(ChatPresence.instance.of('3')?['status_type'], 'busy');
+      expect(body['status_emoji'], '💬');
+      expect(ChatPresence.instance.label('3'), '💬 ไม่ว่าง · [QA] ประชุมลูกค้า');
     });
   });
 
@@ -227,8 +230,16 @@ void main() {
             ],
           },
           'POST /api/chat/rooms/2/bookmarks': {'id': 2},
-          'GET /api/chat/rooms/2/canvas': {'room_id': 2, 'title': 'Canvas', 'body': ''},
-          'PUT /api/chat/rooms/2/canvas': {'ok': true},
+          'GET /api/chat/rooms/2/canvases': {'list': []},
+          'POST /api/chat/rooms/2/canvases': {
+            'canvas': {'id': 7, 'title': '[QA] วาระ', 'html': '', 'version': 1, 'role': 'owner'},
+          },
+          'GET /api/chat/canvases/7': {
+            'canvas': {'id': 7, 'title': '[QA] วาระ', 'html': '', 'version': 1, 'role': 'owner'},
+          },
+          'PATCH /api/chat/canvases/7': {
+            'canvas': {'id': 7, 'title': '[QA] วาระ', 'html': '<h1>วาระ</h1>', 'version': 2, 'role': 'owner'},
+          },
           'POST /api/chat/rooms/2/messages': {'id': 99, 'room_id': 2, 'user_id': 3, 'body': 'hi', 'created_at': _ago(Duration.zero)},
           'GET /api/chat/unfurl': {},
         };
@@ -242,7 +253,7 @@ void main() {
         expect(find.byKey(ValueKey('camp-strip-$k')), findsOneWidget, reason: k);
       }
       expect(find.text('บุ๊กมาร์ก 1'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'hi');
+      await enterChat(tester, 'hi');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-send')));
       await tester.pump(const Duration(milliseconds: 200));
@@ -268,17 +279,42 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
-    testWidgets('canvas: empty → write → save', (tester) async {
+    testWidgets('canvas: empty → create → write → save', (tester) async {
       final a = FakeNextxAdapter(roomReplies());
       await _pump(tester, CampCanvasScreen(room: room), a);
       expect(find.text('ยังไม่มี Canvas ของช่องนี้'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('camp-canvas-edit')));
+      await tester.tap(find.byKey(const ValueKey('camp-canvas-new')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const ValueKey('camp-canvas-body')), '# วาระ\n- [QA] ยอดขาย');
+      await tester.enterText(find.byKey(const ValueKey('camp-canvas-new-title')), '[QA] วาระ');
+      await tester.tap(find.byKey(const ValueKey('camp-canvas-new-create')));
+      await tester.pumpAndSettle();
+      expect(_json(a, 'POST', '/api/chat/rooms/2/canvases')['title'], '[QA] วาระ');
+      await tester.enterText(find.byKey(const ValueKey('camp-canvas-body')), '# วาระ\n- [QA] ยอดขาย\n- [ ] ส่งรายงาน');
       await tester.tap(find.byKey(const ValueKey('camp-canvas-save')));
       await tester.pumpAndSettle();
-      expect(_json(a, 'PUT', '/api/chat/rooms/2/canvas')['body'], '# วาระ\n- [QA] ยอดขาย');
+      final body = _json(a, 'PATCH', '/api/chat/canvases/7');
+      expect(body['html'], contains('<h1>วาระ</h1>'));
+      expect(body['html'], contains('data-type="taskList"'));
+      expect(body['base_version'], 1);
       expect(find.byKey(const ValueKey('camp-canvas-body')), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('canvas: viewer reads and can request edit', (tester) async {
+      final a = FakeNextxAdapter({
+        'GET /api/chat/canvases/8': {
+          'canvas': {'id': 8, 'title': '[QA] คู่มือ', 'html': '<h2>ขั้นตอน</h2><p>อ่าน <strong>ก่อน</strong></p>', 'version': 3, 'role': 'viewer'},
+        },
+        'POST /api/chat/canvases/8/request-edit': {'sent': true},
+      });
+      await _pump(tester, const CampCanvasPageScreen(canvasId: '8'), a);
+      await tester.pumpAndSettle();
+      expect(find.text('ขั้นตอน'), findsOneWidget);
+      expect(find.byKey(const ValueKey('camp-canvas-edit')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('camp-canvas-request-edit')));
+      await tester.pumpAndSettle();
+      expect(a.callKeys.contains('POST /api/chat/canvases/8/request-edit'), isTrue);
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 

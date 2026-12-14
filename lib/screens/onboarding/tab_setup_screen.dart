@@ -33,7 +33,10 @@ class _TabSetupScreenState extends State<TabSetupScreen> {
   /// Permissions [_tabs] was worked out with (menus may still be loading when the page opens).
   (bool, Object?)? _resolvedFor;
 
-  bool _allowed(ShellTabDef d) => d.anyMenu.isEmpty || MenuAccess.any(context.read<AppConfig>().session, d.anyMenu);
+  bool _allowed(ShellTabDef d) {
+    final s = context.read<AppConfig>().session;
+    return shellTabAllowed(d, s, (keys) => MenuAccess.any(s, keys));
+  }
 
   @override
   void initState() {
@@ -49,6 +52,7 @@ class _TabSetupScreenState extends State<TabSetupScreen> {
       roles: _base.roles,
       custom: _base.tabs,
       allowed: (keys) => MenuAccess.any(config.session, keys),
+      session: config.session,
     );
   }
 
@@ -95,6 +99,7 @@ class _TabSetupScreenState extends State<TabSetupScreen> {
       _tabs = resolveShellTabs(
         roles: _base.roles,
         allowed: (keys) => MenuAccess.any(context.read<AppConfig>().session, keys),
+        session: context.read<AppConfig>().session,
       );
     });
   }
@@ -103,7 +108,7 @@ class _TabSetupScreenState extends State<TabSetupScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final catalog = shellTabCatalog.where(_allowed).toList();
+    final catalog = allShellTabs.where(_allowed).toList();
     final shown = catalog;
     return Scaffold(
       appBar: widget.fromSettings
@@ -227,20 +232,31 @@ class _TabSetupScreenState extends State<TabSetupScreen> {
                       child: Text(tr('ไม่มีรายการ'), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                     )
                   else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 10,
-                      children: [
-                        for (final d in shown)
-                          _TabCapsule(
-                            key: ValueKey('tab-option-${d.id}'),
-                            def: d,
-                            added: _tabs.contains(d.id),
-                            // Added: tap removes (unless it's the last one). Not added: tap adds while there's room.
-                            onToggle: _tabs.contains(d.id) ? (_tabs.length > 1 ? () => _toggle(d.id) : null) : (_full ? null : () => _toggle(d.id)),
-                          ),
+                    // Grouped like the เมนู page (ทั่วไป, งานของฉัน, ลูกค้า, งานขาย, งานบริการ, …) so every menu is easy to find.
+                    for (final g in shellTabGroupOrder())
+                      if (shown.any((d) => shellTabGroup(d) == g)) ...[
+                        Padding(
+                          key: ValueKey('tab-group-$g'),
+                          padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+                          child: Text(tr(g), style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 10,
+                          children: [
+                            for (final d in shown)
+                              if (shellTabGroup(d) == g)
+                                _TabCapsule(
+                                  key: ValueKey('tab-option-${d.id}'),
+                                  def: d,
+                                  added: _tabs.contains(d.id),
+                                  // Added: tap removes (unless it's the last one). Not added: tap adds while there's room.
+                                  onToggle: _tabs.contains(d.id) ? (_tabs.length > 1 ? () => _toggle(d.id) : null) : (_full ? null : () => _toggle(d.id)),
+                                ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
                       ],
-                    ),
                 ],
               ),
             ),
@@ -407,7 +423,15 @@ class _TabCapsule extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(def.icon, size: 18, color: added ? cs.primary : cs.onSurfaceVariant),
                 const SizedBox(width: 8),
-                Text(tr(def.label), style: theme.textTheme.labelLarge?.copyWith(color: fg, fontWeight: added ? FontWeight.w700 : FontWeight.w600)),
+                // Long menu names (e.g. "แดชบอร์ดไอแซค การสื่อสาร") shrink with "…" instead of overflowing.
+                Flexible(
+                  child: Text(
+                    tr(def.label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(color: fg, fontWeight: added ? FontWeight.w700 : FontWeight.w600),
+                  ),
+                ),
                 const SizedBox(width: 8),
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),

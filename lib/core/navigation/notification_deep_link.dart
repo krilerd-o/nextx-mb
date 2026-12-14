@@ -109,6 +109,15 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   final segs = uri?.pathSegments.where((s) => s.isNotEmpty).toList() ?? [];
   final open = uri?.queryParameters['open'];
 
+  // Readable Camp links from the web: /camp/r/<id>-<name>[/m/<mid>][?thread=<root>]
+  if (segs.length >= 3 && segs[0] == 'camp' && segs[1] == 'r') {
+    final id = RegExp(r'^(\d+)').firstMatch(segs[2])?.group(1);
+    if (id != null) {
+      final mid = segs.length >= 5 && segs[3] == 'm' && int.tryParse(segs[4]) != null ? segs[4] : null;
+      return AppRoutes.campRoom(id, mid: mid, thread: uri?.queryParameters['thread']);
+    }
+  }
+
   // "ISAAC สรุปการโทรเสร็จแล้ว" (type ai, link_extra comm_ai_call): open the call summary.
   if (segs.isNotEmpty && segs.first == 'comm-ai' && uri != null) {
     final direct = commAiHistoryRedirect(uri);
@@ -266,6 +275,10 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     return AppRoutes.notifications;
   }
 
+  // Camp invite link (`/camp?join=<token>`) → join screen.
+  final join = uri?.queryParameters['join'];
+  if (path.contains('camp') && join != null && join.isNotEmpty) return AppRoutes.campJoin(join);
+
   // Chat: the `room` of the url first (it is always the room), then the record id.
   final room = uri?.queryParameters['room'];
   final chatId = (room != null && room.isNotEmpty) ? room : linkId;
@@ -410,4 +423,16 @@ String? _metaKind(Object? meta) {
     return k == null || k.isEmpty ? null : k;
   }
   return null;
+}
+
+/// A Camp link of this app (`/camp/r/…` or `/camp?room=`) tapped inside a message → in-app route; others → null.
+String? campInAppRoute(String url, String appBase) {
+  final u = Uri.tryParse(url.trim());
+  final b = Uri.tryParse(appBase.trim());
+  if (u == null || b == null || u.host.isEmpty || u.host != b.host) return null;
+  final readable = u.path.startsWith('/camp/r/');
+  final old = (u.path == '/camp' || u.path == '/camp/') && (u.queryParameters['room'] ?? '').isNotEmpty;
+  if (!readable && !old) return null;
+  final r = notificationDeepLink(u.hasQuery ? '${u.path}?${u.query}' : u.path);
+  return r.startsWith('/camp/') ? r : null;
 }

@@ -6,7 +6,7 @@ import '../core/i18n.dart';
 /// Pill switch with a thumb that slides (and bounces a little) to the chosen
 /// option — theme, language and other small choices.
 class NxSlidingSegmented<T> extends StatelessWidget {
-  const NxSlidingSegmented({required this.value, required this.options, required this.onChanged, this.translate = true});
+  const NxSlidingSegmented({super.key, required this.value, required this.options, required this.onChanged, this.translate = true});
   final T value;
   /// Off for language names, which always show in their own language.
   final bool translate;

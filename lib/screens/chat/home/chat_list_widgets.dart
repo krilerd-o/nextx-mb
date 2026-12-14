@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/app_config.dart';
+import '../../camp/camp_room_icons.dart';
 
 import '../../../core/chat_format.dart';
 import '../../../core/chat_list_filter.dart';
@@ -223,8 +227,21 @@ class ChatRoomAvatar extends StatelessWidget {
     final peerId = (peer?['id'] ?? room['peer_user_id'])?.toString();
     final color = parseColor(room['room_color']?.toString());
     final Widget face;
-    if (dm || emoji.isEmpty) {
-      face = NxAvatar(label: title, size: size, imageUrl: peer?['avatar']?.toString());
+    final custom = !dm && '${room['icon_type'] ?? ''}'.isNotEmpty
+        ? campRoomCustomIcon(room, size: size * 0.52, resolveUrl: context.read<AppConfig>().apiClient.absoluteUrl, color: color ?? cs.primary)
+        : null;
+    if (custom != null) {
+      face = Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: (color ?? cs.primary).withValues(alpha: 0.16), borderRadius: BorderRadius.circular(size * 0.3)),
+        child: room['icon_type'] == 'image'
+            ? campRoomCustomIcon(room, size: size, resolveUrl: context.read<AppConfig>().apiClient.absoluteUrl)
+            : custom,
+      );
+    } else if (dm || emoji.isEmpty) {
+      face = NxAvatar(label: title, size: size, imageUrl: nxPhotoOf(peer, id: peerId));
     } else {
       face = Container(
         width: size,
@@ -307,7 +324,7 @@ class ChatRoomTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final title = chatRoomTitle(room);
+    final title = chatRoomIsSelfDm(room) ? '${chatRoomTitle(room)} ${tr('(คุณ)')}' : chatRoomTitle(room);
     final unread = chatUnread(room);
     final muted = room['muted'] == true;
     final starred = room['starred'] == true;
