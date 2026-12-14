@@ -396,36 +396,147 @@ class _ChatRemindersScreenState extends State<ChatRemindersScreen> {
 
 // ---- slash commands ------------------------------------------------------------
 
-/// `/` commands that create a CRM record from chat (same set as the web Camp).
+/// Camp `/` commands, same list and order as the web (`slashCommands.js`).
+/// [kind] `create` opens a create form (args prefill it); `action` runs at once.
+/// [args] `none` / `optional` / `required`. [channelOnly]: not in DMs.
 class ChatSlashCommand {
-  const ChatSlashCommand(this.key, this.icon, this.label, this.announce, this.module);
+  const ChatSlashCommand(
+    this.key,
+    this.icon,
+    this.label,
+    this.announce,
+    this.module, {
+    this.kind = 'create',
+    this.args = 'optional',
+    this.desc = '',
+    this.example = '',
+    this.channelOnly = false,
+  });
   final String key;
   final String icon;
   final String label;
 
-  /// Message heading after the record is created ("มีงานใหม่").
+  /// Message heading after the record is created ("มีงานใหม่"); empty for actions.
   final String announce;
   final String module;
+  final String kind;
+  final String args;
+  final String desc;
+  final String example;
+  final bool channelOnly;
+
+  bool get isCreate => kind == 'create' && module.isNotEmpty;
 }
 
 const chatSlashCommands = [
-  ChatSlashCommand('activity', '📅', 'สร้างกิจกรรม', 'มีกิจกรรมใหม่', 'activity'),
-  ChatSlashCommand('task', '✅', 'สร้างงาน', 'มีงานใหม่', 'activity'),
-  ChatSlashCommand('lead', '🎯', 'สร้างผู้มุ่งหวัง', 'มีผู้มุ่งหวังใหม่', 'lead'),
-  ChatSlashCommand('contact', '👤', 'สร้างผู้ติดต่อ', 'มีผู้ติดต่อใหม่', 'contact'),
-  ChatSlashCommand('account', '🏢', 'สร้างลูกค้า', 'มีลูกค้าใหม่', 'account'),
-  ChatSlashCommand('case', '📋', 'สร้างเคส', 'มีเคสใหม่', 'case'),
-  ChatSlashCommand('product', '📦', 'สร้างสินค้า', 'มีสินค้าใหม่', 'product'),
-  ChatSlashCommand('service', '🛎️', 'สร้างบริการ', 'มีบริการใหม่', 'service'),
+  ChatSlashCommand('task', '✅', 'สร้างงาน (กิจกรรม)', 'มีงานใหม่', 'activity', desc: 'งานในปฏิทิน / กิจกรรม', example: '/task โทรหาลูกค้าพรุ่งนี้'),
+  ChatSlashCommand('activity', '📅', 'สร้างกิจกรรม', 'มีกิจกรรมใหม่', 'activity', desc: 'นัดหมาย ประชุม โทร', example: '/activity ประชุมทีมขาย'),
+  ChatSlashCommand('case', '📋', 'สร้างเคส', 'มีเคสใหม่', 'case', desc: 'ข้อความที่ตอบกลับอยู่จะเป็นรายละเอียด', example: '/case ลูกค้าแจ้งเครื่องเสีย'),
+  ChatSlashCommand('lead', '🎯', 'สร้างผู้มุ่งหวัง', 'มีผู้มุ่งหวังใหม่', 'lead', desc: 'ชื่อ นามสกุล', example: '/lead สมชาย ใจดี'),
+  ChatSlashCommand('contact', '👤', 'สร้างผู้ติดต่อ', 'มีผู้ติดต่อใหม่', 'contact', desc: 'ชื่อ นามสกุล', example: '/contact สมหญิง รักงาน'),
+  ChatSlashCommand('account', '🏢', 'สร้างลูกค้า', 'มีลูกค้าใหม่', 'account', desc: 'ชื่อบริษัท / ลูกค้า', example: '/account บริษัท ตัวอย่าง จำกัด'),
+  ChatSlashCommand('product', '📦', 'สร้างสินค้า', 'มีสินค้าใหม่', 'product', desc: 'ชื่อสินค้า', example: '/product เครื่องกรองน้ำ'),
+  ChatSlashCommand('service', '🛎️', 'สร้างบริการ', 'มีบริการใหม่', 'service', desc: 'ชื่อบริการ', example: '/service ล้างแอร์'),
+  ChatSlashCommand('work', '🗂️', 'สร้างงาน Workspace', '', '', desc: 'บนบอร์ดที่ผูกกับห้อง (KEY-N)', example: '/work เตรียมใบเสนอราคา'),
+  ChatSlashCommand('remind', '⏰', 'เตือนฉัน', '', '', kind: 'action', args: 'required', desc: 'เวลา + ข้อความ (30m, 2h, 15:00, พรุ่งนี้ 9:00)', example: '/remind 30m ส่งใบเสนอราคา'),
+  ChatSlashCommand('schedule', '🕒', 'ตั้งเวลาส่ง', '', '', kind: 'action', args: 'required', desc: 'เวลา + ข้อความ ส่งในห้องนี้', example: '/schedule พรุ่งนี้ 9:00 สวัสดีตอนเช้า'),
+  ChatSlashCommand('summary', '✨', 'AI สรุปแชท', '', '', kind: 'action', args: 'none', desc: 'สรุปข้อความในห้อง', example: '/summary'),
+  ChatSlashCommand('canvas', '📝', 'เปิดแคนวาส', '', '', kind: 'action', args: 'none', desc: 'แคนวาสของห้องนี้', example: '/canvas'),
+  ChatSlashCommand('invite', '➕', 'เพิ่มคนเข้าห้อง', '', '', kind: 'action', channelOnly: true, desc: '@คน หรือเปิดหน้าต่างเชิญ', example: '/invite @สมชาย'),
+  ChatSlashCommand('topic', '🏷️', 'ตั้งหัวข้อห้อง', '', '', kind: 'action', channelOnly: true, desc: 'ว่าง = ล้างหัวข้อ', example: '/topic ยอดขายไตรมาส 4'),
+  ChatSlashCommand('mute', '🔕', 'ปิด / เปิดเสียงห้อง', '', '', kind: 'action', args: 'none', desc: 'สลับการแจ้งเตือนของห้องนี้', example: '/mute'),
+  ChatSlashCommand('leave', '🚪', 'ออกจากห้อง', '', '', kind: 'action', args: 'none', channelOnly: true, desc: 'ถามยืนยันก่อน', example: '/leave'),
+  ChatSlashCommand('status', '😀', 'ตั้งสถานะ', '', '', kind: 'action', desc: 'อีโมจิ + ข้อความ (ว่าง = เปิดหน้าต่าง)', example: '/status 🍜 พักเที่ยง'),
+  ChatSlashCommand('search', '🔍', 'ค้นหาในห้อง', '', '', kind: 'action', desc: 'ค้นข้อความในห้องนี้', example: '/search ใบเสนอราคา'),
+  ChatSlashCommand('shrug', '🤷', 'ยักไหล่', '', '', kind: 'action', desc: r'ต่อท้าย ¯\_(ツ)_/¯', example: '/shrug ไม่รู้สิ'),
 ];
 
-/// Commands matching the `/word` being typed (whole text), or empty.
-List<ChatSlashCommand> chatSlashMatches(String text) {
+ChatSlashCommand? chatSlashCommand(String key) {
+  final k = key.toLowerCase();
+  for (final c in chatSlashCommands) {
+    if (c.key == k) return c;
+  }
+  return null;
+}
+
+/// Commands matching the `/word` being typed (whole text), or empty: key prefix first, then the rest.
+List<ChatSlashCommand> chatSlashMatches(String text, {bool isDm = false}) {
   final m = RegExp(r'^/([a-z]*)$', caseSensitive: false).firstMatch(text.trim());
   if (m == null) return const [];
   final q = m[1]!.toLowerCase();
-  return [for (final c in chatSlashCommands) if (c.key.startsWith(q) || tr(c.label).toLowerCase().contains(q)) c];
+  final all = [for (final c in chatSlashCommands) if (!(isDm && c.channelOnly)) c];
+  if (q.isEmpty) return all;
+  return [
+    for (final c in all) if (c.key.startsWith(q)) c,
+    for (final c in all) if (!c.key.startsWith(q) && (c.key.contains(q) || tr(c.label).toLowerCase().contains(q))) c,
+  ];
 }
+
+/// "/case  ลูกค้าแจ้ง…" → (command, args); null when it is not a known command.
+({ChatSlashCommand command, String args})? chatParseSlash(String text) {
+  final m = RegExp(r'^/([A-Za-z]+)(?:[ \t ]+([\s\S]*))?$').firstMatch(text.trim());
+  if (m == null) return null;
+  final c = chatSlashCommand(m[1]!);
+  if (c == null) return null;
+  return (command: c, args: (m[2] ?? '').trim());
+}
+
+/// Leading time of "/remind" and "/schedule" text → (at, rest), or null (port of the web parseWhenText).
+/// 30m · 2h · 1d · 45 นาที · 2 ชม. · 15:00 · 9.30 · 3pm · พรุ่งนี้ 9:00 · tomorrow 9am · พรุ่งนี้
+({DateTime at, String rest})? chatParseWhen(String text, [DateTime? now]) {
+  final n = now ?? DateTime.now();
+  var s = text.trim();
+  var dayShift = 0;
+  final tm = RegExp(r'^(พรุ่งนี้|tomorrow|มะรืน)\s*', caseSensitive: false).firstMatch(s);
+  if (tm != null) {
+    dayShift = tm[1]!.contains('มะรืน') ? 2 : 1;
+    s = s.substring(tm[0]!.length);
+  }
+  if (dayShift == 0) {
+    s = s.replaceFirst(RegExp(r'^(?:in|ใน|อีก)\s+', caseSensitive: false), '');
+    final rel = RegExp(r'^(\d{1,4})\s*(m|min|mins|minutes?|นาที|h|hr|hrs|hours?|ชม\.?|ชั่วโมง|d|days?|วัน)(?=\s|$)\s*', caseSensitive: false).firstMatch(s);
+    if (rel != null) {
+      final v = int.parse(rel[1]!);
+      final u = rel[2]!.toLowerCase();
+      if (v == 0) return null;
+      final unit = RegExp(r'^(m|min|นาที)').hasMatch(u)
+          ? const Duration(minutes: 1)
+          : RegExp(r'^(h|hr|ชม|ชั่วโมง)').hasMatch(u)
+              ? const Duration(hours: 1)
+              : const Duration(days: 1);
+      return (at: n.add(unit * v), rest: s.substring(rel[0]!.length).trim());
+    }
+  }
+  final clock = RegExp(r'^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|น\.?)?(?=\s|$)\s*', caseSensitive: false).firstMatch(s);
+  if (clock != null && (clock[2] != null || clock[3] != null || dayShift > 0)) {
+    var h = int.parse(clock[1]!);
+    final mi = int.parse(clock[2] ?? '0');
+    final ap = (clock[3] ?? '').toLowerCase();
+    if (ap == 'pm' && h < 12) h += 12;
+    if (ap == 'am' && h == 12) h = 0;
+    if (h > 23 || mi > 59) return null;
+    var at = DateTime(n.year, n.month, n.day + dayShift, h, mi);
+    if (dayShift == 0 && !at.isAfter(n)) at = at.add(const Duration(days: 1)); // 9:00 already passed → tomorrow
+    return (at: at, rest: s.substring(clock[0]!.length).trim());
+  }
+  if (dayShift > 0) return (at: DateTime(n.year, n.month, n.day + dayShift, 9), rest: s.trim());
+  return null;
+}
+
+/// "🍜 พักเที่ยง" → (emoji 🍜, text พักเที่ยง); no leading emoji → (null, all).
+({String? emoji, String text}) chatSplitStatus(String args) {
+  final s = args.trim();
+  if (s.isEmpty) return (emoji: null, text: '');
+  final first = s.runes.first;
+  final isEmoji = first >= 0x1F000 || (first >= 0x2300 && first <= 0x2BFF) || (first >= 0x2600 && first <= 0x27BF);
+  if (!isEmoji) return (emoji: null, text: s);
+  final m = RegExp(r'^(\S+)\s*').firstMatch(s)!;
+  return (emoji: m[1], text: s.substring(m[0]!.length));
+}
+
+/// User ids in `@[12:name]` / `<@12>` mentions.
+List<String> chatMentionIdsIn(String text) =>
+    {for (final m in RegExp(r'<@(\d+)>|@\[(\d+):[^\]]*\]').allMatches(text)) m[1] ?? m[2]!}.toList();
 
 /// The chat message posted after a record was created (web format; the
 /// `[type:id]` token renders as a link).
@@ -454,18 +565,20 @@ Map<String, dynamic> chatSlashPayload(ChatSlashCommand c, Map<String, String> f,
 String _naive(DateTime t) => '${t.year}-${_two(t.month)}-${_two(t.day)} ${_two(t.hour)}:${_two(t.minute)}:00';
 
 /// Form for [c]; creates the record and returns the message to post, or null.
-Future<String?> showChatSlashForm(BuildContext context, ChatSlashCommand c) {
+/// [initial] is the text typed after the command ("/lead สมชาย ใจดี" → first + last name).
+Future<String?> showChatSlashForm(BuildContext context, ChatSlashCommand c, {String initial = ''}) {
   return showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (ctx) => _SlashForm(command: c),
+    builder: (ctx) => _SlashForm(command: c, initial: initial),
   );
 }
 
 class _SlashForm extends StatefulWidget {
-  const _SlashForm({required this.command});
+  const _SlashForm({required this.command, this.initial = ''});
   final ChatSlashCommand command;
+  final String initial;
 
   @override
   State<_SlashForm> createState() => _SlashFormState();
@@ -482,6 +595,21 @@ class _SlashFormState extends State<_SlashForm> {
   ChatSlashCommand get c => widget.command;
   bool get _isActivity => c.key == 'activity' || c.key == 'task';
   bool get _isPerson => c.key == 'lead' || c.key == 'contact';
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.initial.trim();
+    if (_isPerson) {
+      final parts = t.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+      if (parts.isNotEmpty) {
+        _a.text = parts.first;
+        _b.text = parts.skip(1).join(' ');
+      }
+    } else {
+      _a.text = t;
+    }
+  }
 
   @override
   void dispose() {

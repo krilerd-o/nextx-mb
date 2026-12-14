@@ -3051,6 +3051,16 @@ class ApiClient {
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
       }));
 
+  /// "/remind 30m …" without a message: a note to myself in this room.
+  Future<Map<String, dynamic>> remindChatNote(String roomId, DateTime at, String note) async =>
+      _dataMap(await _send('POST', '/api/chat/rooms/$roomId/remind', data: {'remind_at': at.toUtc().toIso8601String(), 'note': note}));
+
+  /// Add several people at once (`/invite @a @b`); returns how many were added.
+  Future<int> bulkAddChatMembers(String roomId, List<String> userIds) async {
+    final d = _dataMap(await _send('POST', '/api/chat/rooms/$roomId/members/bulk', data: {'user_ids': userIds.map(int.tryParse).whereType<int>().toList()}));
+    return int.tryParse('${d['added'] ?? 0}') ?? 0;
+  }
+
   Future<List<Map<String, dynamic>>> getChatReminders() async => extractMapList((await _send('GET', '/api/chat/reminders'))['data']);
 
   Future<void> cancelChatReminder(String id) async {

@@ -34,6 +34,8 @@ import 'room/chat_room_info_screen.dart';
 import 'room/chat_task_sheet.dart';
 import 'room/chat_v4.dart';
 import 'chat_search_screen.dart';
+import '../camp/camp_canvas.dart' show CampCanvasScreen;
+import '../camp/camp_sheets.dart' show showCampStatusSheet;
 import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
 
 /// A chat room (or one thread when [threadRoot] is set): Slack/LINE-like bubbles for every message type,
@@ -747,10 +749,144 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     unawaited(_refreshLatest());
   }
 
-  Future<void> _slash(ChatSlashCommand c) async {
-    final msg = await showChatSlashForm(context, c);
-    if (msg == null || !mounted) return;
-    await _send(msg, const {});
+  /// Runs a `/` command like the web (`useCampCommands`). false = keep the typed text (usage / error).
+  Future<bool> _slash(ChatSlashCommand c, String args) async {
+    final dm = chatRoomIsDm(_room);
+    bool usage() {
+      _snack('ใช้แบบนี้: ${c.example}');
+      return false;
+    }
+
+    if (c.channelOnly && dm) {
+      _snack('ใช้ได้เฉพาะในแชนแนล');
+      return false;
+    }
+    final reply = _replyTo;
+    try {
+      switch (c.key) {
+        case 'work':
+          final base = context.read<AppConfig>().apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+          final page = widget.sourceUi == 'camp' ? 'camp' : 'community-chat';
+          final msg = reply ?? {'id': null, 'room_id': _id, 'user_id': _me, 'body': args, 'created_at': DateTime.now().toUtc().toIso8601String()};
+          final done = await showChatCreateTaskSheet(context, room: _room, message: msg, messageLink: reply == null ? '' : '$base/$page?room=$_id&mid=${reply['id']}', sourceUi: widget.sourceUi);
+          if (done != null && mounted) {
+            _snack(done.key.startsWith('#') ? 'สร้างงานแล้ว' : 'สร้างงาน ${done.key} แล้ว');
+            if (done.replied) _refreshLatest();
+          }
+          return true;
+        case 'remind':
+          final w = chatParseWhen(args);
+          if (w == null || (w.rest.isEmpty && reply == null)) return usage();
+          if (reply != null) {
+            await _api.remindChatMessage(_id, '${reply['id']}', w.at, note: w.rest);
+            setState(() => _replyTo = null);
+          } else {
+            await _api.remindChatNote(_id, w.at, w.rest);
+          }
+          _snack('จะเตือน ${chatWhenLabel(w.at)}');
+          return true;
+        case 'schedule':
+          final w = chatParseWhen(args);
+          if (w == null || w.rest.isEmpty) return usage();
+          await _api.scheduleChatMessage(_id, w.rest, w.at, threadRootId: _threadId, sourceUi: widget.sourceUi);
+          _snack('ตั้งเวลาส่ง ${chatWhenLabel(w.at)}');
+          unawaited(_loadScheduledCount());
+          return true;
+        case 'summary':
+          if (!MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi)) {
+            _snack('แพ็กเกจนี้ยังไม่มี AI สรุปแชท');
+            return true;
+          }
+          await showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(_room));
+          return true;
+        case 'canvas':
+          await nxPush<void>(context, CampCanvasScreen(room: _room));
+          return true;
+        case 'invite':
+          final ids = chatMentionIdsIn(args).where((x) => x != _me).toList();
+          if (ids.isEmpty) {
+            await _openInfo();
+            return true;
+          }
+          final added = await _api.bulkAddChatMembers(_id, ids);
+          _snack(added > 0 ? 'เพิ่ม $added คนเข้าห้องแล้ว' : 'ทุกคนอยู่ในห้องแล้ว');
+          unawaited(_api.getChatRoomMembers(_id).then((m) {
+            if (mounted) setState(() => _members = m);
+          }).catchError((Object _) {}));
+          return true;
+        case 'topic':
+          await _api.updateChatRoom(_id, {'topic': args});
+          if (mounted) setState(() => _room = {..._room, 'topic': args});
+          _snack(args.isEmpty ? 'ล้างหัวข้อแล้ว' : 'ตั้งหัวข้อแล้ว');
+          return true;
+        case 'mute':
+          final muted = _room['muted'] == true;
+          await _api.setChatRoomPrefs(_id, muted: !muted);
+          if (mounted) setState(() => _room = {..._room, 'muted': !muted});
+          _snack(muted ? 'เปิดการแจ้งเตือนแล้ว' : 'ปิดการแจ้งเตือนห้องนี้แล้ว');
+          return true;
+        case 'leave':
+          if (_room['is_general'] == true || _room['is_general'] == 1) {
+            _snack('ออกจากห้องทั่วไปไม่ได้');
+            return true;
+          }
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(tr('ออกจากห้อง')),
+              content: Text(tr('ออกจาก #${chatRoomTitle(_room)}? เข้าใหม่ได้ถ้าเป็นห้องสาธารณะหรือมีคนเชิญ')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
+                FilledButton(
+                  key: const ValueKey('chat-leave-confirm'),
+                  style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(tr('ออกจากห้อง')),
+                ),
+              ],
+            ),
+          );
+          if (ok != true || !mounted) return true;
+          await _api.leaveChatRoom(_id);
+          _snack('ออกจากห้องแล้ว');
+          if (mounted && !widget.embedded) Navigator.of(context).maybePop();
+          return true;
+        case 'status':
+          if (args.isEmpty) {
+            await showCampStatusSheet(context);
+            return true;
+          }
+          final st = chatSplitStatus(args);
+          await ChatPresence.instance.patchMine(_api, _me ?? '', {
+            'status_emoji': st.emoji ?? '💬',
+            'status_message': st.text.isEmpty ? null : st.text,
+            'status_expires_at': null,
+          });
+          _snack('ตั้งสถานะแล้ว');
+          return true;
+        case 'search':
+          await nxPush<void>(
+            context,
+            ChatSearchScreen(rooms: [_room], roomId: _id, initialQuery: args, onOpenRoom: (ctx, room, mid) {
+              Navigator.of(ctx).pop();
+              if (mid != null) _jumpToLoaded(mid);
+            }),
+          );
+          return true;
+        case 'shrug':
+          await _send('${args.isEmpty ? '' : '$args '}${r'¯\_(ツ)_/¯'}', const {});
+          return true;
+      }
+      if (c.isCreate) {
+        final msg = await showChatSlashForm(context, c, initial: args);
+        if (msg != null && mounted) await _send(msg, const {});
+        return true;
+      }
+      return false;
+    } catch (e) {
+      _snack(formatApiError(e));
+      return false;
+    }
   }
 
   // Kept so the composer can sync its last draft while the room is closing.
@@ -1526,6 +1662,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           onVoice: (file, _) => _sendFiles([file]),
           onSchedule: _v4 ? _schedule : null,
           onSlash: _v4 ? _slash : null,
+          isDm: chatRoomIsDm(_room),
           onDraftChanged: _v4 ? _syncDraft : null,
           remoteDraft: _v4 ? _remoteDraft : null,
           richText: true,
