@@ -7182,6 +7182,17 @@ const Map<String, String> enStrings = {
   'ส่งข้อความ': 'Send message',
   'เพิ่มเข้าห้อง': 'Add to a room',
   'อ่านทั้งหมดแล้ว': 'Mark all read',
+  'Canvas ไม่มีชื่อ': 'Untitled canvas',
+  'ส่งตำแหน่ง': 'Send location',
+  'ดูแกลเลอรี': 'View gallery',
+  'คลังรูป': 'Gallery',
+  'บันทึกข้อความเสียง': 'Record an audio clip',
+  'บันทึกคลิปวิดีโอ': 'Record a video clip',
+  'ไฟล์ล่าสุด': 'Recent files',
+  'ค้นหาอีโมจิ': 'Search all emoji',
+  'ไม่พบอีโมจิ': 'No emoji found',
+  'ยังไม่มีไฟล์ในห้องนี้': 'No files in this room yet',
+  'ปิดแถบจัดรูปแบบ': 'Close formatting',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -8158,4 +8169,6 @@ const Map<String, String> enHistory = {
   '{} อยู่ใน #{} แล้ว': '{} is already in #{}',
   '{} คน · ออนไลน์ {}': '{} people · {} online',
   'อ่านแล้ว {} ห้อง': 'Marked {} rooms as read',
+  'ข้อความถึง {}': 'Message {}',
+  'ข้อความถึง #{}': 'Message #{}',
 };

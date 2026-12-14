@@ -549,9 +549,12 @@ class _ChipEmbed extends EmbedBuilder {
 
 /// Formatting bar like the web's (B I S | link | 1. • | quote, code, code block).
 class CampFormatBar extends StatelessWidget {
-  const CampFormatBar({super.key, required this.controller, required this.onLink});
+  const CampFormatBar({super.key, required this.controller, required this.onLink, this.compact = false});
   final CampEditorController controller;
   final VoidCallback onLink;
+
+  /// Inside the composer's tool row (Slack Aa): no separators, no side padding.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -575,11 +578,11 @@ class CampFormatBar extends StatelessWidget {
           );
         }
 
-        Widget sep() => Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 4), color: cs.outlineVariant);
+        Widget sep() => compact ? const SizedBox(width: 2) : Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 4), color: cs.outlineVariant);
         return SizedBox(
           key: const ValueKey('camp-format-bar'),
           height: 42,
-          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8), children: [
+          child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 8), children: [
             btn(CampFmt.bold, NxI.textB, 'ตัวหนา'),
             btn(CampFmt.italic, NxI.textItalic, 'ตัวเอียง'),
             btn(CampFmt.strike, NxI.textStrikethrough, 'ขีดฆ่า'),

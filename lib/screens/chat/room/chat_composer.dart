@@ -21,6 +21,7 @@ import '../../../widgets/nx_emoji_picker.dart';
 import '../../../core/app_theme.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_overlay_panel.dart';
+import 'camp_composer_sheets.dart';
 import 'camp_editor.dart';
 import 'chat_attachments.dart' show ChatTicker;
 import 'chat_message_bubble.dart';
@@ -73,6 +74,8 @@ class ChatComposer extends StatefulWidget {
     this.broadcasts = false,
     this.searchUsers,
     this.selfId,
+    this.recentCanvases,
+    this.recentFiles,
   });
 
   final TextEditingController controller;
@@ -139,6 +142,10 @@ class ChatComposer extends StatefulWidget {
   /// Me (left out of the mention list).
   final String? selfId;
 
+  /// Camp "+" sheet: "Canvas ล่าสุด" / "ไฟล์ล่าสุด" — the picked one is put in the message as a link.
+  final Future<List<CampPickItem>> Function()? recentCanvases;
+  final Future<List<CampPickItem>> Function()? recentFiles;
+
   @override
   State<ChatComposer> createState() => _ChatComposerState();
 }
@@ -154,6 +161,13 @@ class _ChatComposerState extends State<ChatComposer> {
   final Map<String, String> _mentions = {}; // display name → user id
   Timer? _draftSave;
   var _showFormat = false;
+
+  /// Camp composer dragged up to full screen.
+  var _expanded = false;
+  double _dragDy = 0;
+
+  /// Keeps one editor (focus, keyboard, caret) while the composer switches between collapsed and open.
+  final _editorKey = GlobalKey(debugLabel: 'camp-composer-editor');
   String? _mentionQuery;
   var _loadingDraft = false;
   String _syncedDraft = '';
@@ -388,7 +402,11 @@ class _ChatComposerState extends State<ChatComposer> {
       final m = (b.member ? 1 : 0) - (a.member ? 1 : 0);
       return m != 0 ? m : b.s - a.s;
     });
+    // Slack app: @channel / @here first ("Notify channel members"), then people.
     return [
+      if (widget.broadcasts)
+        for (final k in const ['channel', 'here', 'everyone'])
+          if (k.startsWith(q)) CampMentionItem.broadcast(k),
       for (final p in people.take(8))
         CampMentionItem.user(
           id: _uid(p.u),
@@ -396,9 +414,6 @@ class _ChatComposerState extends State<ChatComposer> {
           sub: '${p.u['user_name'] ?? p.u['email1'] ?? p.u['email'] ?? p.u['position'] ?? ''}',
           member: p.member,
         ),
-      if (widget.broadcasts)
-        for (final k in const ['here', 'channel', 'everyone'])
-          if (k.startsWith(q)) CampMentionItem.broadcast(k),
     ];
   }
 
@@ -454,6 +469,7 @@ class _ChatComposerState extends State<ChatComposer> {
     final mentions = _rich != null ? const <String, String>{} : {for (final e in _mentions.entries) if (text.contains('@${e.key}')) e.key: e.value};
     await widget.onSend(text, mentions);
     _mentions.clear();
+    if (_expanded && mounted) setState(() => _expanded = false);
     await _clearDraft();
   }
 
@@ -514,6 +530,7 @@ class _ChatComposerState extends State<ChatComposer> {
   }
 
   Future<void> _plus() async {
+    if (_rich != null) return _richPlus();
     _focus.unfocus();
     final choice = await showNxBlurPanel<String>(
       context: context,
@@ -563,6 +580,52 @@ class _ChatComposerState extends State<ChatComposer> {
       }
       return;
     }
+    await _runAttach(choice);
+  }
+
+  /// Slack-app "+" sheet (camp).
+  Future<void> _richPlus() async {
+    _focus.unfocus();
+    final choice = await showCampPlusSheet(
+      context,
+      voice: widget.editing == null,
+      canvases: widget.recentCanvases != null,
+      files: widget.recentFiles != null,
+      location: widget.showLocation,
+      schedule: widget.onSchedule != null,
+      slash: widget.onSlash != null,
+      extra: widget.extraAttach,
+    );
+    if (choice == null || !mounted) return;
+    if (choice.startsWith('x:')) {
+      for (final x in widget.extraAttach) {
+        if ('x:${x.key}' == choice) x.onTap();
+      }
+      return;
+    }
+    switch (choice) {
+      case 'voice':
+        return _startVoice();
+      case 'video-clip':
+        return _runAttach('video');
+      case 'canvases' || 'files':
+        final load = choice == 'canvases' ? widget.recentCanvases! : widget.recentFiles!;
+        final it = await showCampPickSheet(
+          context,
+          title: choice == 'canvases' ? 'Canvas ล่าสุด' : 'ไฟล์ล่าสุด',
+          empty: choice == 'canvases' ? 'ยังไม่มี Canvas' : 'ยังไม่มีไฟล์ในห้องนี้',
+          load: load,
+        );
+        if (it == null || !mounted) return;
+        if (_c.text.isNotEmpty && !_c.text.endsWith(' ') && !_c.text.endsWith('\n')) _rich!.insertText(' ');
+        _rich!.applyLink(it.title, it.link);
+        _focus.requestFocus();
+        return;
+    }
+    await _runAttach(choice);
+  }
+
+  Future<void> _runAttach(String choice) async {
     if (choice == 'schedule') return _schedule();
     if (choice == 'slash') {
       if (_rich != null) {
@@ -602,7 +665,7 @@ class _ChatComposerState extends State<ChatComposer> {
   }
 
   Future<void> _emoji() async {
-    final e = await showNxEmojiPicker(context);
+    final e = _rich != null ? await showCampEmojiSheet(context) : await showNxEmojiPicker(context);
     if (e != null) {
       if (_rich != null) {
         _rich!.insertText(e);
@@ -675,96 +738,143 @@ class _ChatComposerState extends State<ChatComposer> {
 
   // ---- UI -----------------------------------------------------------------
 
-  /// Web `.camp-composer`: one box — format bar (T), the editor, then the foot row
-  /// (+ · T · emoji · @ · mic … send ⌄ schedule).
+  /// Slack-app composer (camp): collapsed it is one row (+ · first line · mic); focused it is a
+  /// sheet with a drag handle (drag up = full screen), the editor, then + · Aa · ☺ · @ · / … send.
+  /// Aa swaps the tool row for the formatting bar (✕ B I S </> link • 1. quote ```).
   Widget _richBox(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
+    final mq = MediaQuery.of(context);
     final editing = widget.editing;
     final hasText = _c.text.trim().isNotEmpty;
     final accent = widget.accent;
     final focused = _focus.hasFocus;
-    final border = accent?.withValues(alpha: 0.6) ?? cs.onSurface.withValues(alpha: focused ? 0.45 : 0.22);
-    final soft = dark ? cs.surfaceContainerHigh : const Color(0xFFF4F5F7);
-    const green = Color(0xFF289E6C); // web --cx-online #2bac76 mixed 92% with black
+    final collapsed = !focused && !_expanded && editing == null;
+    const green = Color(0xFF007A5A); // Slack send green
     Widget tool(String key, IconData icon, String tip, VoidCallback? onTap, {bool on = false}) => IconButton(
           key: ValueKey(key),
           tooltip: tr(tip),
           visualDensity: VisualDensity.compact,
-          style: IconButton.styleFrom(backgroundColor: on ? cs.primary.withValues(alpha: 0.12) : null, minimumSize: const Size(34, 34)),
-          icon: Icon(icon, size: 20, color: on ? cs.accentInk : cs.onSurfaceVariant),
+          style: IconButton.styleFrom(backgroundColor: on ? cs.primary.withValues(alpha: 0.12) : null, minimumSize: const Size(38, 38)),
+          icon: Icon(icon, size: 22, color: onTap == null ? cs.onSurfaceVariant.withValues(alpha: 0.4) : (on ? cs.accentInk : cs.onSurfaceVariant)),
           onPressed: onTap,
         );
     final canSchedule = widget.onSchedule != null && editing == null;
     final ready = hasText && !widget.sending;
-    final sendFg = ready ? Colors.white : cs.onSurfaceVariant.withValues(alpha: 0.6);
     final send = GestureDetector(
       key: const ValueKey('chat-send-wrap'),
       onLongPress: canSchedule && !widget.sending ? _schedule : null,
-      child: Container(
-        height: 32,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(color: ready ? green : Colors.transparent, borderRadius: BorderRadius.circular(6)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Semantics(
-            label: canSchedule ? tr('ส่ง (กดค้างเพื่อตั้งเวลา)') : tr('ส่ง'),
-            button: true,
-            child: InkWell(
-              key: const ValueKey('chat-send'),
-              onTap: ready ? _send : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Semantics(
+        label: canSchedule ? tr('ส่ง (กดค้างเพื่อตั้งเวลา)') : tr('ส่ง'),
+        button: true,
+        child: Material(
+          color: ready ? green : (dark ? cs.surfaceContainerHighest : const Color(0xFFE8E8E8)),
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey('chat-send'),
+            onTap: ready ? _send : null,
+            child: SizedBox(
+              width: 36,
+              height: 36,
+              child: Center(
                 child: widget.sending
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Icon(editing != null ? NxI.check : NxI.paperPlaneTilt, size: 19, color: sendFg),
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Icon(editing != null ? NxI.check : NxI.paperPlaneTilt, size: 18, color: ready ? Colors.white : cs.onSurfaceVariant.withValues(alpha: 0.55)),
               ),
             ),
           ),
-          if (canSchedule) ...[
-            Container(width: 1, color: ready ? Colors.white.withValues(alpha: 0.4) : cs.outlineVariant),
-            InkWell(
-              key: const ValueKey('chat-schedule'),
-              onTap: widget.sending ? null : _schedule,
-              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Icon(NxI.caretDown, size: 16, color: sendFg)),
-            ),
-          ],
-        ]),
+        ),
       ),
     );
+    final bg = accent != null ? Color.alphaBlend(accent.withValues(alpha: dark ? 0.14 : 0.08), cs.surface) : cs.surface;
+    final hint = tr(widget.hintText ?? 'พิมพ์ข้อความ…');
+    if (collapsed) {
+      return Container(
+        key: const ValueKey('chat-composer-collapsed'),
+        padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
+        decoration: BoxDecoration(color: bg, border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)))),
+        child: Row(children: [
+          tool('chat-plus', NxI.plus, 'แนบ', widget.sending ? null : _plus),
+          Expanded(
+            child: KeyedSubtree(
+              key: const ValueKey('chat-input'),
+              child: KeyedSubtree(key: _editorKey, child: CampEditor(controller: _rich!, focusNode: _focus, placeholder: hint, maxHeight: 40, onLink: _openLink)),
+            ),
+          ),
+          if (hasText) send else tool('chat-mic', NxI.microphone, 'อัดข้อความเสียง', widget.sending ? null : _startVoice),
+          ...widget.extraTools,
+        ]),
+      );
+    }
+    final fullH = (mq.size.height - mq.viewInsets.bottom - mq.padding.top - 170).clamp(160.0, 4000.0);
+    final canSlash = widget.onSlash != null && editing == null;
     return Container(
-      margin: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+      key: const ValueKey('chat-composer-open'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: accent != null ? Color.alphaBlend(accent.withValues(alpha: dark ? 0.14 : 0.08), cs.surface) : cs.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: border),
-        boxShadow: focused ? [BoxShadow(color: cs.onSurface.withValues(alpha: 0.12), spreadRadius: 1)] : null,
+        color: bg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.4 : 0.10), blurRadius: 12, offset: const Offset(0, -2))],
       ),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (_showFormat) ColoredBox(color: soft, child: CampFormatBar(controller: _rich!, onLink: _openLink)),
+        GestureDetector(
+          key: const ValueKey('chat-drag'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _expanded = !_expanded),
+          onVerticalDragUpdate: (d) => _dragDy += d.delta.dy,
+          onVerticalDragStart: (_) => _dragDy = 0,
+          onVerticalDragEnd: (d) {
+            final v = d.primaryVelocity ?? 0;
+            if (_dragDy < -24 || v < -300) {
+              setState(() => _expanded = true);
+            } else if (_dragDy > 24 || v > 300) {
+              if (_expanded) {
+                setState(() => _expanded = false);
+              } else {
+                _focus.unfocus();
+                setState(() {});
+              }
+            }
+          },
+          child: SizedBox(
+            height: 18,
+            child: Center(
+              child: Container(width: 36, height: 4, decoration: BoxDecoration(color: cs.outlineVariant, borderRadius: BorderRadius.circular(2))),
+            ),
+          ),
+        ),
         KeyedSubtree(
           key: const ValueKey('chat-input'),
-          child: CampEditor(
-            controller: _rich!,
-            focusNode: _focus,
-            placeholder: tr(widget.hintText ?? 'พิมพ์ข้อความ…'),
-            onLink: _openLink,
+          child: SizedBox(
+            height: _expanded ? fullH : null,
+            child: KeyedSubtree(key: _editorKey, child: CampEditor(controller: _rich!, focusNode: _focus, placeholder: hint, maxHeight: _expanded ? fullH : 140, onLink: _openLink)),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 6, 6),
+          padding: const EdgeInsets.fromLTRB(4, 2, 8, 6),
           child: Row(children: [
-            tool('chat-plus', NxI.plus, 'แนบ', widget.sending || editing != null ? null : _plus),
-            if (widget.formatting) tool('chat-format', NxI.textT, 'จัดรูปแบบ', () => setState(() => _showFormat = !_showFormat), on: _showFormat),
-            tool('chat-emoji', NxI.smiley, 'อิโมจิ', _emoji),
-            tool('chat-at', NxI.at, 'กล่าวถึง', () {
-              _rich!.insertText(_c.text.isEmpty || _c.text.endsWith(' ') || _c.text.endsWith('\n') ? '@' : ' @');
-              _focus.requestFocus();
-            }),
-            if (editing == null) tool('chat-mic', NxI.microphone, 'อัดข้อความเสียง', widget.sending ? null : _startVoice),
-            ...widget.extraTools,
-            const Spacer(),
+            if (_showFormat) ...[
+              tool('chat-format-close', NxI.x, 'ปิดแถบจัดรูปแบบ', () => setState(() => _showFormat = false)),
+              Expanded(child: CampFormatBar(controller: _rich!, onLink: _openLink, compact: true)),
+            ] else ...[
+              tool('chat-plus', NxI.plus, 'แนบ', widget.sending || editing != null ? null : _plus),
+              if (widget.formatting) tool('chat-format', NxI.textAa, 'จัดรูปแบบ', () => setState(() => _showFormat = true)),
+              tool('chat-emoji', NxI.smiley, 'อิโมจิ', _emoji),
+              tool('chat-at', NxI.at, 'กล่าวถึง', () {
+                _rich!.insertText(_c.text.isEmpty || _c.text.endsWith(' ') || _c.text.endsWith('\n') ? '@' : ' @');
+                _focus.requestFocus();
+              }),
+              if (canSlash)
+                tool('chat-slash-btn', NxI.slashSquare, 'คำสั่ง', hasText ? null : () {
+                  _rich!.insertText('/');
+                  _focus.requestFocus();
+                }),
+              ...widget.extraTools,
+              const Spacer(),
+            ],
+            const SizedBox(width: 4),
             send,
           ]),
         ),
@@ -820,10 +930,14 @@ class _ChatComposerState extends State<ChatComposer> {
           ),
         );
 
+    // Slack: @ fills the space above the composer; the person's other name in grey on the same line.
+    String sub(CampMentionItem it) => it.broadcast ? tr(it.id == 'here' ? 'แจ้งเตือนคนที่ออนไลน์ในห้องนี้' : 'แจ้งเตือนทุกคนในห้องนี้') : it.sub;
+    final mq = MediaQuery.of(context);
+    final mentionH = (mq.size.height - mq.viewInsets.bottom - mq.padding.top - 260).clamp(200.0, 560.0);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       ?widget.above,
       if (richMentions.isNotEmpty)
-        popup('chat-mention-list', [
+        popup('chat-mention-list', maxHeight: mentionH, [
           for (final it in richMentions)
             ListTile(
               dense: true,
@@ -849,7 +963,16 @@ class _ChatComposerState extends State<ChatComposer> {
                       ]),
                     ),
               title: Row(children: [
-                Flexible(child: Text(it.broadcast ? '@${it.id}' : it.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                Flexible(
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: it.broadcast ? '@${it.id}' : it.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      if (sub(it).isNotEmpty) TextSpan(text: '  ${sub(it)}', style: TextStyle(color: cs.onSurfaceVariant, fontWeight: FontWeight.w400)),
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
                 if (!it.broadcast && !it.member) ...[
                   const SizedBox(width: 6),
                   Container(
@@ -860,10 +983,6 @@ class _ChatComposerState extends State<ChatComposer> {
                   ),
                 ],
               ]),
-              subtitle: () {
-                final sub = it.broadcast ? tr(it.id == 'here' ? 'แจ้งเตือนคนที่ออนไลน์ในห้องนี้' : 'แจ้งเตือนทุกคนในห้องนี้') : it.sub;
-                return sub.isEmpty ? null : Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis);
-              }(),
               onTap: () => _pickRich(it),
             ),
         ]),
