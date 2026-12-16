@@ -3591,9 +3591,9 @@ class ApiClient {
     return ['$base/uploads/$enc', '$base/api/chat/upload/$enc'];
   }
 
-  Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file, {ProgressCallback? onSendProgress}) async {
+  Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file, {ProgressCallback? onSendProgress, CancelToken? cancel}) async {
     final form = FormData.fromMap({'file': file});
-    return _dataMap(await _send('POST', '/api/chat/rooms/$roomId/upload', data: form, onSendProgress: onSendProgress));
+    return _dataMap(await _send('POST', '/api/chat/rooms/$roomId/upload', data: form, onSendProgress: onSendProgress, cancel: cancel));
   }
 
   /// Big chat files (> 8 MB, up to the server's limit, 2 GB by default): resumable upload in chunks

@@ -18,7 +18,7 @@ import '../../../widgets/nx_icons.dart';
 /// PDF in a chat message (by mime type or `.pdf` name).
 bool chatFileIsPdf(String name, String? mime) => (mime ?? '').toLowerCase().contains('pdf') || name.toLowerCase().endsWith('.pdf');
 
-/// Opens a chat file: PDFs, Word (.docx), Excel (.xlsx) and CSV in the app; anything else in the
+/// Opens a chat file: PDFs, Word (.docx / .doc), Excel (.xlsx / .xls) and CSV in the app; anything else in the
 /// phone's browser / viewer as before.
 Future<void> openChatFile(BuildContext context, {required String url, required String name, String? mime}) async {
   if (chatFileIsPdf(name, mime)) {
@@ -104,7 +104,7 @@ class ChatOfficeScreen extends StatefulWidget {
   final String url;
   final String name;
 
-  /// `docx`, `xlsx` or `csv` ([officePreviewKind]).
+  /// `docx`, `xlsx`, `csv`, `doc` or `xls` ([officePreviewKind]).
   final String kind;
 
   /// Tests: the file's bytes instead of downloading it.
@@ -169,6 +169,12 @@ class _ChatOfficeScreenState extends State<ChatOfficeScreen> {
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final p = snap.data!;
           if (widget.kind == 'docx') return _ChatDocView(blocks: p.blocks);
+          if (widget.kind == 'doc') {
+            return Column(children: [
+              _LegacyNote(text: tr('ไฟล์ Word รุ่นเก่า (.doc): แสดงเฉพาะข้อความและตาราง — กดเปิดด้วยแอปอื่นเพื่อดูรูปแบบเต็ม')),
+              Expanded(child: _ChatDocView(blocks: p.blocks)),
+            ]);
+          }
           if (p.sheets.isEmpty || p.sheets.every((s) => s.rows.isEmpty)) {
             return Center(child: Text(tr('ไฟล์นี้ไม่มีข้อมูล')));
           }
@@ -194,6 +200,7 @@ class _ChatOfficeScreenState extends State<ChatOfficeScreen> {
                   ],
                 ),
               ),
+            if (widget.kind == 'xls') _LegacyNote(text: tr('ไฟล์ Excel รุ่นเก่า (.xls): แสดงค่าในเซลล์ ไม่มีรูปแบบตัวเลข/สี')),
             if (p.sheets[i].truncated)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -206,6 +213,29 @@ class _ChatOfficeScreenState extends State<ChatOfficeScreen> {
           ]);
         },
       ),
+    );
+  }
+}
+
+/// One quiet line above an old-format preview: what is (not) shown.
+class _LegacyNote extends StatelessWidget {
+  const _LegacyNote({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('chat-office-legacy-note'),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        Icon(Icons.info_outline_rounded, size: 16, color: cs.onSurfaceVariant),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
+      ]),
     );
   }
 }

@@ -20,6 +20,7 @@ import 'app_theme.dart';
 
 import '../services/api_client.dart';
 import '../services/app_lock.dart';
+import '../services/chat_upload_manager.dart';
 import '../services/device_push_service.dart';
 import 'device_widgets/device_widget_sync.dart';
 import '../services/offline_queue.dart';
@@ -930,7 +931,11 @@ class AppConfig extends ChangeNotifier {
     UnreadNotifications.instance.refresh(apiClient);
     PendingApprovals.instance.refresh(apiClient, userId: _session.userId);
     if (_session.canAccess('social-platform')) OmniUnread.instance.refresh(apiClient);
-    if (_session.canAccess('community-chat') || _session.canAccess('camp')) ChatUnread.instance.refresh(apiClient);
+    if (_session.canAccess('community-chat') || _session.canAccess('camp')) {
+      ChatUnread.instance.refresh(apiClient);
+      // files that were still going up when the app was closed carry on now (not only when the room opens)
+      unawaited(ChatUploadManager.instance.attach(apiClient, businessScope));
+    }
     if (_serverInfo?.has('chat_v4') ?? false) unawaited(apiClient.ensureChatFileToken());
     bindCalls(this);
     unawaited(syncServerLanguage());
