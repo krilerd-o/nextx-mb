@@ -8,6 +8,7 @@ import '../../core/history_events.dart' show historyActionTitle;
 import '../../core/i18n.dart';
 import '../../core/status_labels.dart';
 import '../../core/thai_time.dart';
+import '../../core/workspace_models.dart' show formatMinutes;
 import '../../services/api_client.dart';
 import '../../core/entity_display.dart';
 import '../../widgets/app_bottom_sheet.dart';
@@ -85,8 +86,53 @@ String caseActionLabel(String a) => tr(switch (a) {
       'cancel' => 'ยกเลิกเคส',
       'wait' => 'พักเคส',
       'resume' => 'ทำต่อ',
+      'reopen' => 'เปิดเคสกลับ',
+      'worklog_update' => 'แก้ไขเวลา',
+      'worklog_delete' => 'ลบเวลา',
       _ => a,
     });
+
+/// «ปรับยอดคืน Manday −2h» from the API's `manday_adjust` (sum over requests); '' when none.
+String caseMandayAdjustText(Object? adjust) {
+  if (adjust is! List) return '';
+  double total = 0;
+  for (final a in adjust) {
+    if (a is Map && '${a['status']}' == 'adjusted') total += num.tryParse('${a['hours']}')?.toDouble() ?? 0;
+  }
+  if (total.abs() < 0.01) return '';
+  final n = (total * 100).round() / 100;
+  final s = n == n.roundToDouble() ? n.abs().toStringAsFixed(0) : '${n.abs()}';
+  return '${tr('ปรับยอดคืน Manday')} ${n > 0 ? '+' : '−'}${s}h';
+}
+
+/// Detail line of a `worklog_update` / `worklog_delete` status event; null for other actions.
+String? caseWorklogEventText(Map<String, dynamic> e) {
+  final a = '${e['action'] ?? ''}';
+  if (a != 'worklog_update' && a != 'worklog_delete') return null;
+  final d = e['details'] is Map ? e['details'] as Map : const {};
+  final w = d['worklog'] is Map ? d['worklog'] as Map : const {};
+  final before = w['before'] is Map ? w['before'] as Map : const {};
+  final after = w['after'] is Map ? w['after'] as Map : const {};
+  String m(Object? v) {
+    final n = int.tryParse('${v ?? ''}') ?? 0;
+    final f = formatMinutes(n);
+    return f.isEmpty ? '${n}m' : f;
+  }
+
+  final bits = <String>[
+    if (a == 'worklog_delete')
+      '${tr('ลบ')} ${m(before['time_spent_minutes'])}'
+    else if ('${before['time_spent_minutes']}' != '${after['time_spent_minutes']}')
+      '${m(before['time_spent_minutes'])} → ${m(after['time_spent_minutes'])}'
+    else
+      tr('แก้รายละเอียด/วันที่'),
+    if ('${w['owner_name'] ?? ''}'.isNotEmpty) '${tr('ของ')} ${w['owner_name']}',
+    if (d['time_spent_total'] != null) '${tr('รวม')} ${m(d['time_spent_total'])}',
+  ];
+  final md = caseMandayAdjustText(d['manday_adjust']);
+  if (md.isNotEmpty) bits.add(md);
+  return bits.join(' · ');
+}
 
 bool _isAdmin(AppConfig c) {
   final r = (c.session.businessRole ?? '').toLowerCase();

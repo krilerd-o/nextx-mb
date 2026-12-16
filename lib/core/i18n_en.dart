@@ -7257,6 +7257,18 @@ const Map<String, String> enStrings = {
   'แล้ว': 'done',
   'ทุกห้อง (Super Admin)': 'All rooms (Super Admin)',
   'คุณกำลังดูในฐานะ Super Admin · เข้าร่วมเพื่อพิมพ์': 'You are viewing as Super Admin · Join to post',
+  'แก้ไขเวลาแล้ว': 'Time updated',
+  'ลบเวลาที่ลงไว้': 'Delete logged time',
+  'เคสนี้ปิดหรือยกเลิกแล้ว — ยอดคืน Manday ของสัญญาจะถูกปรับตามเวลาใหม่อัตโนมัติ': 'This case is closed or cancelled — the contract Manday release will be adjusted to the new time automatically',
+  'ลบเวลา': 'Delete time',
+  'ลบเวลาแล้ว': 'Time deleted',
+  'เวลาที่ลงตอนปิดเคส': 'Time logged at close',
+  'ตอนปิดเคส': 'At close',
+  'เปิดเคสกลับ': 'Reopen case',
+  'แก้ไขเวลา': 'Time edited',
+  'แก้รายละเอียด/วันที่': 'Details/date edited',
+  'ลบการลงเวลา': 'Delete time log',
+  'ปรับยอดคืน Manday': 'Manday release adjusted',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
