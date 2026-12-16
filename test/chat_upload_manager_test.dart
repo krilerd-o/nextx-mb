@@ -11,7 +11,6 @@ import 'package:nextx_mobile/core/chat_picked_file.dart';
 import 'package:nextx_mobile/core/chat_upload_jobs.dart';
 import 'package:nextx_mobile/core/nx_network.dart';
 import 'package:nextx_mobile/services/api_client.dart';
-import 'package:nextx_mobile/services/api_exceptions.dart';
 import 'package:nextx_mobile/services/chat_outbox.dart';
 import 'package:nextx_mobile/services/chat_upload_manager.dart';
 

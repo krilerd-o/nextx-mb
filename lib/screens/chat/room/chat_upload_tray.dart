@@ -74,11 +74,11 @@ class _JobCard extends StatelessWidget {
     final pct = (job.progress * 100).floor();
     final going = job.remaining - errors;
     final head = going > 0
-        ? (active ? '${tr('ส่ง')} $going ${tr('ไฟล์')} · $pct%' : '${tr('หยุดไว้')} · $pct%')
+        ? (active ? '${tr('กำลังอัปโหลด')} $going · $pct%' : '${tr('หยุดไว้')} · $pct%')
         : errors == 0
             ? '${tr('กำลังส่งข้อความ')}…'
             : '';
-    final failed = errors > 0 ? '${head.isEmpty ? '' : ' · '}${tr('ไม่สำเร็จ')} $errors' : '';
+    final failed = errors > 0 ? '${head.isEmpty ? '' : ' · '}${tr('ล้มเหลว')} $errors' : '';
     return Container(
       key: ValueKey('chat-upload-job-${job.key}'),
       margin: const EdgeInsets.only(bottom: 6),
@@ -144,7 +144,7 @@ class _JobCard extends StatelessWidget {
         title: Text(tr('ยกเลิกการส่งไฟล์?')),
         content: Text(tr('ไฟล์ชุดนี้และข้อความจะไม่ถูกส่ง')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('ส่งต่อ'))),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('ไม่ยกเลิก'))),
           FilledButton(key: const ValueKey('chat-upload-cancel-ok'), onPressed: () => Navigator.pop(c, true), child: Text(tr('ยกเลิกการส่ง'))),
         ],
       ),
@@ -217,7 +217,7 @@ class _ItemRow extends StatelessWidget {
         else if (item.status == ChatUploadStatus.paused || (item.retryable && item.file.available))
           IconButton(
             key: ValueKey('chat-upload-resume-${item.id}'),
-            tooltip: item.status == ChatUploadStatus.error ? tr('ลองใหม่') : tr('ส่งต่อ'),
+            tooltip: item.status == ChatUploadStatus.error ? tr('ลองใหม่') : tr('อัปโหลดต่อ'),
             visualDensity: VisualDensity.compact,
             icon: Icon(item.status == ChatUploadStatus.error ? NxI.arrowsClockwise : NxI.play, size: 18, color: color),
             onPressed: () => manager.resume(item),

@@ -4,19 +4,24 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
+import 'office_legacy.dart';
+
 /// Read-only previews of office files inside the app (same idea as the web viewer):
 /// Word (.docx) → paragraphs + tables, Excel (.xlsx) → sheets of cells, CSV / TSV → one sheet.
 /// Pure Dart, so it runs in a background isolate (`compute`) and is unit tested.
 ///
-/// Old binary formats (.doc / .xls / .ppt) are not read here: they open outside the app.
+/// Old binary Word / Excel files (.doc / .xls, Office 97–2003) are read in office_legacy.dart (text
+/// and cell values only). PowerPoint opens outside the app.
 
-/// `docx`, `xlsx`, `csv` or null (not previewable in the app).
+/// `docx`, `xlsx`, `csv`, `doc`, `xls` or null (not previewable in the app).
 String? officePreviewKind(String name, [String? mime]) {
   final n = name.toLowerCase();
   final m = (mime ?? '').toLowerCase();
   if (n.endsWith('.docx') || m.contains('wordprocessingml')) return 'docx';
   if (n.endsWith('.xlsx') || n.endsWith('.xlsm') || m.contains('spreadsheetml')) return 'xlsx';
   if (n.endsWith('.csv') || n.endsWith('.tsv') || m == 'text/csv' || m == 'text/tab-separated-values') return 'csv';
+  if (n.endsWith('.doc') || n.endsWith('.dot') || m == 'application/msword') return 'doc';
+  if (n.endsWith('.xls') || n.endsWith('.xlt') || m == 'application/vnd.ms-excel') return 'xls';
   return null;
 }
 
@@ -339,6 +344,10 @@ OfficePreview readOfficePreview((String, String, Uint8List) a) {
       return OfficePreview(blocks: parseDocx(bytes));
     case 'xlsx':
       return OfficePreview(sheets: parseXlsx(bytes));
+    case 'doc':
+      return OfficePreview(blocks: parseDoc(bytes));
+    case 'xls':
+      return OfficePreview(sheets: parseXls(bytes));
     default:
       return OfficePreview(sheets: [parseCsv(bytes, name: name)]);
   }
