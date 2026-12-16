@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +11,7 @@ import '../../core/i18n.dart';
 import '../../core/nx_motion.dart';
 import '../../core/omni/omni.dart';
 import '../../core/omni/omni_case.dart';
+import '../../core/chat_picked_file.dart';
 import '../../widgets/nx_attachments.dart' show openNxImageViewer;
 import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_icons.dart';
@@ -163,7 +166,7 @@ class OmniMessageBubble extends StatelessWidget {
 
     final loc = m.type == 'location' ? m.location : null;
     final local = m.localFile;
-    if (local is ({Uint8List bytes, String name}) && atts.isEmpty) {
+    if (local is ChatPickedFile && atts.isEmpty) {
       // Still on the phone (sending / failed): show what is going out, with upload progress.
       final isImage = RegExp(r'\.(jpe?g|png|gif|webp)$', caseSensitive: false).hasMatch(local.name);
       children.add(ClipRRect(
@@ -172,7 +175,9 @@ class OmniMessageBubble extends StatelessWidget {
         child: isImage
             ? ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 220, maxHeight: 240),
-                child: Image.memory(local.bytes, fit: BoxFit.cover, cacheWidth: 600, gaplessPlayback: true),
+                child: local.inMemory || local.path == null
+                    ? Image.memory(local.bytes, fit: BoxFit.cover, cacheWidth: 600, gaplessPlayback: true)
+                    : Image.file(File(local.path!), fit: BoxFit.cover, cacheWidth: 600, gaplessPlayback: true),
               )
             : Container(
                 padding: const EdgeInsets.all(10),

@@ -1,8 +1,12 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show Headers;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nextx_mobile/core/chat_picked_file.dart';
+import 'package:nextx_mobile/core/chat_upload_jobs.dart';
 import 'package:nextx_mobile/core/chat_format.dart';
 import 'package:nextx_mobile/core/chat_upload_plan.dart';
 import 'package:nextx_mobile/services/api_client.dart';
@@ -16,10 +20,10 @@ Uint8List _b(int n, [int v = 1]) => Uint8List(n)..fillRange(0, n, v);
 void main() {
   test('planChatUploads: same file once, empty files skipped', () {
     final p = planChatUploads([
-      (bytes: _b(10), name: 'a.jpg'),
-      (bytes: _b(10), name: 'a.jpg'),
-      (bytes: _b(10), name: 'b.jpg'),
-      (bytes: Uint8List(0), name: 'empty.txt'),
+      ChatPickedFile(bytes: _b(10), name: 'a.jpg'),
+      ChatPickedFile(bytes: _b(10), name: 'a.jpg'),
+      ChatPickedFile(bytes: _b(10), name: 'b.jpg'),
+      ChatPickedFile(bytes: Uint8List(0), name: 'empty.txt'),
     ]);
     expect(p.files.map((f) => f.name), ['a.jpg', 'b.jpg']);
     expect(p.duplicates, 1);
@@ -32,6 +36,13 @@ void main() {
     expect(chatUploadRetryable(ApiEnvelopeException(429, 'E', 'slow down')), isTrue);
     expect(chatUploadRetryable(ApiEnvelopeException(413, 'E', 'too big')), isFalse);
     expect(chatUploadRetryable(ApiException(400, '')), isFalse);
+  });
+
+  test('older server without chunked uploads: ≤ 50 MB falls back to one piece', () {
+    expect(chatUploadFallbackToSingle(ApiException(404, ''), 20 << 20), isTrue);
+    expect(chatUploadFallbackToSingle(ApiEnvelopeException(404, 'E', 'nf'), 50 << 20), isTrue);
+    expect(chatUploadFallbackToSingle(ApiException(404, ''), 60 << 20), isFalse);
+    expect(chatUploadFallbackToSingle(ApiException(503, ''), 20 << 20), isFalse);
   });
 
   test('uniqueChatAttachments drops the same stored file', () {
@@ -93,11 +104,79 @@ void main() {
     };
     final client = ApiClient()..debugSetHttpAdapter(api);
     final seen = <int>[];
-    final r = await client.uploadChatFileChunked('7', bytes, 'big.bin', onProgress: (s, _) => seen.add(s));
+    final r = await client.uploadChatFileChunked('7', ChatPickedFile(bytes: bytes, name: 'big.bin'), onProgress: (s, _) => seen.add(s));
     expect(r['file_path'], 'chat/big.bin');
     final puts = api.calls.where((c) => c.method == 'PUT').map((c) => '${c.queryParameters['offset']}').toList();
     expect(puts, ['0', '${8 * mb}', '${8 * mb}', '${16 * mb}']);
     expect(api.callKeys.last, 'POST /api/chat/uploads/u1/complete');
     expect(seen.last, 20 * mb);
+  });
+
+  test('disk file: size without reading, ranges read from disk, same fingerprint as in memory', () async {
+    final dir = await Directory.systemTemp.createTemp('pick');
+    final data = Uint8List(300000);
+    for (var i = 0; i < data.length; i++) {
+      data[i] = (i * 31) & 0xff;
+    }
+    final f = File('${dir.path}/clip.mp4')..writeAsBytesSync(data);
+    final disk = ChatPickedFile(path: f.path, name: 'clip.mp4');
+    expect(disk.size, 300000);
+    expect(disk.inMemory, isFalse);
+    expect(await disk.readRange(1000, 1010), data.sublist(1000, 1010));
+    expect(disk.inMemory, isFalse); // a range read does not load the file
+    expect(await chatFileFingerprint(disk), chatBytesFingerprint(data));
+    expect(disk.available, isTrue);
+    f.deleteSync();
+    expect(disk.available, isFalse);
+    await dir.delete(recursive: true);
+  });
+
+  test('uploadChatFileChunked from a disk file sends every byte once, in order', () async {
+    const mb = 1 << 20;
+    final dir = await Directory.systemTemp.createTemp('pick');
+    final f = File('${dir.path}/big.bin')..writeAsBytesSync(Uint8List(17 * mb)..fillRange(0, 17 * mb, 5));
+    final api = FakeNextxAdapter({
+      'POST /api/chat/rooms/7/uploads': {'upload_id': 'u2', 'chunk_size': 8 * mb, 'offset': 8 * mb}, // resumes
+      'POST /api/chat/uploads/u2/complete': {'file_path': 'chat/big.bin'},
+    }, statusFor: <String, int>{});
+    final sizes = <int>[];
+    api.onRequest = (o) {
+      if (o.method == 'PUT') {
+        final off = int.parse('${o.queryParameters['offset']}');
+        final len = int.parse('${o.headers[Headers.contentLengthHeader]}');
+        sizes.add(len);
+        api.replies['PUT /api/chat/uploads/u2'] = {'offset': off + len};
+      }
+    };
+    final client = ApiClient()..debugSetHttpAdapter(api);
+    final r = await client.uploadChatFileChunked('7', ChatPickedFile(path: f.path, name: 'big.bin'));
+    expect(r['file_path'], 'chat/big.bin');
+    // the server already had 8 MB: only the rest goes up (8 MB + 1 MB)
+    expect(sizes, [8 * mb, 1 * mb]);
+    await dir.delete(recursive: true);
+  });
+
+  test('ChatUploadJobs: kept between app runs, disk files only, old jobs dropped', () async {
+    SharedPreferences.setMockInitialValues({});
+    final dir = await Directory.systemTemp.createTemp('pick');
+    final f = File('${dir.path}/a.mov')..writeAsBytesSync(_b(50));
+    final key = ChatUploadJobs.key('b1', '54', null);
+    expect(ChatUploadJobs.key('b1', '54', 't9'), 'chat_upload_job_b1_54_tt9');
+    await ChatUploadJobs.save(key, ChatUploadJob(text: 'งานชิ้นที่ 2', files: [
+      ChatPickedFile(path: f.path, name: 'a.mov'),
+      ChatPickedFile(bytes: _b(3), name: 'voice.m4a'), // in memory: cannot outlive the app
+    ], done: [
+      {'file_path': 'chat/1.jpg', 'file_name': '1.jpg'},
+    ]));
+    final job = await ChatUploadJobs.load(key);
+    expect(job!.text, 'งานชิ้นที่ 2');
+    expect(job.files.map((x) => '${x.name}:${x.size}'), ['a.mov:50']);
+    expect(job.done.single['file_path'], 'chat/1.jpg');
+    // after 48 hours the server has forgotten the upload: the job is dropped
+    expect(await ChatUploadJobs.load(key, now: DateTime.now().add(const Duration(hours: 49))), isNull);
+    expect(await ChatUploadJobs.load(key), isNull);
+    await ChatUploadJobs.save(key, ChatUploadJob(text: '', files: const [], done: const []));
+    expect(await ChatUploadJobs.load(key), isNull);
+    await dir.delete(recursive: true);
   });
 }

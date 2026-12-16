@@ -80,9 +80,9 @@ void main() {
       expect(chatCodeFileLook('main.dart')!.$1, 'DART');
       expect(chatCodeFileLook('data.JSON')!.$1, 'JSON');
       expect(chatCodeFileLook('report.pdf'), isNull);
-      expect(chatPickedIsMedia((bytes: Uint8List(0), name: 'a.jpg')), isTrue);
-      expect(chatPickedIsMedia((bytes: Uint8List(0), name: 'clip.mp4')), isTrue);
-      expect(chatPickedIsMedia((bytes: Uint8List(0), name: 'a.pdf')), isFalse);
+      expect(chatPickedIsMedia(ChatPickedFile(bytes: Uint8List(0), name: 'a.jpg')), isTrue);
+      expect(chatPickedIsMedia(ChatPickedFile(bytes: Uint8List(0), name: 'clip.mp4')), isTrue);
+      expect(chatPickedIsMedia(ChatPickedFile(bytes: Uint8List(0), name: 'a.pdf')), isFalse);
     });
   });
 
@@ -178,9 +178,9 @@ void main() {
               child: FilledButton(
                 onPressed: () async {
                   out = await showChatMediaPreview(context, [
-                    (bytes: png!, name: 'a.png'),
-                    (bytes: png, name: 'b.png'),
-                    (bytes: Uint8List(2048), name: 'clip.mp4'),
+                    ChatPickedFile(bytes: png!, name: 'a.png'),
+                    ChatPickedFile(bytes: png, name: 'b.png'),
+                    ChatPickedFile(bytes: Uint8List(2048), name: 'clip.mp4'),
                   ], roomName: 'ทีมขาย');
                 },
                 child: const Text('open'),
