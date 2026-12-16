@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import '../core/app_alice.dart';
 import '../core/doc_form/doc_pick_rules.dart' show pickerQueryParams;
 import 'api_exceptions.dart';
+import '../core/chat_picked_file.dart';
 import '../core/session_ended.dart';
 import 'http/tuned_adapter.dart';
 
@@ -3601,18 +3602,18 @@ class ApiClient {
   /// re-sends the current chunk. Returns the same map as [uploadChatFile].
   Future<Map<String, dynamic>> uploadChatFileChunked(
     String roomId,
-    Uint8List bytes,
-    String name, {
+    ChatPickedFile file, {
     void Function(int sent, int total)? onProgress,
     CancelToken? cancel,
   }) async {
-    final total = bytes.length;
+    final total = file.size;
+    final name = file.name;
     final init = _dataMap(await _send('POST', '/api/chat/rooms/$roomId/uploads', data: {
       'name': name,
       'size': total,
       'type': '',
-      // stands in for the file date: the same file → the same session (resume)
-      'last_modified': chatBytesFingerprint(bytes),
+      // stands in for the file date: the same file → the same session (resume, also after an app restart)
+      'last_modified': await chatFileFingerprint(file),
     }));
     final id = '${init['upload_id'] ?? ''}';
     if (id.isEmpty) throw ApiException(0, 'upload');
@@ -3621,7 +3622,8 @@ class ApiClient {
     onProgress?.call(offset, total);
     while (offset < total) {
       final end = offset + chunk > total ? total : offset + chunk;
-      final part = Uint8List.sublistView(bytes, offset, end);
+      // one chunk at a time from disk: a 2 GB video never sits in memory
+      final part = await file.readRange(offset, end);
       final base = offset;
       try {
         final r = _dataMap(await _send(
@@ -4597,16 +4599,34 @@ class DocPdfBytes extends ListBase<int> {
 /// Cheap stand-in for a file date: size + sampled bytes (start, middle, end), so the same picked
 /// file asks for the same upload session again (resume) without hashing all of it.
 int chatBytesFingerprint(Uint8List b) {
-  var h = 0x811c9dc5 ^ b.length;
-  void mix(int from, int to) {
-    for (var i = from; i < to && i < b.length; i++) {
-      h = ((h ^ b[i]) * 0x01000193) & 0x7fffffff;
+  final s = _chatFingerprintSpans(b.length);
+  return _chatFingerprint(b.length, [for (final r in s) Uint8List.sublistView(b, r.$1, r.$2)]);
+}
+
+/// [chatBytesFingerprint] of a picked file, reading only the three sampled spans from disk.
+Future<int> chatFileFingerprint(ChatPickedFile f) async {
+  final s = _chatFingerprintSpans(f.size);
+  return _chatFingerprint(f.size, [for (final r in s) await f.readRange(r.$1, r.$2)]);
+}
+
+const _chatFingerprintSample = 64 * 1024;
+
+List<(int, int)> _chatFingerprintSpans(int len) {
+  const n = _chatFingerprintSample;
+  final mid = len ~/ 2;
+  return [
+    (0, n < len ? n : len),
+    (mid, mid + n < len ? mid + n : len),
+    (len > n ? len - n : 0, len),
+  ];
+}
+
+int _chatFingerprint(int len, List<Uint8List> parts) {
+  var h = 0x811c9dc5 ^ len;
+  for (final p in parts) {
+    for (final x in p) {
+      h = ((h ^ x) * 0x01000193) & 0x7fffffff;
     }
   }
-  const n = 64 * 1024;
-  mix(0, n);
-  final mid = b.length ~/ 2;
-  mix(mid, mid + n);
-  mix(b.length > n ? b.length - n : 0, b.length);
   return h;
 }

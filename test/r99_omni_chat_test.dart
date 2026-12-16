@@ -17,6 +17,7 @@ import 'package:nextx_mobile/core/navigation/app_routes.dart';
 import 'package:nextx_mobile/core/navigation/notification_deep_link.dart';
 import 'package:nextx_mobile/core/navigation/route_access.dart';
 import 'package:nextx_mobile/core/omni/omni.dart';
+import 'package:nextx_mobile/core/chat_picked_file.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/core/nx_network.dart';
 import 'package:nextx_mobile/core/shell_tabs.dart';
@@ -507,7 +508,7 @@ void main() {
     });
 
     test('upload progress and local file on the bubble', () {
-      final m = OmniMessage({'id': 'local-1', '_state': 'sending', '_progress': 0.4, '_file': (bytes: Uint8List(3), name: 'a.png')});
+      final m = OmniMessage({'id': 'local-1', '_state': 'sending', '_progress': 0.4, '_file': ChatPickedFile(bytes: Uint8List(3), name: 'a.png')});
       expect(m.pending, isTrue);
       expect(m.progress, 0.4);
       expect(m.localFile, isNotNull);

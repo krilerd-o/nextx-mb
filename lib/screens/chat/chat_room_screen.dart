@@ -9,6 +9,7 @@ import '../../core/app_config.dart';
 import '../../core/camp_doc.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_merge.dart';
+import '../../core/chat_upload_jobs.dart';
 import '../../core/chat_upload_plan.dart';
 import '../../core/entity_display.dart';
 import '../../core/error_reporting.dart';
@@ -215,6 +216,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _loadScheduledCount();
+      unawaited(_resumeUploadJob());
       if (_v4) unawaited(_api.ensureChatFileToken().then((_) => mounted ? setState(() {}) : null));
     });
     _api.getChatRoomMembers(_id).then((m) {
@@ -767,67 +769,111 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await _sendFiles(r.files, text: r.caption);
   }
 
+  String get _jobKey => ChatUploadJobs.key(_scope, _id, _threadId);
+
+  /// Files that were still uploading when the app was closed: carry on now (big files continue
+  /// from the bytes the server already has). Files the phone has cleaned away since are named.
+  Future<void> _resumeUploadJob() async {
+    final key = _jobKey;
+    if (ChatUploadJobs.running.contains(key)) return;
+    final job = await ChatUploadJobs.load(key);
+    if (job == null || !mounted || ChatUploadJobs.running.contains(key)) return;
+    final present = [for (final f in job.files) if (f.available) f];
+    final missing = [for (final f in job.files) if (!f.available) f.name];
+    if (missing.isNotEmpty) _snack('${tr('ไฟล์ไม่อยู่ในเครื่องแล้ว ส่งต่อไม่ได้')}: ${missing.join(', ')}');
+    if (present.isEmpty && job.done.isEmpty) {
+      await ChatUploadJobs.clear(key);
+      return;
+    }
+    if (present.isNotEmpty && missing.isEmpty) _snack('${tr('อัปโหลดต่อจากครั้งก่อน')} ${present.length} ${tr('ไฟล์')}');
+    await _sendFiles(present, text: job.text, done: job.done);
+  }
+
   /// Uploads [files] one by one (each retried on network / server errors, big ones in resumable
-  /// chunks), then sends one message with all of them. When a file still fails, nothing is lost:
-  /// the files already up are kept and "ลองใหม่" carries on from the failed one.
+  /// chunks from disk), then sends one message with all of them. When a file still fails, nothing is
+  /// lost: the files already up are kept and "ลองใหม่" carries on from the failed one. The job is kept
+  /// on the phone while it runs, so closing the app mid-upload carries on next time ([_resumeUploadJob]).
   Future<void> _sendFiles(List<ChatPickedFile> files, {String text = '', List<Map<String, dynamic>> done = const []}) async {
     final plan = planChatUploads(files);
     if (plan.empty.isNotEmpty) _snack('${tr('ข้ามไฟล์ว่าง (0 ไบต์)')}: ${plan.empty.join(', ')}');
     final list = plan.files;
     if (list.isEmpty && done.isEmpty) return;
-    setState(() => _sending = true);
-    final uploaded = [...done];
-    for (var i = 0; i < list.length; i++) {
-      final f = list[i];
-      final label = list.length == 1 ? '${tr('กำลังส่งไฟล์')} ${f.name}' : '${tr('กำลังส่งไฟล์')} ${i + 1}/${list.length}';
-      void show(int sent, int total) {
-        if (!mounted) return;
-        final pct = total > 0 ? (sent * 100 ~/ total).clamp(0, 100) : 0;
-        final next = '$label · $pct%';
-        if (next != _uploading) setState(() => _uploading = next);
-      }
-
-      show(0, f.bytes.length);
-      try {
-        uploaded.add(await _uploadOne(f, show));
-      } catch (e) {
-        if (mounted) {
-          setState(() {
-            _sending = false;
-            _uploading = null;
-          });
-          final rest = list.sublist(i);
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(SnackBar(
-              duration: const Duration(seconds: 12),
-              content: Text('${tr('อัปโหลดไม่สำเร็จ')}: ${f.name} — ${formatApiError(e)}'),
-              action: SnackBarAction(label: tr('ลองใหม่'), onPressed: () => _sendFiles(rest, text: text, done: uploaded)),
-            ));
+    final key = _jobKey;
+    if (!ChatUploadJobs.running.add(key)) {
+      _snack(tr('กำลังส่งไฟล์ชุดก่อนอยู่ รอสักครู่'));
+      return;
+    }
+    try {
+      setState(() => _sending = true);
+      final uploaded = [...done];
+      await ChatUploadJobs.save(key, ChatUploadJob(text: text, files: list, done: uploaded));
+      for (var i = 0; i < list.length; i++) {
+        final f = list[i];
+        final label = list.length == 1 ? '${tr('กำลังส่งไฟล์')} ${f.name}' : '${tr('กำลังส่งไฟล์')} ${i + 1}/${list.length}';
+        void show(int sent, int total) {
+          if (!mounted) return;
+          final pct = total > 0 ? (sent * 100 ~/ total).clamp(0, 100) : 0;
+          final next = '$label · $pct%';
+          if (next != _uploading) setState(() => _uploading = next);
         }
-        return;
+
+        show(0, f.size);
+        try {
+          uploaded.add(await _uploadOne(f, show));
+          await ChatUploadJobs.save(key, ChatUploadJob(text: text, files: list.sublist(i + 1), done: uploaded));
+        } catch (e) {
+          // a refused file (too big, no rights …) would fail again next time: do not keep the job
+          if (!chatUploadRetryable(e)) await ChatUploadJobs.clear(key);
+          if (mounted) {
+            setState(() {
+              _sending = false;
+              _uploading = null;
+            });
+            final rest = list.sublist(i);
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(SnackBar(
+                duration: const Duration(seconds: 12),
+                content: Text('${tr('อัปโหลดไม่สำเร็จ')}: ${f.name} — ${formatApiError(e)}'),
+                action: SnackBarAction(label: tr('ลองใหม่'), onPressed: () => _sendFiles(rest, text: text, done: uploaded)),
+              ));
+          }
+          return;
+        }
       }
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _uploading = null;
+        });
+      }
+      await _send(text, const {}, attachments: uniqueChatAttachments(uploaded));
+      await ChatUploadJobs.clear(key);
+    } finally {
+      ChatUploadJobs.running.remove(key);
     }
-    if (mounted) {
-      setState(() {
-        _sending = false;
-        _uploading = null;
-      });
-    }
-    await _send(text, const {}, attachments: uniqueChatAttachments(uploaded));
   }
 
-  /// One file, tried up to 4 times (waits 1s / 3s / 8s) when the error is worth retrying.
+  /// One file, tried up to 4 times (waits 1s / 3s / 8s) when the error is worth retrying. Big files
+  /// go up in resumable chunks read from disk; small disk files are streamed, not loaded.
   Future<Map<String, dynamic>> _uploadOne(ChatPickedFile f, void Function(int sent, int total) progress) async {
     for (var attempt = 0;; attempt++) {
       try {
-        if (f.bytes.length > chatChunkThreshold) {
-          return await _api.uploadChatFileChunked(_id, f.bytes, f.name, onProgress: progress);
+        if (f.size > chatChunkThreshold) {
+          try {
+            return await _api.uploadChatFileChunked(_id, f, onProgress: progress);
+          } catch (e) {
+            // an older server without resumable uploads (404): send it in one piece (its 50 MB limit)
+            if (!chatUploadFallbackToSingle(e, f.size)) rethrow;
+          }
         }
+        final part = f.inMemory || f.path == null
+            ? MultipartFile.fromBytes(f.bytes, filename: f.name)
+            : await MultipartFile.fromFile(f.path!, filename: f.name);
         return await _api.uploadChatFile(
           _id,
-          MultipartFile.fromBytes(f.bytes, filename: f.name),
-          onSendProgress: (s, t) => progress(s, t > 0 ? t : f.bytes.length),
+          part,
+          onSendProgress: (s, t) => progress(s, t > 0 ? t : f.size),
         );
       } catch (e) {
         if (attempt >= chatUploadBackoff.length || !chatUploadRetryable(e)) rethrow;

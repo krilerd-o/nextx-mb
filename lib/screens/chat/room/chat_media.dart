@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/chat_format.dart';
@@ -183,8 +185,14 @@ class _MediaView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (chatAttachmentKind(null, file.name) == 'image') {
-      return Image.memory(
-        file.bytes,
+      // decoded at screen size (a 12 MP photo is not decoded in full for a thumbnail)
+      final ImageProvider img = ResizeImage(
+        file.inMemory || file.path == null ? MemoryImage(file.bytes) : FileImage(File(file.path!)),
+        width: large ? 1440 : 240,
+        policy: ResizeImagePolicy.fit,
+      );
+      return Image(
+        image: img,
         fit: large ? BoxFit.contain : BoxFit.cover,
         width: large ? null : double.infinity,
         height: large ? null : double.infinity,
@@ -195,7 +203,7 @@ class _MediaView extends StatelessWidget {
   }
 
   Widget _placeholder(IconData icon, {bool video = false}) {
-    final kb = file.bytes.length >= 1 << 20 ? '${(file.bytes.length / (1 << 20)).toStringAsFixed(1)} MB' : '${(file.bytes.length / 1024).ceil()} KB';
+    final kb = file.size >= 1 << 20 ? '${(file.size / (1 << 20)).toStringAsFixed(1)} MB' : '${(file.size / 1024).ceil()} KB';
     return Container(
       width: large ? 320 : double.infinity,
       height: large ? 200 : double.infinity,
