@@ -269,7 +269,7 @@ class ChatMessageBubble extends StatelessWidget {
     final fwd = m['forwarded_from'] is Map ? Map<String, dynamic>.from(m['forwarded_from'] as Map) : null;
     final reply = m['reply_to'] is Map ? Map<String, dynamic>.from(m['reply_to'] as Map) : replyFallback;
     final html = body.isNotEmpty && chatBodyIsHtml(body);
-    // long messages: 6 lines + "แสดงเพิ่มเติม" (web: CampCollapsibleText)
+    // long messages: ≤ 12 lines in full, longer fold to 8 + "แสดงเพิ่มเติม" (web: CampCollapsibleText)
     final bodyStyle = theme.textTheme.bodyMedium;
     final lineH = (bodyStyle?.fontSize ?? 14) * (bodyStyle?.height ?? 1.43);
     Widget fold(Widget w, Color? link) => ChatCollapsible(

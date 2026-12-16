@@ -31,10 +31,13 @@ bool chatRoomIsSelfDm(Map<String, dynamic> room, [String? me]) {
 }
 
 /// 'image' | 'video' | 'audio' | 'file'
+/// Pictures every phone can draw itself (HEIC / TIFF / BMP use the server's JPEG preview when there is one).
+bool chatImageDecodable(String name) => !RegExp(r'\.(heic|heif|tiff?|bmp)$', caseSensitive: false).hasMatch(name);
+
 String chatAttachmentKind(String? mime, [String? name]) {
   final m = (mime ?? '').toLowerCase();
   final ext = (name ?? '').split('.').last.toLowerCase();
-  if (m.startsWith('image/') || const ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'].contains(ext)) return 'image';
+  if (m.startsWith('image/') || const ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'tif', 'tiff', 'bmp'].contains(ext)) return 'image';
   if (m.startsWith('video/') || const ['mp4', 'mov', 'm4v', '3gp'].contains(ext)) return 'video';
   if (m.startsWith('audio/') || const ['m4a', 'aac', 'mp3', 'wav', 'ogg', 'opus'].contains(ext)) return 'audio';
   return 'file';

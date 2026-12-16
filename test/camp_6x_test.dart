@@ -90,19 +90,22 @@ void main() {
     expect(find.byKey(const ValueKey('chat-link-card-d')), findsNothing, reason: 'not the generic card');
   });
 
-  testWidgets('long message: 6 lines, "แสดงเพิ่มเติม" opens, "แสดงน้อยลง" folds', (tester) async {
-    final long = List.generate(14, (i) => 'บรรทัดที่ ${i + 1} ของข้อความยาว').join('\n');
+  testWidgets('long message (> 12 lines): 8 lines, "แสดงเพิ่มเติม" opens, "แสดงน้อยลง" folds; ≤ 12 lines in full', (tester) async {
+    final long = List.generate(16, (i) => 'บรรทัดที่ ${i + 1} ของข้อความยาว').join('\n');
+    final twelve = List.generate(12, (i) => 'สิบสอง ${i + 1}').join('\n');
     await _pump(
       tester,
       ListView(children: [
         ChatMessageBubble(message: _msg(1, long), me: '3', showName: true, showAvatar: true, onLongPress: () {}, flat: true),
         ChatMessageBubble(message: _msg(2, 'สั้น ๆ\nสองบรรทัด'), me: '3', showName: true, showAvatar: true, onLongPress: () {}, flat: true),
+        ChatMessageBubble(message: _msg(3, twelve), me: '3', showName: true, showAvatar: true, onLongPress: () {}, flat: true),
       ]),
       const {},
     );
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('chat-more-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('chat-more-2')), findsNothing, reason: 'short messages: no button');
+    expect(find.byKey(const ValueKey('chat-more-3')), findsNothing, reason: '12 lines show in full');
     final box = find.byType(ChatCollapsible).first;
     final folded = tester.getSize(box).height;
     expect(find.text('แสดงเพิ่มเติม'), findsOneWidget);
