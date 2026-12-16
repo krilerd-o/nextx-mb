@@ -3228,6 +3228,8 @@ const Map<String, String> enStrings = {
   'บันทึกไฟล์แล้ว': 'File saved',
   'รออัปโหลดให้เสร็จ': 'Wait for uploads to finish',
   'อัปโหลดไม่สำเร็จ': 'Upload failed',
+  'กำลังส่งไฟล์': 'Sending',
+  'ข้ามไฟล์ว่าง (0 ไบต์)': 'Skipped empty files (0 bytes)',
   'เขียนจากช่องด้านล่างของจอ — พิมพ์ @ เพื่อกล่าวถึง แนบรูป ไฟล์ หรือลิงก์ได้': 'Write in the box at the bottom — type @ to mention, attach photos, files or links',
   'เขียนจากช่องด้านบน — พิมพ์ @ เพื่อกล่าวถึง แนบรูป ไฟล์ หรือลิงก์ได้': 'Write in the box above — type @ to mention, attach photos, files or links',
   'เริ่มสนทนาได้จากช่องด้านล่าง — พิมพ์ @ เพื่อกล่าวถึง แนบรูป ไฟล์ หรือลิงก์ได้': 'Start the conversation below — type @ to mention, attach photos, files or links',

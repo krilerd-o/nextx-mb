@@ -9,6 +9,7 @@ import '../../core/app_config.dart';
 import '../../core/camp_doc.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_merge.dart';
+import '../../core/chat_upload_plan.dart';
 import '../../core/entity_display.dart';
 import '../../core/error_reporting.dart';
 import '../../core/i18n.dart';
@@ -766,24 +767,46 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await _sendFiles(r.files, text: r.caption);
   }
 
-  Future<void> _sendFiles(List<ChatPickedFile> files, {String text = ''}) async {
+  /// Uploads [files] one by one (each retried on network / server errors, big ones in resumable
+  /// chunks), then sends one message with all of them. When a file still fails, nothing is lost:
+  /// the files already up are kept and "ลองใหม่" carries on from the failed one.
+  Future<void> _sendFiles(List<ChatPickedFile> files, {String text = '', List<Map<String, dynamic>> done = const []}) async {
+    final plan = planChatUploads(files);
+    if (plan.empty.isNotEmpty) _snack('${tr('ข้ามไฟล์ว่าง (0 ไบต์)')}: ${plan.empty.join(', ')}');
+    final list = plan.files;
+    if (list.isEmpty && done.isEmpty) return;
     setState(() => _sending = true);
-    final uploaded = <Map<String, dynamic>>[];
-    try {
-      for (var i = 0; i < files.length; i++) {
-        final f = files[i];
-        if (mounted) setState(() => _uploading = files.length == 1 ? 'กำลังส่ง ${f.name}' : 'กำลังส่งไฟล์ ${i + 1}/${files.length}');
-        uploaded.add(await _api.uploadChatFile(_id, MultipartFile.fromBytes(f.bytes, filename: f.name)));
+    final uploaded = [...done];
+    for (var i = 0; i < list.length; i++) {
+      final f = list[i];
+      final label = list.length == 1 ? '${tr('กำลังส่งไฟล์')} ${f.name}' : '${tr('กำลังส่งไฟล์')} ${i + 1}/${list.length}';
+      void show(int sent, int total) {
+        if (!mounted) return;
+        final pct = total > 0 ? (sent * 100 ~/ total).clamp(0, 100) : 0;
+        final next = '$label · $pct%';
+        if (next != _uploading) setState(() => _uploading = next);
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _sending = false;
-          _uploading = null;
-        });
+
+      show(0, f.bytes.length);
+      try {
+        uploaded.add(await _uploadOne(f, show));
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _sending = false;
+            _uploading = null;
+          });
+          final rest = list.sublist(i);
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(
+              duration: const Duration(seconds: 12),
+              content: Text('${tr('อัปโหลดไม่สำเร็จ')}: ${f.name} — ${formatApiError(e)}'),
+              action: SnackBarAction(label: tr('ลองใหม่'), onPressed: () => _sendFiles(rest, text: text, done: uploaded)),
+            ));
+        }
+        return;
       }
-      _snack(formatApiError(e));
-      return;
     }
     if (mounted) {
       setState(() {
@@ -791,7 +814,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _uploading = null;
       });
     }
-    await _send(text, const {}, attachments: uploaded);
+    await _send(text, const {}, attachments: uniqueChatAttachments(uploaded));
+  }
+
+  /// One file, tried up to 4 times (waits 1s / 3s / 8s) when the error is worth retrying.
+  Future<Map<String, dynamic>> _uploadOne(ChatPickedFile f, void Function(int sent, int total) progress) async {
+    for (var attempt = 0;; attempt++) {
+      try {
+        if (f.bytes.length > chatChunkThreshold) {
+          return await _api.uploadChatFileChunked(_id, f.bytes, f.name, onProgress: progress);
+        }
+        return await _api.uploadChatFile(
+          _id,
+          MultipartFile.fromBytes(f.bytes, filename: f.name),
+          onSendProgress: (s, t) => progress(s, t > 0 ? t : f.bytes.length),
+        );
+      } catch (e) {
+        if (attempt >= chatUploadBackoff.length || !chatUploadRetryable(e)) rethrow;
+        await Future<void>.delayed(chatUploadBackoff[attempt]);
+      }
+    }
   }
 
   // ---- chat_v4: schedule, slash commands, synced drafts ---------------------

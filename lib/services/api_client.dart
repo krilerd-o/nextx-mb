@@ -3590,9 +3590,59 @@ class ApiClient {
     return ['$base/uploads/$enc', '$base/api/chat/upload/$enc'];
   }
 
-  Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file) async {
+  Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file, {ProgressCallback? onSendProgress}) async {
     final form = FormData.fromMap({'file': file});
-    return _dataMap(await _send('POST', '/api/chat/rooms/$roomId/upload', data: form));
+    return _dataMap(await _send('POST', '/api/chat/rooms/$roomId/upload', data: form, onSendProgress: onSendProgress));
+  }
+
+  /// Big chat files (> 8 MB, up to the server's limit, 2 GB by default): resumable upload in chunks
+  /// (`POST /chat/rooms/:id/uploads` → `PUT /chat/uploads/:id?offset=` → `/complete`). Asking again for
+  /// the same file continues from the bytes the server already has, so a dropped connection only
+  /// re-sends the current chunk. Returns the same map as [uploadChatFile].
+  Future<Map<String, dynamic>> uploadChatFileChunked(
+    String roomId,
+    Uint8List bytes,
+    String name, {
+    void Function(int sent, int total)? onProgress,
+    CancelToken? cancel,
+  }) async {
+    final total = bytes.length;
+    final init = _dataMap(await _send('POST', '/api/chat/rooms/$roomId/uploads', data: {
+      'name': name,
+      'size': total,
+      'type': '',
+      // stands in for the file date: the same file → the same session (resume)
+      'last_modified': chatBytesFingerprint(bytes),
+    }));
+    final id = '${init['upload_id'] ?? ''}';
+    if (id.isEmpty) throw ApiException(0, 'upload');
+    final chunk = (init['chunk_size'] is num ? (init['chunk_size'] as num).toInt() : 8 << 20).clamp(1 << 20, 16 << 20);
+    var offset = init['offset'] is num ? (init['offset'] as num).toInt() : 0;
+    onProgress?.call(offset, total);
+    while (offset < total) {
+      final end = offset + chunk > total ? total : offset + chunk;
+      final part = Uint8List.sublistView(bytes, offset, end);
+      final base = offset;
+      try {
+        final r = _dataMap(await _send(
+          'PUT',
+          '/api/chat/uploads/$id',
+          query: {'offset': offset},
+          data: Stream<List<int>>.value(part),
+          cancel: cancel,
+          options: Options(contentType: 'application/octet-stream', headers: {Headers.contentLengthHeader: part.length}),
+          onSendProgress: (sent, _) => onProgress?.call(base + sent, total),
+        ));
+        offset = r['offset'] is num ? (r['offset'] as num).toInt() : end;
+      } on ApiEnvelopeException catch (e) {
+        if (e.statusCode != 409) rethrow;
+        // the server has a different number of bytes: continue from its count
+        final st = _dataMap(await _send('GET', '/api/chat/uploads/$id'));
+        offset = st['offset'] is num ? (st['offset'] as num).toInt() : 0;
+      }
+      onProgress?.call(offset, total);
+    }
+    return _dataMap(await _send('POST', '/api/chat/uploads/$id/complete', cancel: cancel));
   }
 
   Future<void> markChatRead(String roomId, String messageId) async {
@@ -4542,4 +4592,21 @@ class DocPdfBytes extends ListBase<int> {
     if (w == null || w.isEmpty) return null;
     return w == 'draft-unstamped';
   }
+}
+
+/// Cheap stand-in for a file date: size + sampled bytes (start, middle, end), so the same picked
+/// file asks for the same upload session again (resume) without hashing all of it.
+int chatBytesFingerprint(Uint8List b) {
+  var h = 0x811c9dc5 ^ b.length;
+  void mix(int from, int to) {
+    for (var i = from; i < to && i < b.length; i++) {
+      h = ((h ^ b[i]) * 0x01000193) & 0x7fffffff;
+    }
+  }
+  const n = 64 * 1024;
+  mix(0, n);
+  final mid = b.length ~/ 2;
+  mix(mid, mid + n);
+  mix(b.length > n ? b.length - n : 0, b.length);
+  return h;
 }
