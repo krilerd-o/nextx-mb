@@ -327,6 +327,7 @@ Future<WsWorklogInput?> showWsLogTimeSheet(
   String? lockedStatusId,
   NxCommentsController? comment,
   bool? hasComment,
+  bool showCommentLink = true,
 }) {
   return showAppBottomSheet<WsWorklogInput>(
     context: context,
@@ -344,6 +345,7 @@ Future<WsWorklogInput?> showWsLogTimeSheet(
       lockedStatusId: lockedStatusId,
       comment: comment,
       hasComment: hasComment,
+      showCommentLink: showCommentLink,
     ),
   );
 }
@@ -362,6 +364,7 @@ class _LogTimeBody extends StatefulWidget {
     this.lockedStatusId,
     this.comment,
     this.hasComment,
+    this.showCommentLink = true,
   });
   final int? minutes;
   final String? description;
@@ -375,6 +378,7 @@ class _LogTimeBody extends StatefulWidget {
   final String? lockedStatusId;
   final NxCommentsController? comment;
   final bool? hasComment;
+  final bool showCommentLink;
 
   @override
   State<_LogTimeBody> createState() => _LogTimeBodyState();
@@ -637,7 +641,7 @@ class _LogTimeBodyState extends State<_LogTimeBody> {
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
               ),
             ),
-            if (widget.edit)
+            if (widget.edit && widget.showCommentLink)
               CheckboxListTile(
                 key: const ValueKey('ws-log-update-comment'),
                 contentPadding: EdgeInsets.zero,

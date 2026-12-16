@@ -594,6 +594,89 @@ class CaseTimeLogCardState extends State<CaseTimeLogCard> {
     widget.onChanged();
   }
 
+  Map<String, dynamic>? get _closeLog {
+    for (final w in _logs ?? const <Map<String, dynamic>>[]) {
+      if ('${w['source']}' == 'close') return w;
+    }
+    return null;
+  }
+
+  bool _canManage(Map<String, dynamic> w) => widget.canEdit && w['can_manage'] == true;
+
+  Future<void> _afterChange(Map<String, dynamic> res, String okMsg) async {
+    HapticFeedback.mediumImpact();
+    final m = caseMandayAdjustText(res['manday_adjust']);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m.isEmpty ? tr(okMsg) : '${tr(okMsg)} · $m')));
+    setState(() => _logsOpen = true);
+    await _load();
+    widget.onChanged();
+  }
+
+  Future<void> _editLog(Map<String, dynamic> w) async {
+    final r = await showWsLogTimeSheet(
+      context,
+      edit: true,
+      minutes: int.tryParse('${w['time_spent_minutes'] ?? ''}'),
+      description: '${w['work_description'] ?? ''}',
+      remaining: int.tryParse('${w['time_remaining_minutes'] ?? ''}'),
+      startedAt: '${w['started_at'] ?? w['created_at'] ?? ''}',
+      showCommentLink: false,
+    );
+    if (r == null || !mounted) return;
+    try {
+      final res = await _api.updateCaseWorklog(widget.caseId, '${w['id']}', {
+        'time_spent_minutes': r.minutes,
+        'time_remaining_minutes': r.remaining,
+        'work_description': (r.description ?? '').trim(),
+        if (r.startedAt != null) 'started_at': r.startedAt,
+      });
+      if (mounted) await _afterChange(res, 'แก้ไขเวลาแล้ว');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    }
+  }
+
+  Future<void> _deleteLog(Map<String, dynamic> w) async {
+    final m = int.tryParse('${w['time_spent_minutes'] ?? 0}') ?? 0;
+    final who = _who(w);
+    final closed = RegExp(r'^ปิดเคส|ยกเลิก').hasMatch('${widget.row['case_status'] ?? ''}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('case-worklog-delete-dialog'),
+        title: Text(tr('ลบเวลาที่ลงไว้')),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${tr('ลบการลงเวลา')} ${formatMinutes(m)} ${tr('ของ')} $who'),
+          if (closed)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(tr('เคสนี้ปิดหรือยกเลิกแล้ว — ยอดคืน Manday ของสัญญาจะถูกปรับตามเวลาใหม่อัตโนมัติ'),
+                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: const Color(0xFFB45309))),
+            ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
+          FilledButton(
+            key: const ValueKey('case-worklog-delete-confirm'),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(tr('ลบเวลา')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final res = await _api.deleteCaseWorklog(widget.caseId, '${w['id']}');
+      if (mounted) await _afterChange(res, 'ลบเวลาแล้ว');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr(formatApiError(e)))));
+    }
+  }
+
+  String _who(Map<String, dynamic> w) =>
+      '${w['user_name'] ?? ''}'.trim().isNotEmpty ? '${w['user_name']}' : (widget.users['${w['user_id']}'] ?? '—');
+
   Future<void> _recompute() async {
     setState(() => _recomputing = true);
     try {
@@ -630,6 +713,12 @@ class CaseTimeLogCardState extends State<CaseTimeLogCard> {
         widget.canEdit ? _chip(context, _recomputing ? 'กำลังอัปเดต…' : 'อัปเดต', _recomputing ? null : _recompute, const ValueKey('case-actual-update')) : null,
       ),
       ('ลงเวลารวม', _logs == null ? '…' : mins(loggedMinutes), widget.canEdit ? _chip(context, 'ลงเวลา', _logTime, const ValueKey('case-log-time')) : null),
+      if (_closeLog != null)
+        (
+          'เวลาที่ลงตอนปิดเคส',
+          mins(_closeLog!['time_spent_minutes']),
+          _canManage(_closeLog!) ? _chip(context, 'แก้ไข', () => _editLog(_closeLog!), const ValueKey('case-close-time-edit')) : null,
+        ),
     ];
     Widget fold(String label, int? count, bool open, VoidCallback onTap, Key key) => InkWell(
           key: key,
@@ -685,7 +774,9 @@ class CaseTimeLogCardState extends State<CaseTimeLogCard> {
                   child: Text.rich(TextSpan(children: [
                     TextSpan(text: '${caseWallText(e['at'])}${'${e['user_name'] ?? ''}'.isEmpty ? '' : ' · ${e['user_name']}'}\n', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                     TextSpan(text: '${caseActionLabel('${e['action'] ?? ''}')}  ', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    TextSpan(text: '${e['from_status'] ?? tr('(ว่าง)')} → ${e['to_status'] ?? '—'}'),
+                    TextSpan(
+                      text: caseWorklogEventText(e) ?? '${e['from_status'] ?? tr('(ว่าง)')} → ${e['to_status'] ?? '—'}',
+                    ),
                   ])),
                 ),
         ],
@@ -711,8 +802,10 @@ class CaseTimeLogCardState extends State<CaseTimeLogCard> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final m = int.tryParse('${w['time_spent_minutes'] ?? 0}') ?? 0;
-    final who = '${w['user_name'] ?? ''}'.trim().isNotEmpty ? '${w['user_name']}' : (widget.users['${w['user_id']}'] ?? '—');
+    final who = _who(w);
+    final manage = _canManage(w);
     return Container(
+      key: ValueKey('case-worklog-${w['id']}'),
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(color: const Color(0xFF0EA5E9).withValues(alpha: 0.07), borderRadius: BorderRadius.circular(12)),
@@ -726,12 +819,38 @@ class CaseTimeLogCardState extends State<CaseTimeLogCard> {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(who, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+            Row(children: [
+              Flexible(child: Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700))),
+              if ('${w['source']}' == 'close') ...[
+                const SizedBox(width: 6),
+                Container(
+                  key: ValueKey('case-worklog-close-badge-${w['id']}'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: const Color(0xFF10B981).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(6)),
+                  child: Text(tr('ตอนปิดเคส'), style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700, color: const Color(0xFF047857))),
+                ),
+              ],
+            ]),
             Text(caseWallText(w['started_at'] ?? w['created_at']), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
             if ('${w['work_description'] ?? ''}'.trim().isNotEmpty)
               Padding(padding: const EdgeInsets.only(top: 3), child: Text('${w['work_description']}', maxLines: 3, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall)),
           ]),
         ),
+        if (manage)
+          PopupMenuButton<String>(
+            key: ValueKey('case-worklog-menu-${w['id']}'),
+            tooltip: tr('จัดการ'),
+            padding: EdgeInsets.zero,
+            icon: Icon(NxI.dotsThreeVertical, size: 18, color: cs.onSurfaceVariant),
+            onSelected: (v) => v == 'edit' ? _editLog(w) : _deleteLog(w),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'edit', child: Row(children: [const Icon(NxI.pencilSimple, size: 18), const SizedBox(width: 10), Text(tr('แก้ไข'))])),
+              PopupMenuItem(
+                value: 'delete',
+                child: Row(children: [Icon(NxI.trash, size: 18, color: cs.error), const SizedBox(width: 10), Text(tr('ลบ'), style: TextStyle(color: cs.error))]),
+              ),
+            ],
+          ),
       ]),
     );
   }
