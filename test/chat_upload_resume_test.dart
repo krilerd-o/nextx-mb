@@ -15,6 +15,8 @@ import 'package:nextx_mobile/core/chat_upload_jobs.dart';
 import 'package:nextx_mobile/core/server_profile.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/screens/chat/chat_room_screen.dart';
+import 'package:nextx_mobile/services/chat_outbox.dart';
+import 'package:nextx_mobile/services/chat_upload_manager.dart';
 
 import 'support/fake_api.dart';
 
@@ -28,8 +30,11 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('files still uploading when the app closed go out the next time the room opens', (tester) async {
+  testWidgets('files still uploading when the app closed carry on (tray), a cleaned-away file is named until removed', (tester) async {
     SharedPreferences.setMockInitialValues({});
+    ChatOutbox.instance.resetForTest();
+    ChatUploadManager.instance.resetForTest();
+    addTearDown(ChatUploadManager.instance.resetForTest);
     FlutterSecureStorage.setMockInitialValues({});
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
@@ -54,27 +59,33 @@ void main() {
     config.debugSetServerInfo(MobileServerInfo(features: {'chat_v2', 'chat_v3'}));
 
     // the earlier run: photo 1 was already up, site.pdf was mid-upload, gone.mov was cleaned away
-    final key = ChatUploadJobs.key(config.businessScope, '2', null);
-    await tester.runAsync(() => ChatUploadJobs.save(
-          key,
-          ChatUploadJob(text: 'หน้างาน', files: [
-            ChatPickedFile(path: kept.path, name: 'site.pdf'),
-            ChatPickedFile(path: '${dir.path}/gone.mov', name: 'gone.mov', size: 10),
-          ], done: [
-            {'file_path': 'chat/1.jpg', 'file_name': '1.jpg', 'file_size': 10, 'mime_type': 'image/jpeg'},
-          ]),
-        ));
+    final scope = config.businessScope;
+    final key = '${ChatUploadJobs.key(scope, '2', null)}_j1';
+    await tester.runAsync(() => ChatUploadJobs.save(ChatUploadJob(key: key, scope: scope, roomId: '2', roomName: 'ทีมขาย', text: 'หน้างาน', items: [
+          ChatUploadItem(id: 'p1', file: ChatPickedFile(bytes: Uint8List(10), name: '1.jpg'), status: ChatUploadStatus.done, result: {'file_path': 'chat/1.jpg', 'file_name': '1.jpg', 'file_size': 10, 'mime_type': 'image/jpeg'}),
+          ChatUploadItem(id: 'p2', file: ChatPickedFile(path: kept.path, name: 'site.pdf')),
+          ChatUploadItem(id: 'p3', file: ChatPickedFile(path: '${dir.path}/gone.mov', name: 'gone.mov', size: 10)),
+        ])));
 
     await tester.pumpWidget(ChangeNotifierProvider.value(value: config, child: MaterialApp(theme: AppTheme.light, home: ChatRoomScreen(room: _room))));
     await _settle(tester);
 
     expect(adapter.calls.where((c) => c.method == 'POST' && c.path == '/api/chat/rooms/2/upload').length, 1);
+    // waits for the missing file: shown in the tray with its reason, nothing sent yet
+    expect(find.byKey(const ValueKey('chat-upload-tray')), findsOneWidget);
+    expect(find.text('gone.mov'), findsOneWidget);
+    expect(find.text('ไฟล์ไม่อยู่ในเครื่องแล้ว'), findsOneWidget);
+    expect(adapter.calls.where((c) => c.method == 'POST' && c.path == '/api/chat/rooms/2/messages'), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('chat-upload-remove-p3')));
+    await _settle(tester);
+
     final post = adapter.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/chat/rooms/2/messages');
     final body = (post.data is String ? jsonDecode(post.data as String) : post.data) as Map;
     expect(body['body'], 'หน้างาน');
     expect((body['attachments'] as List).map((a) => a['file_path']), ['chat/1.jpg', 'chat/site.pdf']);
+    expect(find.byKey(const ValueKey('chat-upload-tray')), findsNothing);
     // the job is finished: nothing left to resume
-    expect(await tester.runAsync(() => ChatUploadJobs.load(key)), isNull);
+    expect(await tester.runAsync(() => ChatUploadJobs.loadAll(scope)), isEmpty);
     await tester.runAsync(() => dir.delete(recursive: true));
   });
 }

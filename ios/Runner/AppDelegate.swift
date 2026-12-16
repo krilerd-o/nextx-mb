@@ -10,6 +10,8 @@ import WidgetKit
 @objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate {
   private var voipRegistry: PKPushRegistry?
   private var callMicTap: CallMicTap?
+  /// Chat files going up when the app leaves the screen (ChatUploadManager → "nx/bg_task").
+  private var uploadTask: UIBackgroundTaskIdentifier = .invalid
 
   override func application(
     _ application: UIApplication,
@@ -28,6 +30,21 @@ import WidgetKit
     if let registrar = self.registrar(forPlugin: "CallMicTap") {
       callMicTap = CallMicTap(messenger: registrar.messenger())
     }
+    if let registrar = self.registrar(forPlugin: "NxBgTask") {
+      let channel = FlutterMethodChannel(name: "nx/bg_task", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { [weak self] call, result in
+        switch call.method {
+        case "begin":
+          self?.beginUploadTask()
+          result(nil)
+        case "end":
+          self?.endUploadTask()
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
     if let registrar = self.registrar(forPlugin: "NxDeviceWidgets") {
       NxDeviceWidgetsChannel.register(messenger: registrar.messenger())
     }
@@ -39,6 +56,21 @@ import WidgetKit
     voipRegistry = registry
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  /// iOS gives the app extra time (about 30 seconds, sometimes a few minutes) to finish uploads after it
+  /// leaves the screen; anything left carries on from the server's bytes the next time the app opens.
+  private func beginUploadTask() {
+    guard uploadTask == .invalid else { return }
+    uploadTask = UIApplication.shared.beginBackgroundTask(withName: "nx-chat-upload") { [weak self] in
+      self?.endUploadTask()
+    }
+  }
+
+  private func endUploadTask() {
+    guard uploadTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(uploadTask)
+    uploadTask = .invalid
   }
 
   func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -160,23 +161,44 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final dir = await Directory.systemTemp.createTemp('pick');
     final f = File('${dir.path}/a.mov')..writeAsBytesSync(_b(50));
-    final key = ChatUploadJobs.key('b1', '54', null);
+    final key = '${ChatUploadJobs.key('srv_3|b1', '54', null)}_j1';
     expect(ChatUploadJobs.key('b1', '54', 't9'), 'chat_upload_job_b1_54_tt9');
-    await ChatUploadJobs.save(key, ChatUploadJob(text: 'งานชิ้นที่ 2', files: [
-      ChatPickedFile(path: f.path, name: 'a.mov'),
-      ChatPickedFile(bytes: _b(3), name: 'voice.m4a'), // in memory: cannot outlive the app
-    ], done: [
-      {'file_path': 'chat/1.jpg', 'file_name': '1.jpg'},
+    await ChatUploadJobs.save(ChatUploadJob(key: key, scope: 'srv_3|b1', roomId: '54', roomName: 'ทีมขาย', text: 'งานชิ้นที่ 2', body: 'งานชิ้นที่ 2', items: [
+      ChatUploadItem(id: 'a', file: ChatPickedFile(path: f.path, name: 'a.mov'), status: ChatUploadStatus.paused),
+      ChatUploadItem(id: 'b', file: ChatPickedFile(bytes: _b(3), name: 'voice.m4a')), // in memory: cannot outlive the app
+      ChatUploadItem(id: 'c', file: ChatPickedFile(bytes: _b(10), name: '1.jpg'), status: ChatUploadStatus.done, result: {'file_path': 'chat/1.jpg', 'file_name': '1.jpg'}),
     ]));
     final job = await ChatUploadJobs.load(key);
     expect(job!.text, 'งานชิ้นที่ 2');
-    expect(job.files.map((x) => '${x.name}:${x.size}'), ['a.mov:50']);
-    expect(job.done.single['file_path'], 'chat/1.jpg');
+    expect(job.roomId, '54');
+    expect(job.roomName, 'ทีมขาย');
+    expect(job.items.map((x) => '${x.name}:${x.size}:${x.status.name}'), ['a.mov:50:paused', '1.jpg:10:done']);
+    expect(job.attachments.single['file_path'], 'chat/1.jpg');
+    expect((await ChatUploadJobs.loadAll('srv_3|b1')).single.key, key);
+    expect(await ChatUploadJobs.loadAll('other'), isEmpty);
     // after 48 hours the server has forgotten the upload: the job is dropped
     expect(await ChatUploadJobs.load(key, now: DateTime.now().add(const Duration(hours: 49))), isNull);
     expect(await ChatUploadJobs.load(key), isNull);
-    await ChatUploadJobs.save(key, ChatUploadJob(text: '', files: const [], done: const []));
-    expect(await ChatUploadJobs.load(key), isNull);
     await dir.delete(recursive: true);
+  });
+
+  test('ChatUploadJobs: a job saved by the older app (files + done, room in the key) still loads', () async {
+    final key = ChatUploadJobs.key('srv_3|b1', '54', '77');
+    SharedPreferences.setMockInitialValues({
+      key: jsonEncode({
+        'text': 'เก่า',
+        'files': [
+          {'path': '/nowhere/x.pdf', 'name': 'x.pdf', 'size': 9},
+        ],
+        'done': [
+          {'file_path': 'chat/1.jpg', 'file_name': '1.jpg', 'file_size': 4},
+        ],
+        'at': DateTime.now().millisecondsSinceEpoch,
+      }),
+    });
+    final job = (await ChatUploadJobs.loadAll('srv_3|b1')).single;
+    expect((job.scope, job.roomId, job.threadId, job.text, job.body), ('srv_3|b1', '54', '77', 'เก่า', 'เก่า'));
+    expect(job.items.map((i) => '${i.name}:${i.status.name}'), ['1.jpg:done', 'x.pdf:queued']);
+    expect(ChatUploadJobs.parseKey('${key}_j123', 'srv_3|b1'), (scope: 'srv_3|b1', roomId: '54', threadId: '77'));
   });
 }

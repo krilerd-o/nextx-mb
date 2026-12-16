@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,7 +8,6 @@ import '../../core/app_config.dart';
 import '../../core/camp_doc.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_merge.dart';
-import '../../core/chat_upload_jobs.dart';
 import '../../core/chat_upload_plan.dart';
 import '../../core/entity_display.dart';
 import '../../core/error_reporting.dart';
@@ -19,6 +17,7 @@ import '../../core/nx_page_route.dart';
 import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
 import '../../services/chat_outbox.dart';
+import '../../services/chat_upload_manager.dart';
 import '../../services/chat_presence.dart';
 import '../../services/realtime_service.dart';
 import '../../services/unread_service.dart';
@@ -32,6 +31,7 @@ import 'room/chat_message_actions.dart';
 import '../comm_ai/call_summary_bubble.dart';
 import '../comm_ai/chat_summary_sheet.dart';
 import 'room/chat_message_bubble.dart';
+import 'room/chat_upload_tray.dart';
 import 'room/chat_room_info_screen.dart';
 import 'room/chat_task_sheet.dart';
 import 'room/chat_v4.dart';
@@ -119,8 +119,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _dividerKey = GlobalKey();
   final _listAreaKey = GlobalKey();
 
-  /// Upload progress text ("ส่งไฟล์ 1/3").
-  String? _uploading;
 
   String get _id => strId(widget.room['id']);
   String? get _me => context.read<AppConfig>().session.userId;
@@ -210,13 +208,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     ChatOutbox.instance.attach(_api, _scope);
     _outboxSub = ChatOutbox.instance.sent.listen(_onOutboxSent);
     unawaited(_restoreOutbox());
+    // Files go up app-wide (they carry on after leaving the room / in the background); a job that
+    // finishes while the room is open is sent here, with its "sending" bubble.
+    unawaited(ChatUploadManager.instance.attach(_api, _scope));
+    ChatUploadManager.instance.attachRoom(_id, _threadId, _deliverUpload);
     _scroll.addListener(_onScroll);
     _controller.addListener(_onTextChanged);
     _load();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _loadScheduledCount();
-      unawaited(_resumeUploadJob());
       if (_v4) unawaited(_api.ensureChatFileToken().then((_) => mounted ? setState(() {}) : null));
     });
     _api.getChatRoomMembers(_id).then((m) {
@@ -254,6 +255,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void dispose() {
     _sub?.cancel();
     _outboxSub?.cancel();
+    ChatUploadManager.instance.detachRoom(_id, _threadId, _deliverUpload);
     _typingDebounce?.cancel();
     // A pending draft sync goes out now (the composer saves on dispose, before this).
     _draftSync?.cancel();
@@ -746,9 +748,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _onOutboxSent(({String clientMsgId, String roomId, Map<String, dynamic> message}) s) {
     if (!mounted || s.roomId != _id) return;
     final i = _pending.indexWhere((p) => p['client_msg_id'] == s.clientMsgId);
-    if (i < 0) return;
+    // not shown here (files sent from the background while the room was closed): add it anyway
+    if (i < 0 && (s.message['id'] == null || !_belongsHere(s.message))) return;
     setState(() {
-      _pending.removeAt(i);
+      if (i >= 0) _pending.removeAt(i);
       if (s.message['id'] != null && _belongsHere(s.message)) {
         _messages = upsertChatMessage(_messages, fillChatSender({'user_id': _me, ...s.message}, _messages));
       }
@@ -769,117 +772,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await _sendFiles(r.files, text: r.caption);
   }
 
-  String get _jobKey => ChatUploadJobs.key(_scope, _id, _threadId);
-
-  /// Files that were still uploading when the app was closed: carry on now (big files continue
-  /// from the bytes the server already has). Files the phone has cleaned away since are named.
-  Future<void> _resumeUploadJob() async {
-    final key = _jobKey;
-    if (ChatUploadJobs.running.contains(key)) return;
-    final job = await ChatUploadJobs.load(key);
-    if (job == null || !mounted || ChatUploadJobs.running.contains(key)) return;
-    final present = [for (final f in job.files) if (f.available) f];
-    final missing = [for (final f in job.files) if (!f.available) f.name];
-    if (missing.isNotEmpty) _snack('${tr('ไฟล์ไม่อยู่ในเครื่องแล้ว ส่งต่อไม่ได้')}: ${missing.join(', ')}');
-    if (present.isEmpty && job.done.isEmpty) {
-      await ChatUploadJobs.clear(key);
-      return;
-    }
-    if (present.isNotEmpty && missing.isEmpty) _snack('${tr('อัปโหลดต่อจากครั้งก่อน')} ${present.length} ${tr('ไฟล์')}');
-    await _sendFiles(present, text: job.text, done: job.done);
-  }
-
-  /// Uploads [files] one by one (each retried on network / server errors, big ones in resumable
-  /// chunks from disk), then sends one message with all of them. When a file still fails, nothing is
-  /// lost: the files already up are kept and "ลองใหม่" carries on from the failed one. The job is kept
-  /// on the phone while it runs, so closing the app mid-upload carries on next time ([_resumeUploadJob]).
-  Future<void> _sendFiles(List<ChatPickedFile> files, {String text = '', List<Map<String, dynamic>> done = const []}) async {
+  /// Files go to the app-wide [ChatUploadManager]: one at a time (each retried on network / server
+  /// errors, big ones in resumable chunks from disk), shown as chips above the composer with pause /
+  /// resume / retry / remove, carrying on after leaving the room, in the background and after the app
+  /// is closed. When all are up, one message with [text] and every file goes out ([_deliverUpload]).
+  Future<void> _sendFiles(List<ChatPickedFile> files, {String text = ''}) async {
     final plan = planChatUploads(files);
     if (plan.empty.isNotEmpty) _snack('${tr('ข้ามไฟล์ว่าง (0 ไบต์)')}: ${plan.empty.join(', ')}');
-    final list = plan.files;
-    if (list.isEmpty && done.isEmpty) return;
-    final key = _jobKey;
-    if (!ChatUploadJobs.running.add(key)) {
-      _snack(tr('กำลังส่งไฟล์ชุดก่อนอยู่ รอสักครู่'));
-      return;
-    }
-    try {
-      setState(() => _sending = true);
-      final uploaded = [...done];
-      await ChatUploadJobs.save(key, ChatUploadJob(text: text, files: list, done: uploaded));
-      for (var i = 0; i < list.length; i++) {
-        final f = list[i];
-        final label = list.length == 1 ? '${tr('กำลังส่งไฟล์')} ${f.name}' : '${tr('กำลังส่งไฟล์')} ${i + 1}/${list.length}';
-        void show(int sent, int total) {
-          if (!mounted) return;
-          final pct = total > 0 ? (sent * 100 ~/ total).clamp(0, 100) : 0;
-          final next = '$label · $pct%';
-          if (next != _uploading) setState(() => _uploading = next);
-        }
-
-        show(0, f.size);
-        try {
-          uploaded.add(await _uploadOne(f, show));
-          await ChatUploadJobs.save(key, ChatUploadJob(text: text, files: list.sublist(i + 1), done: uploaded));
-        } catch (e) {
-          // a refused file (too big, no rights …) would fail again next time: do not keep the job
-          if (!chatUploadRetryable(e)) await ChatUploadJobs.clear(key);
-          if (mounted) {
-            setState(() {
-              _sending = false;
-              _uploading = null;
-            });
-            final rest = list.sublist(i);
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(SnackBar(
-                duration: const Duration(seconds: 12),
-                content: Text('${tr('อัปโหลดไม่สำเร็จ')}: ${f.name} — ${formatApiError(e)}'),
-                action: SnackBarAction(label: tr('ลองใหม่'), onPressed: () => _sendFiles(rest, text: text, done: uploaded)),
-              ));
-          }
-          return;
-        }
-      }
-      if (mounted) {
-        setState(() {
-          _sending = false;
-          _uploading = null;
-        });
-      }
-      await _send(text, const {}, attachments: uniqueChatAttachments(uploaded));
-      await ChatUploadJobs.clear(key);
-    } finally {
-      ChatUploadJobs.running.remove(key);
-    }
+    if (plan.files.isEmpty) return;
+    final enc = _encodeMentions(text, const {});
+    if (enc.ids.isNotEmpty) await _addMentionedToRoom(enc.ids);
+    final reply = _replyTo;
+    await ChatUploadManager.instance.enqueue(
+      roomId: _id,
+      threadId: _threadId,
+      roomName: chatRoomTitle(_room),
+      files: plan.files,
+      text: text,
+      body: enc.body,
+      mentionIds: enc.ids,
+      replyToId: reply?['id']?.toString(),
+      alsoToChannel: _isThread && _alsoToChannel,
+      sourceUi: widget.sourceUi,
+    );
+    if (mounted && reply != null) setState(() => _replyTo = null);
+    if (mounted) _scrollToBottom();
   }
 
-  /// One file, tried up to 4 times (waits 1s / 3s / 8s) when the error is worth retrying. Big files
-  /// go up in resumable chunks read from disk; small disk files are streamed, not loaded.
-  Future<Map<String, dynamic>> _uploadOne(ChatPickedFile f, void Function(int sent, int total) progress) async {
-    for (var attempt = 0;; attempt++) {
+  /// A file job of this room finished while it is open: its message shows here and goes out.
+  Future<void> _deliverUpload(Map<String, dynamic> item) async {
+    if (!mounted) {
       try {
-        if (f.size > chatChunkThreshold) {
-          try {
-            return await _api.uploadChatFileChunked(_id, f, onProgress: progress);
-          } catch (e) {
-            // an older server without resumable uploads (404): send it in one piece (its 50 MB limit)
-            if (!chatUploadFallbackToSingle(e, f.size)) rethrow;
-          }
-        }
-        final part = f.inMemory || f.path == null
-            ? MultipartFile.fromBytes(f.bytes, filename: f.name)
-            : await MultipartFile.fromFile(f.path!, filename: f.name);
-        return await _api.uploadChatFile(
-          _id,
-          part,
-          onSendProgress: (s, t) => progress(s, t > 0 ? t : f.size),
-        );
-      } catch (e) {
-        if (attempt >= chatUploadBackoff.length || !chatUploadRetryable(e)) rethrow;
-        await Future<void>.delayed(chatUploadBackoff[attempt]);
-      }
+        await ChatOutbox.instance.send(_api, item);
+      } catch (_) {}
+      return;
     }
+    final local = <String, dynamic>{...item, '_local_id': 'l${++_localSeq}', '_status': 'sending'};
+    setState(() => _pending.add(local));
+    _scrollToBottom();
+    await _deliver(local);
   }
 
   // ---- chat_v4: schedule, slash commands, synced drafts ---------------------
@@ -1903,16 +1834,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ]),
         ),
         if (_scheduledCount > 0) ChatScheduledStrip(count: _scheduledCount, onTap: _openScheduled),
-        if (_uploading != null)
-          Padding(
-            key: const ValueKey('chat-uploading'),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Row(children: [
-              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-              const SizedBox(width: 8),
-              Expanded(child: Text(tr(_uploading!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium)),
-            ]),
-          ),
+        ChatUploadTray(roomId: _id, threadId: _threadId),
         if (_selecting)
           CampSelectionBar(count: _sel.length, onClose: _exitSelect, onCreate: _caseFromSelection, onCopy: _copySelection)
         else if (_overseen && !_isThread && _room['archived_at'] == null)
