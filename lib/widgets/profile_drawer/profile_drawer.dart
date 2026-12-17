@@ -19,6 +19,9 @@ import '../../core/navigation/app_routes.dart';
 import '../../core/nx_page_route.dart';
 import '../../core/server_profile.dart';
 import '../../core/spaces.dart';
+import '../../screens/app_launcher/app_launcher_drawer_section.dart';
+import '../../screens/app_launcher/app_launcher_open.dart' show openLauncherItem;
+import '../../screens/app_launcher/app_launcher_screen.dart' show AppLauncherScreen;
 import '../../screens/hub/package_picker_screen.dart' show kPackageHints;
 import '../../screens/profile/my_signatures_screen.dart';
 import '../../screens/profile/notification_prefs_screen.dart';
@@ -493,6 +496,12 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
             onTap: () => _route(AppRoutes.devices),
           ),
         ]),
+        const SizedBox(height: 14),
+        // ── ระบบอื่น (ตารางไอคอนแบบ Google — แอปของบริษัท + ของฉัน)
+        AppLauncherDrawerSection(
+          onOpenItem: (item) => _closeThen((h) => openLauncherItem(h, item)),
+          onOpenAll: () => _push(const AppLauncherScreen()),
+        ),
         const SizedBox(height: 14),
         const _Heading('แอปและช่วยเหลือ'),
         _Group(children: [
