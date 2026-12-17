@@ -652,6 +652,26 @@ class ApiClient {
   // sensitive change; the returned `verify_token` goes with that change.
 
   /// `GET /api/me/verify/methods` → `{email:{available, masked}, sms:{available, masked}, password:{available}}`.
+  // ── เมนู "ระบบอื่น" (ตารางไอคอนแบบ Google) — backend routes/appLauncher.js
+  Future<Map<String, dynamic>> getAppLauncher() async => _dataMap(await _send('GET', '/api/app-launcher'));
+
+  Future<String> getAppLauncherImage(int id) async =>
+      '${_dataMap(await _send('GET', '/api/app-launcher/items/$id/image'))['image'] ?? ''}';
+
+  Future<Map<String, dynamic>> createAppLauncherItem(Map<String, dynamic> body) async =>
+      asStringKeyedMap(_dataMap(await _send('POST', '/api/app-launcher/items', data: body))['item']) ?? <String, dynamic>{};
+
+  Future<Map<String, dynamic>> updateAppLauncherItem(int id, Map<String, dynamic> body) async =>
+      asStringKeyedMap(_dataMap(await _send('PUT', '/api/app-launcher/items/$id', data: body))['item']) ?? <String, dynamic>{};
+
+  Future<void> deleteAppLauncherItem(int id) async => _send('DELETE', '/api/app-launcher/items/$id');
+
+  Future<Map<String, dynamic>> saveAppLauncherPrefs({List<int>? order, List<int>? hidden}) async => _dataMap(await _send(
+        'PUT',
+        '/api/app-launcher/prefs',
+        data: {if (order != null) 'order': order, if (hidden != null) 'hidden': hidden},
+      ));
+
   Future<Map<String, dynamic>> getVerifyMethods() async => _dataMap(await _send('GET', '/api/me/verify/methods'));
 
   /// `POST /api/me/verify/request {channel}` → `{channel, destination_masked, expires_in, resend_after}`.

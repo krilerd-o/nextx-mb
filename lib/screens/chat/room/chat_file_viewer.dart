@@ -140,7 +140,7 @@ class _ChatOfficeScreenState extends State<ChatOfficeScreen> {
           IconButton(
             key: const ValueKey('chat-office-open-out'),
             tooltip: tr('เปิดด้วยแอปอื่น'),
-            icon: const Icon(Icons.open_in_new_rounded),
+            icon: const Icon(NxI.arrowSquareOut),
             onPressed: () => launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication),
           ),
         ],
@@ -232,7 +232,7 @@ class _LegacyNote extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
       child: Row(children: [
-        Icon(Icons.info_outline_rounded, size: 16, color: cs.onSurfaceVariant),
+        Icon(NxI.info, size: 16, color: cs.onSurfaceVariant),
         const SizedBox(width: 8),
         Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
       ]),

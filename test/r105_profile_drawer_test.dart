@@ -237,6 +237,9 @@ void main() {
         ],
       },
     });
+    // The drawer is taller now ("ระบบอื่น" grid) — scroll to the admin row first.
+    await tester.ensureVisible(find.byKey(const ValueKey('drawer-admin')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('drawer-admin')));
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byKey(const ValueKey('admin-join-code')), matching: find.text('TEAM-42')), findsOneWidget);
