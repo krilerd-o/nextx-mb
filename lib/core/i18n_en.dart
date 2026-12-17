@@ -7334,6 +7334,12 @@ const Map<String, String> enStrings = {
   'เพิ่มระบบที่ใช้บ่อยไว้ที่นี่ เปิดได้ในคลิกเดียว': 'Add the systems you use often here — open them in one tap',
   'ค้นหาแอป': 'Search apps',
   'ไม่พบแอปที่ค้นหา': 'No matching apps',
+  'ใช้ไอคอนจากเว็บแล้ว': 'Using the site icon',
+  'ไม่พบไอคอนของเว็บนี้': 'No icon found for this site',
+  'ใช้ไอคอนจาก {host}': 'Icon from {host}',
+  'กำลังดึงไอคอน…': 'Getting icon…',
+  'ดึงไอคอนจากเว็บ': 'Get icon from site',
+  'แอปทั้งหมด': 'All apps',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

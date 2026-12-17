@@ -666,11 +666,21 @@ class ApiClient {
 
   Future<void> deleteAppLauncherItem(int id) async => _send('DELETE', '/api/app-launcher/items/$id');
 
-  Future<Map<String, dynamic>> saveAppLauncherPrefs({List<int>? order, List<int>? hidden}) async => _dataMap(await _send(
+  Future<Map<String, dynamic>> saveAppLauncherPrefs({List<int>? order, List<int>? hidden, List<int>? recent}) async => _dataMap(await _send(
         'PUT',
         '/api/app-launcher/prefs',
-        data: {if (order != null) 'order': order, if (hidden != null) 'hidden': hidden},
+        data: {if (order != null) 'order': order, if (hidden != null) 'hidden': hidden, if (recent != null) 'recent': recent},
       ));
+
+  /// บันทึก "ใช้ล่าสุด" → รายการ id ล่าสุด
+  Future<List<int>> markAppLauncherOpened(int id) async {
+    final r = _dataMap(await _send('POST', '/api/app-launcher/items/$id/opened'))['recent'];
+    return r is List ? r.map((e) => int.tryParse('$e') ?? 0).where((e) => e > 0).toList() : const [];
+  }
+
+  /// เซิร์ฟเวอร์ดึงไอคอนของเว็บ → `{image (data URL PNG 192px), title, source}`
+  Future<Map<String, dynamic>> getAppLauncherFavicon(String url) async =>
+      _dataMap(await _send('GET', '/api/app-launcher/favicon', query: {'url': url}));
 
   Future<Map<String, dynamic>> getVerifyMethods() async => _dataMap(await _send('GET', '/api/me/verify/methods'));
 

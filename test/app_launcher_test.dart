@@ -42,6 +42,7 @@ Map<String, Object?> launcherReplies({bool admin = false, bool hideSmartX = fals
       },
       'GET /api/app-launcher/items/3/image': {'id': 3, 'image': pngDataUrl(), 'rev': '7'},
       'PUT /api/app-launcher/prefs': {'order': <int>[], 'hidden': <int>[]},
+      for (final id in [1, 2, 3, 4]) 'POST /api/app-launcher/items/$id/opened': {'recent': [id]},
       'POST /api/app-launcher/items': {
         'item': {'id': 9, 'scope': 'personal', 'name': 'ใหม่', 'url': 'https://new.example.com/', 'open_mode': 'same', 'style': _style('Globe', '#2563eb', '#06b6d4'), 'has_image': false, 'rev': '1'},
       },
@@ -92,7 +93,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('app-launcher-icon-3')), matching: find.byType(Image)), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('app-launcher-tile-1')));
     await tester.tap(find.byKey(const ValueKey('app-launcher-tile-3')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(opened, ['ISAAC AI:new_tab', 'Drive ทีม:same']);
   });
 
@@ -161,6 +162,108 @@ void main() {
     expect(filterLauncherItems(d.items, 'drive').map((i) => i.id), [3]);
     expect(filterLauncherItems(d.items, 'MOAI').map((i) => i.id), [1, 2]);
     expect(filterLauncherItems(d.items, '  ').length, 4);
+  });
+
+  test('recent items + default style detection', () {
+    final d = AppLauncherData.fromJson({
+      ...(launcherReplies(hideSmartX: true)['GET /api/app-launcher']! as Map<String, dynamic>),
+      'recent': [2, 9, 4, 1, 4],
+    });
+    expect(d.recentItems().map((i) => i.id), [4, 1]); // 2 hidden, 9 gone, duplicates skipped
+    expect(d.copyWith(recent: const []).recentItems(), isEmpty);
+    expect(isDefaultLauncherStyle(Map<String, dynamic>.from(kLauncherDefaultStyle)), isTrue);
+    expect(isDefaultLauncherStyle({...kLauncherDefaultStyle, 'lucide': 'Rocket'}), isFalse);
+    expect(isDefaultLauncherStyle(Map<String, dynamic>.from(kLauncherDefaultStyle), hasImage: true), isFalse);
+  });
+
+  Map<String, Object?> manyReplies({List<int> recent = const [5, 1, 6]}) {
+    final base = launcherReplies();
+    final list = Map<String, dynamic>.from(base['GET /api/app-launcher']! as Map);
+    list['items'] = [
+      ...(list['items'] as List),
+      for (final (i, n) in ['Slack', 'Figma', 'LINE'].indexed)
+        {'id': 5 + i, 'scope': 'personal', 'name': n, 'url': 'https://${n.toLowerCase()}.com/', 'open_mode': 'new_tab', 'style': _style('Globe', '#2563eb', '#06b6d4'), 'has_image': false, 'rev': '1', 'hidden': false},
+    ];
+    list['recent'] = recent;
+    return {
+      ...base,
+      'GET /api/app-launcher': list,
+      'POST /api/app-launcher/items/7/opened': {'recent': [7, 5, 1, 6]},
+    };
+  }
+
+  testWidgets('recent row: shown with ≥6 apps, tap records + reorders, clear saves []', (tester) async {
+    final opened = <String>[];
+    debugLauncherOpener = (_, item) async => opened.add(item.name);
+    final (_, adapter) = await pumpProfilePage(tester, const AppLauncherScreen(), manyReplies(), size: const Size(420, 1100));
+    final row = find.byKey(const ValueKey('app-launcher-recent'));
+    expect(row, findsOneWidget);
+    List<String> recentKeys() => tester.widgetList<InkWell>(find.descendant(of: row, matching: find.byType(InkWell)))
+        .map((w) => '${(w.key as ValueKey?)?.value}').where((k) => k.startsWith('app-launcher-recent-') && k != 'app-launcher-recent-clear').toList();
+    expect(recentKeys(), ['app-launcher-recent-5', 'app-launcher-recent-1', 'app-launcher-recent-6']);
+    await tester.tap(find.byKey(const ValueKey('app-launcher-tile-7')));
+    await tester.pumpAndSettle();
+    expect(opened, ['LINE']);
+    expect(adapter.calls.where((c) => c.method == 'POST' && c.path == '/api/app-launcher/items/7/opened'), hasLength(1));
+    expect(recentKeys().first, 'app-launcher-recent-7');
+    await tester.tap(find.byKey(const ValueKey('app-launcher-recent-clear')));
+    await tester.pumpAndSettle();
+    final put = adapter.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/app-launcher/prefs');
+    expect((put.data as Map)['recent'], <int>[]);
+    expect(row, findsNothing);
+  });
+
+  testWidgets('recent row hidden when few apps', (tester) async {
+    final replies = launcherReplies();
+    (replies['GET /api/app-launcher']! as Map<String, dynamic>)['recent'] = [1, 3];
+    await pumpProfilePage(tester, const AppLauncherScreen(), replies, size: const Size(420, 1000));
+    expect(find.byKey(const ValueKey('app-launcher-recent')), findsNothing);
+  });
+
+  testWidgets('form: leaving the URL field fetches the site icon + name (add only, default icon)', (tester) async {
+    final replies = {
+      ...launcherReplies(),
+      'GET /api/app-launcher/favicon': {'image': pngDataUrl(), 'title': 'GitHub', 'source': 'https://github.com/favicon.ico'},
+    };
+    final (_, adapter) = await pumpProfilePage(tester, const AppLauncherFormScreen(canManageCompany: false), replies, size: const Size(420, 1400));
+    await tester.enterText(find.byKey(const ValueKey('app-launcher-form-url')), 'github.com');
+    await tester.tap(find.byKey(const ValueKey('app-launcher-form-name')));
+    await tester.pumpAndSettle();
+    final fav = adapter.calls.where((c) => c.path == '/api/app-launcher/favicon').toList();
+    expect(fav, hasLength(1));
+    expect(fav.first.queryParameters['url'], 'https://github.com/');
+    expect(find.byKey(const ValueKey('app-launcher-fetched-from')), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('app-launcher-form-name'))).controller!.text, 'GitHub');
+    // leaving the field again with the same URL does not refetch
+    await tester.tap(find.byKey(const ValueKey('app-launcher-form-url')));
+    await tester.tap(find.byKey(const ValueKey('app-launcher-form-name')));
+    await tester.pumpAndSettle();
+    expect(adapter.calls.where((c) => c.path == '/api/app-launcher/favicon'), hasLength(1));
+    await tester.tap(find.byKey(const ValueKey('app-launcher-form-save')));
+    await tester.pumpAndSettle();
+    final body = adapter.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/app-launcher/items').data as Map;
+    expect((body['style'] as Map)['type'], 'image');
+    expect('${body['image']}', startsWith('data:image/png;base64,'));
+    expect(body['name'], 'GitHub');
+  });
+
+  testWidgets('form: editing never auto-fetches; button fetches on demand', (tester) async {
+    final replies = {
+      ...launcherReplies(),
+      'GET /api/app-launcher/favicon': {'image': pngDataUrl(), 'title': 'Wiki', 'source': 'x'},
+    };
+    final item = AppLauncherItem.fromJson((replies['GET /api/app-launcher']! as Map)['items'][0])!;
+    final (_, adapter) = await pumpProfilePage(tester, AppLauncherFormScreen(item: item, canManageCompany: true), replies, size: const Size(420, 1400));
+    await tester.tap(find.byKey(const ValueKey('app-launcher-form-url')));
+    await tester.tap(find.byKey(const ValueKey('app-launcher-form-name')));
+    await tester.pumpAndSettle();
+    expect(adapter.calls.where((c) => c.path == '/api/app-launcher/favicon'), isEmpty);
+    await tester.ensureVisible(find.byKey(const ValueKey('app-launcher-fetch-icon')));
+    await tester.tap(find.byKey(const ValueKey('app-launcher-fetch-icon')));
+    await tester.pumpAndSettle();
+    expect(adapter.calls.where((c) => c.path == '/api/app-launcher/favicon'), hasLength(1));
+    expect(find.byKey(const ValueKey('app-launcher-fetched-from')), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('app-launcher-form-name'))).controller!.text, 'ISAAC AI'); // name kept
   });
 
   testWidgets('member form has no scope choice', (tester) async {

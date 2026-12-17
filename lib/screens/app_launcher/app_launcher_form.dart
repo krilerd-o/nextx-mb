@@ -62,6 +62,10 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
   bool _imageChanged = false;
   bool _busy = false;
   bool _touched = false;
+  bool _fetching = false;
+  String _fetchedFrom = ''; // โดเมนที่ดึงไอคอนมาล่าสุด
+  String _autoTried = '';
+  late final FocusNode _urlFocus = FocusNode()..addListener(_onUrlFocus);
 
   bool get _editing => widget.item != null;
 
@@ -96,6 +100,7 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
   void dispose() {
     _name.dispose();
     _url.dispose();
+    _urlFocus.dispose();
     super.dispose();
   }
 
@@ -114,6 +119,45 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
       });
     } catch (_) {
       _snack(tr('อ่านรูปนี้ไม่ได้ ลองรูปอื่น'));
+    }
+  }
+
+  /// เพิ่มแอปใหม่: ออกจากช่องลิงก์ และยังไม่ได้เลือกไอคอนเอง → ดึงไอคอนเว็บให้ครั้งเดียวต่อลิงก์ (เหมือนเว็บ)
+  void _onUrlFocus() {
+    if (_urlFocus.hasFocus) return;
+    final url = normalizeLauncherUrl(_url.text);
+    if (url.isEmpty) return;
+    if (_url.text != url) _url.text = url;
+    if (_editing || _autoTried == url || !isDefaultLauncherStyle(_style, hasImage: _image != null)) return;
+    _autoTried = url;
+    _fetchIcon(auto: true);
+  }
+
+  /// เซิร์ฟเวอร์ดึงไอคอนของเว็บ → ใช้เป็นรูปไอคอน; ยังไม่มีชื่อ → ใส่ชื่อเว็บให้. auto: เงียบเมื่อหาไม่เจอ
+  Future<void> _fetchIcon({bool auto = false}) async {
+    final url = normalizeLauncherUrl(_url.text);
+    if (url.isEmpty || _fetching) return;
+    setState(() => _fetching = true);
+    try {
+      final r = await context.read<AppConfig>().apiClient.getAppLauncherFavicon(url);
+      final bytes = decodeDataUrl('${r['image'] ?? ''}');
+      if (!mounted) return;
+      if (bytes == null) throw const FormatException();
+      setState(() {
+        _image = bytes;
+        _imageChanged = true;
+        _style = {..._style, 'type': 'image', 'bg': {'mode': 'solid', 'from': '#ffffff', 'to': '#ffffff'}};
+        _fetchedFrom = launcherHost(url);
+        final title = '${r['title'] ?? ''}'.trim();
+        if (_name.text.trim().isEmpty && title.isNotEmpty) _name.text = String.fromCharCodes(title.runes.take(60));
+      });
+      if (!auto) _snack(tr('ใช้ไอคอนจากเว็บแล้ว'));
+    } on ApiException catch (e) {
+      if (!auto && mounted) _snack(e.userMessage);
+    } catch (_) {
+      if (!auto && mounted) _snack(tr('ไม่พบไอคอนของเว็บนี้'));
+    } finally {
+      if (mounted) setState(() => _fetching = false);
     }
   }
 
@@ -281,6 +325,7 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
             TextField(
               key: const ValueKey('app-launcher-form-url'),
               controller: _url,
+              focusNode: _urlFocus,
               keyboardType: TextInputType.url,
               autocorrect: false,
               onChanged: (_) => setState(() {}),
@@ -318,6 +363,33 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
               ),
             ]),
           _section('ไอคอน', [
+            Row(children: [
+              Expanded(
+                child: _fetchedFrom.isNotEmpty && _type == 'image' && _image != null
+                    ? Row(key: const ValueKey('app-launcher-fetched-from'), children: [
+                        Icon(LucideIcons300.check, size: 16, color: Colors.green.shade600),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            tr('ใช้ไอคอนจาก {host}').replaceAll('{host}', _fetchedFrom),
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                        ),
+                      ])
+                    : const SizedBox.shrink(),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('app-launcher-fetch-icon'),
+                onPressed: urlClean.isEmpty || _fetching ? null : () => _fetchIcon(),
+                icon: _fetching
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(LucideIcons300.globe, size: 16),
+                label: Text(tr(_fetching ? 'กำลังดึงไอคอน…' : 'ดึงไอคอนจากเว็บ')),
+                style: OutlinedButton.styleFrom(shape: const StadiumBorder(), visualDensity: VisualDensity.compact),
+              ),
+            ]),
+            const SizedBox(height: 12),
             SegmentedButton<String>(
               key: const ValueKey('app-launcher-form-type'),
               showSelectedIcon: false,

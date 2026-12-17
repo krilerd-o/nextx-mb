@@ -122,7 +122,7 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
 
   Future<void> _savePrefs(List<AppLauncherItem> next, {required List<int> order, required List<int> hidden}) async {
     final prev = _data!;
-    setState(() => _data = AppLauncherData(items: next, canManage: prev.canManage));
+    setState(() => _data = prev.copyWith(items: next));
     try {
       await context.read<AppConfig>().apiClient.saveAppLauncherPrefs(order: order, hidden: hidden);
     } catch (_) {
@@ -163,7 +163,7 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
       return;
     }
     final d = _data!;
-    setState(() => _data = AppLauncherData(items: d.items.where((i) => i.id != item.id).toList(), canManage: d.canManage));
+    setState(() => _data = d.copyWith(items: d.items.where((i) => i.id != item.id).toList()));
     try {
       await context.read<AppConfig>().apiClient.deleteAppLauncherItem(item.id);
       if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('ลบแอปแล้ว'))));
@@ -176,8 +176,79 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
 
   Widget _grid(List<AppLauncherItem> items, {bool dim = false, bool addTile = false}) {
     return LauncherGrid(children: [
-      for (final it in items) AppLauncherTile(item: it, dim: dim, onTap: () => openLauncherItem(context, it)),
+      for (final it in items) AppLauncherTile(item: it, dim: dim, onTap: () => _open(it)),
       if (addTile) _AddTile(onTap: () => _form()),
+    ]);
+  }
+
+  void _open(AppLauncherItem it) => openLauncherItem(context, it, onRecent: (r) {
+        if (mounted && _data != null) setState(() => _data = _data!.copyWith(recent: r));
+      });
+
+  Future<void> _clearRecent() async {
+    final prev = _data!;
+    setState(() => _data = prev.copyWith(recent: const []));
+    try {
+      await context.read<AppConfig>().apiClient.saveAppLauncherPrefs(recent: const []);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _data = prev);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('บันทึกไม่สำเร็จ'))));
+    }
+  }
+
+  /// แถว "ใช้ล่าสุด" — เมื่อมีแอปตั้งแต่ 6 ตัว และเคยเปิดแอปแล้ว
+  Widget _recentRow(AppLauncherData d) {
+    final recent = d.visible.length >= kLauncherRecentFrom ? d.recentItems() : const <AppLauncherItem>[];
+    if (recent.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final label = theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        key: const ValueKey('app-launcher-recent'),
+        margin: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
+        decoration: BoxDecoration(
+          color: theme.brightness == Brightness.dark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const SizedBox(width: 10),
+            Icon(LucideIcons300.clock3, size: 15, color: cs.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Expanded(child: Text(tr('ใช้ล่าสุด'), style: label)),
+            TextButton(
+              key: const ValueKey('app-launcher-recent-clear'),
+              onPressed: _clearRecent,
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: cs.onSurfaceVariant),
+              child: Text(tr('ล้าง')),
+            ),
+          ]),
+          Row(children: [
+            for (final it in recent)
+              Expanded(
+                child: InkWell(
+                  key: ValueKey('app-launcher-recent-${it.id}'),
+                  onTap: () => _open(it),
+                  borderRadius: BorderRadius.circular(14),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      LauncherIconShadow(radius: 12, child: AppLauncherIcon(item: it, size: 40)),
+                      const SizedBox(height: 6),
+                      Text(it.name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                    ]),
+                  ),
+                ),
+              ),
+            for (var i = recent.length; i < kLauncherRecentMax; i++) const Expanded(child: SizedBox()),
+          ]),
+        ]),
+      ),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 0), child: Text(tr('แอปทั้งหมด'), style: label)),
     ]);
   }
 
@@ -318,6 +389,7 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
       ] else if (d.items.isEmpty)
         _empty()
       else ...[
+        _recentRow(d),
         _grid(d.visible, addTile: true),
         if (d.hiddenItems.isNotEmpty) ...[
           const SizedBox(height: 8),
