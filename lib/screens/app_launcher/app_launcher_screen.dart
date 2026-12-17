@@ -6,16 +6,25 @@ import 'package:provider/provider.dart';
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_page_route.dart';
+import 'app_launcher_delete_sheet.dart';
 import 'app_launcher_form.dart';
 import 'app_launcher_icon.dart';
 import 'app_launcher_model.dart';
 import 'app_launcher_open.dart';
 
-/// เปิดฟอร์มเพิ่ม/แก้ไข → คืน true ถ้ามีการเปลี่ยนแปลง
-Future<bool> openAppLauncherForm(BuildContext context, {AppLauncherItem? item, required bool canManageCompany}) async {
-  final res = await nxPush<Object?>(context, AppLauncherFormScreen(item: item, canManageCompany: canManageCompany), root: true);
-  return res != null;
+/// เปิดฟอร์มเพิ่ม/แก้ไข → คืนผล (null = ไม่เปลี่ยน, AppLauncherItem, AppLauncherDeleted, AppLauncherHideRequest)
+Future<Object?> openAppLauncherForm(BuildContext context, {AppLauncherItem? item, required bool canManageCompany}) {
+  return nxPush<Object?>(context, AppLauncherFormScreen(item: item, canManageCompany: canManageCompany), root: true);
 }
+
+/// ค้นหาในหน้า: ตรงกับชื่อหรือโดเมน (เหมือนเว็บ filterLauncherItems)
+List<AppLauncherItem> filterLauncherItems(List<AppLauncherItem> items, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return items;
+  return items.where((i) => i.name.toLowerCase().contains(q) || launcherHost(i.url).toLowerCase().contains(q)).toList();
+}
+
+const kLauncherSearchFrom = 10;
 
 /// ตารางแบบ Google: กว้างเท่ากันทุกช่อง สูงตามเนื้อหา (ชื่อ 2 บรรทัด / ตัวอักษรขยายได้ ไม่ล้น)
 class LauncherGrid extends StatelessWidget {
@@ -47,12 +56,12 @@ class AppLauncherTile extends StatelessWidget {
       child: InkWell(
         key: ValueKey('app-launcher-tile-${item.id}'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+          padding: const EdgeInsets.fromLTRB(2, 12, 2, 8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            AppLauncherIcon(item: item, size: size),
-            const SizedBox(height: 6),
+            LauncherIconShadow(radius: size * 0.3, child: AppLauncherIcon(item: item, size: size)),
+            const SizedBox(height: 8),
             Text(
               item.name,
               maxLines: 2,
@@ -80,6 +89,14 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
   bool _loading = true;
   String? _error;
   late bool _editing = widget.initialEditing;
+  bool _showHidden = false;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -129,8 +146,32 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
   }
 
   Future<void> _form({AppLauncherItem? item}) async {
-    final changed = await openAppLauncherForm(context, item: item, canManageCompany: _data?.canManage ?? false);
-    if (changed && mounted) await _load();
+    final res = await openAppLauncherForm(context, item: item, canManageCompany: _data?.canManage ?? false);
+    if (!mounted || res == null) return;
+    if (res is AppLauncherHideRequest && item != null) {
+      if (!item.hidden) _toggleHidden(item);
+      return;
+    }
+    await _load();
+  }
+
+  Future<void> _delete(AppLauncherItem item) async {
+    final choice = await showLauncherDeleteSheet(context, item);
+    if (choice == null || !mounted) return;
+    if (choice == LauncherDeleteChoice.hide) {
+      _toggleHidden(item);
+      return;
+    }
+    final d = _data!;
+    setState(() => _data = AppLauncherData(items: d.items.where((i) => i.id != item.id).toList(), canManage: d.canManage));
+    try {
+      await context.read<AppConfig>().apiClient.deleteAppLauncherItem(item.id);
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('ลบแอปแล้ว'))));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _data = d);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('บันทึกไม่สำเร็จ'))));
+    }
   }
 
   Widget _grid(List<AppLauncherItem> items, {bool dim = false, bool addTile = false}) {
@@ -142,39 +183,68 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
 
   Widget _editList(AppLauncherData d) {
     final theme = Theme.of(context);
-    Widget row(AppLauncherItem it, {Key? key, int? index}) => ListTile(
+    final cs = theme.colorScheme;
+    Widget action(Key key, String tip, IconData icon, VoidCallback onTap, {Color? color}) => IconButton(
           key: key,
-          leading: AppLauncherIcon(item: it, size: 40),
-          title: Text(it.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            '${launcherHost(it.url)} · ${tr(it.isCompany ? 'บริษัท' : 'ของฉัน')} · ${tr(it.opensInApp ? 'เปิดในแอป' : 'เปิดเบราว์เซอร์')}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          tooltip: tr(tip),
+          visualDensity: VisualDensity.compact,
+          icon: Icon(icon, size: 20, color: color ?? cs.onSurfaceVariant),
+          onPressed: onTap,
+        );
+    Widget row(AppLauncherItem it, {required Key key, int? index}) => Padding(
+          key: key,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          child: Material(
+            color: cs.surface,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+              child: Row(children: [
+                if (index != null)
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10), child: Icon(LucideIcons300.gripVertical, size: 18, color: cs.outline)),
+                  )
+                else
+                  const SizedBox(width: 30),
+                Opacity(opacity: it.hidden ? 0.45 : 1, child: AppLauncherIcon(item: it, size: 40)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Opacity(
+                    opacity: it.hidden ? 0.6 : 1,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(it.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 1),
+                      LauncherScopeLine(item: it),
+                    ]),
+                  ),
+                ),
+                if (it.isCompany)
+                  action(ValueKey('app-launcher-hide-${it.id}'), it.hidden ? 'แสดง' : 'ซ่อน', it.hidden ? LucideIcons300.eye : LucideIcons300.eyeOff, () => _toggleHidden(it),
+                      color: it.hidden ? cs.primary : null),
+                if (d.canEdit(it)) ...[
+                  action(ValueKey('app-launcher-edit-${it.id}'), 'แก้ไข', LucideIcons300.pencil, () => _form(item: it)),
+                  action(ValueKey('app-launcher-delete-${it.id}'), 'ลบ', LucideIcons300.trash2, () => _delete(it)),
+                ],
+              ]),
+            ),
           ),
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (it.isCompany)
-              IconButton(
-                key: ValueKey('app-launcher-hide-${it.id}'),
-                tooltip: tr(it.hidden ? 'แสดง' : 'ซ่อน'),
-                icon: Icon(it.hidden ? LucideIcons300.eye : LucideIcons300.eyeOff),
-                onPressed: () => _toggleHidden(it),
-              ),
-            if (d.canEdit(it))
-              IconButton(
-                key: ValueKey('app-launcher-edit-${it.id}'),
-                tooltip: tr('แก้ไข'),
-                icon: const Icon(LucideIcons300.pencil),
-                onPressed: () => _form(item: it),
-              ),
-            if (index != null)
-              ReorderableDragStartListener(index: index, child: const Padding(padding: EdgeInsets.all(8), child: Icon(LucideIcons300.gripVertical))),
-          ]),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-        child: Text(tr('ลากเพื่อจัดลำดับ · ซ่อนแอปของบริษัทได้ · แก้ไข/ลบแอปของคุณ'),
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+        child: Builder(builder: (_) {
+          // วาด ⋮⋮ เป็นไอคอนจริง (บางฟอนต์บนมือถือไม่มีอักษร ⋮)
+          final style = theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+          final parts = tr('ลาก ⋮⋮ เพื่อจัดลำดับ · ซ่อนแอปของบริษัทได้').split('⋮⋮');
+          return Text.rich(TextSpan(style: style, children: [
+            TextSpan(text: parts.first),
+            if (parts.length > 1) ...[
+              WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(LucideIcons300.gripVertical, size: 14, color: cs.onSurfaceVariant)),
+              TextSpan(text: parts.sublist(1).join('⋮⋮')),
+            ],
+          ]));
+        }),
       ),
       ReorderableListView(
         key: const ValueKey('app-launcher-reorder'),
@@ -182,14 +252,98 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
         buildDefaultDragHandles: false,
         physics: const NeverScrollableScrollPhysics(),
         onReorderItem: _reorder,
+        proxyDecorator: (child, _, anim) => Material(color: Colors.transparent, elevation: 6 * anim.value, shadowColor: Colors.black26, child: child),
         children: [for (final (i, it) in d.visible.indexed) row(it, key: ValueKey('app-launcher-row-${it.id}'), index: i)],
       ),
       if (d.hiddenItems.isNotEmpty) ...[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Text(tr('ซ่อนไว้ ({n})').replaceAll('{n}', '${d.hiddenItems.length}'), style: theme.textTheme.labelLarge),
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
+          child: Text(tr('ซ่อนไว้ ({n})').replaceAll('{n}', '${d.hiddenItems.length}'),
+              style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
         ),
-        for (final it in d.hiddenItems) Opacity(opacity: 0.6, child: row(it, key: ValueKey('app-launcher-row-${it.id}'))),
+        for (final it in d.hiddenItems) row(it, key: ValueKey('app-launcher-row-${it.id}')),
+      ],
+    ]);
+  }
+
+  Widget _empty() {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Padding(
+      key: const ValueKey('app-launcher-empty'),
+      padding: const EdgeInsets.fromLTRB(32, 48, 32, 24),
+      child: Column(children: [
+        Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20)),
+          child: Icon(LucideIcons300.layoutGrid, size: 28, color: cs.primary),
+        ),
+        const SizedBox(height: 14),
+        Text(tr('ยังไม่มีแอป'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text(tr('เพิ่มระบบที่ใช้บ่อยไว้ที่นี่ เปิดได้ในคลิกเดียว'), textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      ]),
+    );
+  }
+
+  Widget _gridView(AppLauncherData d) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final q = _search.text;
+    final results = filterLauncherItems(d.items, q);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (d.items.length >= kLauncherSearchFrom)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+          child: TextField(
+            key: const ValueKey('app-launcher-search'),
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: tr('ค้นหาแอป'),
+              prefixIcon: const Icon(LucideIcons300.search, size: 18),
+              suffixIcon: q.isEmpty ? null : IconButton(icon: const Icon(LucideIcons300.x, size: 16), onPressed: () => setState(_search.clear)),
+              isDense: true,
+              filled: true,
+              fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            ),
+          ),
+        ),
+      if (q.trim().isNotEmpty) ...[
+        if (results.isEmpty)
+          Padding(padding: const EdgeInsets.all(32), child: Text(tr('ไม่พบแอปที่ค้นหา'), textAlign: TextAlign.center, style: theme.textTheme.bodySmall)),
+        _grid(results),
+      ] else if (d.items.isEmpty)
+        _empty()
+      else ...[
+        _grid(d.visible, addTile: true),
+        if (d.hiddenItems.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Divider(height: 1, indent: 8, endIndent: 8, color: cs.outlineVariant.withValues(alpha: 0.6)),
+          InkWell(
+            key: const ValueKey('app-launcher-hidden-toggle'),
+            onTap: () => setState(() => _showHidden = !_showHidden),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              child: Row(children: [
+                Icon(LucideIcons300.eyeOff, size: 16, color: cs.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(tr('ซ่อนไว้ ({n})').replaceAll('{n}', '${d.hiddenItems.length}'),
+                      style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant)),
+                ),
+                AnimatedRotation(
+                  turns: _showHidden ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: Icon(LucideIcons300.chevronDown, size: 18, color: cs.onSurfaceVariant),
+                ),
+              ]),
+            ),
+          ),
+          if (_showHidden) _grid(d.hiddenItems, dim: true),
+        ],
       ],
     ]);
   }
@@ -197,7 +351,6 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
   @override
   Widget build(BuildContext context) {
     final d = _data;
-    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(tr(_editing ? 'จัดการระบบอื่น' : 'ระบบอื่น')),
@@ -205,8 +358,11 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
           if (d != null)
             TextButton.icon(
               key: const ValueKey('app-launcher-edit-toggle'),
-              onPressed: () => setState(() => _editing = !_editing),
-              icon: Icon(_editing ? LucideIcons300.check : LucideIcons300.pencil, size: 18),
+              onPressed: () => setState(() {
+                _editing = !_editing;
+                _search.clear();
+              }),
+              icon: Icon(_editing ? LucideIcons300.check : LucideIcons300.slidersHorizontal, size: 18),
               label: Text(tr(_editing ? 'เสร็จ' : 'ปรับแต่ง')),
             ),
         ],
@@ -236,18 +392,7 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
                 ]),
               ),
             if (d != null && _editing) _editList(d),
-            if (d != null && !_editing) ...[
-              _grid(d.visible, addTile: true),
-              if (d.hiddenItems.isNotEmpty) ...[
-                const Divider(height: 24),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-                  child: Text(tr('ซ่อนไว้ ({n})').replaceAll('{n}', '${d.hiddenItems.length}'),
-                      style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                ),
-                _grid(d.hiddenItems, dim: true),
-              ],
-            ],
+            if (d != null && !_editing) _gridView(d),
           ],
         ),
       ),
@@ -265,17 +410,21 @@ class _AddTile extends StatelessWidget {
     return InkWell(
       key: const ValueKey('app-launcher-add'),
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.fromLTRB(2, 12, 2, 8),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
             width: 52,
             height: 52,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: cs.outline, width: 1.5)),
-            child: Icon(LucideIcons300.plus, color: cs.onSurfaceVariant),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              color: cs.primary.withValues(alpha: 0.06),
+              border: Border.all(color: cs.primary.withValues(alpha: 0.35), width: 1.5),
+            ),
+            child: Icon(LucideIcons300.plus, color: cs.primary),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(tr('เพิ่มแอป'), style: Theme.of(context).textTheme.bodySmall),
         ]),
       ),

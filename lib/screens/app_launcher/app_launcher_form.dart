@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../services/api_exceptions.dart';
+import 'app_launcher_delete_sheet.dart';
 import 'app_launcher_glyphs.dart';
 import 'app_launcher_icon.dart';
 import 'app_launcher_model.dart';
@@ -147,23 +148,12 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
   }
 
   Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(tr('ลบแอปนี้?')),
-        content: Text(tr('ลบ “{name}” ออกจากเมนูระบบอื่น').replaceAll('{name}', widget.item!.name)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('ยกเลิก'))),
-          FilledButton(
-            key: const ValueKey('app-launcher-confirm-delete'),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
-            onPressed: () => Navigator.pop(c, true),
-            child: Text(tr('ลบ')),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final choice = await showLauncherDeleteSheet(context, widget.item!);
+    if (choice == null || !mounted) return;
+    if (choice == LauncherDeleteChoice.hide) {
+      Navigator.of(context).pop(const AppLauncherHideRequest());
+      return;
+    }
     setState(() => _busy = true);
     try {
       await context.read<AppConfig>().apiClient.deleteAppLauncherItem(widget.item!.id);
@@ -174,11 +164,66 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
     }
   }
 
-  Widget _label(String t) {
+  Widget _section(String title, List<Widget> children, {Key? key}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Container(
+      key: key,
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(tr(title), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        ...children,
+      ]),
+    );
+  }
+
+  Widget _sub(String t) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 18, bottom: 8),
-      child: Text(tr(t), style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w700)),
+      padding: const EdgeInsets.only(top: 16, bottom: 8),
+      child: Text(tr(t), style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _hero(AppLauncherItem preview, String name, String urlClean) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final bg = _bg;
+    final from = hexColor('${bg['from']}') ?? cs.primary;
+    final to = hexColor('${bg['mode'] == 'solid' ? bg['from'] : bg['to']}') ?? from;
+    return Container(
+      key: const ValueKey('app-launcher-form-hero'),
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [from.withValues(alpha: dark ? 0.28 : 0.16), to.withValues(alpha: dark ? 0.10 : 0.05)],
+        ),
+      ),
+      child: Column(children: [
+        LauncherIconShadow(radius: 22, child: AppLauncherIcon(item: preview, size: 76, imageBytes: _type == 'image' ? _image : null)),
+        const SizedBox(height: 12),
+        Text(
+          name.isEmpty ? tr('ชื่อแอป') : name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: name.isEmpty ? cs.onSurfaceVariant : null),
+        ),
+        const SizedBox(height: 2),
+        urlClean.isEmpty
+            ? Text(tr('ยังไม่ได้ใส่ลิงก์'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))
+            : LauncherScopeLine(item: preview, center: true),
+      ]),
     );
   }
 
@@ -190,10 +235,23 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
     final name = _name.text.trim();
     final nameError = _touched && (name.isEmpty || name.runes.length > 60) ? tr('กรอกชื่อแอป (ไม่เกิน 60 ตัวอักษร)') : null;
     final urlError = _touched && urlClean.isEmpty ? tr('ลิงก์ต้องเป็น http:// หรือ https://') : null;
-    final preview = AppLauncherItem(id: 0, scope: _scope, name: name.isEmpty ? '?' : name, url: urlClean, openMode: _mode, style: _style);
+    final scope = _editing ? widget.item!.scope : _scope;
+    final preview = AppLauncherItem(id: 0, scope: scope, name: name.isEmpty ? '?' : name, url: urlClean, openMode: _mode, style: _style);
     final bg = _bg;
+    InputDecoration deco(String label, String hint, String? error, IconData icon, {String? helper}) => InputDecoration(
+          labelText: tr(label),
+          hintText: hint,
+          errorText: error,
+          helperText: helper,
+          suffixIcon: Icon(icon, size: 18, color: cs.onSurfaceVariant),
+          filled: true,
+          fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: cs.outlineVariant)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: cs.outlineVariant)),
+        );
 
     return Scaffold(
+      backgroundColor: theme.brightness == Brightness.dark ? null : const Color(0xFFF6F7F9),
       appBar: AppBar(
         title: Text(tr(_editing ? 'แก้ไขแอป' : 'เพิ่มแอป')),
         actions: [
@@ -208,161 +266,169 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
       ),
       body: ListView(
         key: const ValueKey('app-launcher-form'),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
         children: [
-          Center(
-            child: Column(children: [
-              AppLauncherIcon(item: preview, size: 72, imageBytes: _type == 'image' ? _image : null),
-              const SizedBox(height: 8),
-              Text(name.isEmpty ? tr('ชื่อแอป') : name, style: theme.textTheme.titleSmall),
-              Text(launcherHost(urlClean), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('app-launcher-form-name'),
-            controller: _name,
-            maxLength: 60,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: tr('ชื่อแอป'), hintText: tr('เช่น ระบบบัญชี'), errorText: nameError, border: const OutlineInputBorder()),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            key: const ValueKey('app-launcher-form-url'),
-            controller: _url,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            onChanged: (_) => setState(() {}),
-            onEditingComplete: () {
-              final c = normalizeLauncherUrl(_url.text);
-              if (c.isNotEmpty) _url.text = c;
-              FocusScope.of(context).unfocus();
-            },
-            decoration: InputDecoration(labelText: tr('ลิงก์'), hintText: 'https://', errorText: urlError, border: const OutlineInputBorder()),
-          ),
-          _label('เมื่อกด'),
-          SegmentedButton<String>(
-            key: const ValueKey('app-launcher-form-mode'),
-            segments: [
-              ButtonSegment(value: 'same', label: Text(tr('เปิดในแอป')), icon: const Icon(LucideIcons300.smartphone, size: 18)),
-              ButtonSegment(value: 'new_tab', label: Text(tr('เปิดเบราว์เซอร์')), icon: const Icon(LucideIcons300.externalLink, size: 18)),
-            ],
-            selected: {_mode},
-            onSelectionChanged: (v) => setState(() => _mode = v.first),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            tr(_mode == 'same' ? 'บนเว็บ: สลับไปที่ระบบนี้ในแท็บเดิม · บนมือถือ: เปิดในแอป' : 'บนเว็บ: เปิดแท็บใหม่ · บนมือถือ: เปิดเบราว์เซอร์'),
-            style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          if (!_editing && widget.canManageCompany) ...[
-            _label('ใครเห็น'),
-            SegmentedButton<String>(
-              key: const ValueKey('app-launcher-form-scope'),
-              segments: [
-                ButtonSegment(value: 'company', label: Text(tr('ทุกคนในบริษัท'))),
-                ButtonSegment(value: 'personal', label: Text(tr('เฉพาะฉัน'))),
-              ],
-              selected: {_scope},
-              onSelectionChanged: (v) => setState(() => _scope = v.first),
+          _hero(preview, name, urlClean),
+          _section('ข้อมูลแอป', [
+            TextField(
+              key: const ValueKey('app-launcher-form-name'),
+              controller: _name,
+              maxLength: 60,
+              onChanged: (_) => setState(() {}),
+              decoration: deco('ชื่อแอป', tr('เช่น ระบบบัญชี'), nameError, LucideIcons300.type),
             ),
-          ],
-          _label('สัญลักษณ์'),
-          SegmentedButton<String>(
-            key: const ValueKey('app-launcher-form-type'),
-            segments: [
-              ButtonSegment(value: 'lucide', label: Text(tr('ไอคอน'))),
-              ButtonSegment(value: 'emoji', label: Text(tr('อีโมจิ'))),
-              ButtonSegment(value: 'image', label: Text(tr('รูปภาพ'))),
-            ],
-            selected: {_type},
-            onSelectionChanged: (v) {
-              final t = v.first;
-              _patch({
-                'type': t,
-                if (t == 'lucide' && _style['lucide'] == null) 'lucide': 'Globe',
-                if (t == 'emoji' && _style['emoji'] == null) 'emoji': '🚀',
-              });
-            },
-          ),
-          const SizedBox(height: 10),
-          if (_type == 'lucide')
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final n in _lucideChoices)
-                if (launcherLucideIcons[n] != null)
-                  _Choice(
-                    key: ValueKey('app-launcher-lucide-$n'),
-                    selected: _style['lucide'] == n,
-                    onTap: () => _patch({'lucide': n}),
-                    child: Icon(launcherGlyph(n), size: 20),
-                  ),
-            ]),
-          if (_type == 'emoji')
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final e in _quickEmoji)
-                _Choice(selected: _style['emoji'] == e, onTap: () => _patch({'emoji': e}), child: Text(e, style: const TextStyle(fontSize: 20))),
-            ]),
-          if (_type == 'image')
-            Row(children: [
-              OutlinedButton.icon(
-                key: const ValueKey('app-launcher-pick-image'),
-                onPressed: _pickImage,
-                icon: const Icon(LucideIcons300.imagePlus),
-                label: Text(tr('เลือกรูปจากเครื่อง')),
+            const SizedBox(height: 6),
+            TextField(
+              key: const ValueKey('app-launcher-form-url'),
+              controller: _url,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              onChanged: (_) => setState(() {}),
+              onEditingComplete: () {
+                final c = normalizeLauncherUrl(_url.text);
+                if (c.isNotEmpty) _url.text = c;
+                FocusScope.of(context).unfocus();
+              },
+              decoration: deco('ลิงก์', 'isaac.moai-crm.com', urlError, LucideIcons300.link2, helper: tr('ใส่แค่โดเมนก็ได้ ระบบเติม https:// ให้')),
+            ),
+          ]),
+          _section('เมื่อกดเปิด', [
+            _OptionCards(
+              key: const ValueKey('app-launcher-form-mode'),
+              keyPrefix: 'app-launcher-form-mode',
+              value: _mode,
+              onChanged: (v) => setState(() => _mode = v),
+              options: [
+                _Opt('same', LucideIcons300.smartphone, tr('เปิดในแอป'), tr('บนเว็บ: สลับไปที่ระบบนี้ในแท็บเดิม · บนมือถือ: เปิดในแอป')),
+                _Opt('new_tab', LucideIcons300.externalLink, tr('เปิดเบราว์เซอร์'), tr('บนเว็บ: เปิดแท็บใหม่ · บนมือถือ: เปิดเบราว์เซอร์')),
+              ],
+            ),
+          ]),
+          if (!_editing && widget.canManageCompany)
+            _section('ใครเห็นแอปนี้', [
+              _OptionCards(
+                key: const ValueKey('app-launcher-form-scope'),
+                keyPrefix: 'app-launcher-form-scope',
+                value: _scope,
+                onChanged: (v) => setState(() => _scope = v),
+                options: [
+                  _Opt('company', LucideIcons300.building2, tr('ทุกคนในบริษัท'), tr('สมาชิกทุกคนเห็นแอปนี้')),
+                  _Opt('personal', LucideIcons300.user, tr('เฉพาะฉัน'), tr('เห็นคนเดียว ไม่กระทบคนอื่น')),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(child: Text(tr('ครอบเป็นสี่เหลี่ยมจัตุรัสอัตโนมัติ'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
             ]),
-          if (_type != 'image') ...[
-            _label('สีพื้น'),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final (i, p) in kLauncherColorPresets.indexed)
-                GestureDetector(
-                  key: ValueKey('app-launcher-color-$i'),
-                  onTap: () => _patch({
-                    'bg': {...bg, 'from': p[0], 'to': p[1]},
-                    'fg': readableOn(p[0]),
-                  }),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: LinearGradient(colors: [hexColor(p[0])!, hexColor(bg['mode'] == 'solid' ? p[0] : p[1])!]),
-                      border: Border.all(
-                        color: bg['from'] == p[0] && bg['to'] == p[1] ? cs.primary : cs.outlineVariant,
-                        width: bg['from'] == p[0] && bg['to'] == p[1] ? 3 : 1,
-                      ),
+          _section('ไอคอน', [
+            SegmentedButton<String>(
+              key: const ValueKey('app-launcher-form-type'),
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(value: 'lucide', label: Text(tr('ไอคอน')), icon: const Icon(LucideIcons300.shapes, size: 16)),
+                ButtonSegment(value: 'emoji', label: Text(tr('อีโมจิ')), icon: const Icon(LucideIcons300.smile, size: 16)),
+                ButtonSegment(value: 'image', label: Text(tr('รูปภาพ')), icon: const Icon(LucideIcons300.image, size: 16)),
+              ],
+              selected: {_type},
+              onSelectionChanged: (v) {
+                final t = v.first;
+                _patch({
+                  'type': t,
+                  if (t == 'lucide' && _style['lucide'] == null) 'lucide': 'Globe',
+                  if (t == 'emoji' && _style['emoji'] == null) 'emoji': '🚀',
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            if (_type == 'lucide')
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final n in _lucideChoices)
+                  if (launcherLucideIcons[n] != null)
+                    _Choice(
+                      key: ValueKey('app-launcher-lucide-$n'),
+                      selected: _style['lucide'] == n,
+                      onTap: () => _patch({'lucide': n}),
+                      child: Icon(launcherGlyph(n), size: 20),
                     ),
+              ]),
+            if (_type == 'emoji')
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final e in _quickEmoji)
+                  _Choice(selected: _style['emoji'] == e, onTap: () => _patch({'emoji': e}), child: Text(e, style: const TextStyle(fontSize: 20))),
+              ]),
+            if (_type == 'image')
+              InkWell(
+                key: const ValueKey('app-launcher-pick-image'),
+                onTap: _pickImage,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: cs.outlineVariant, width: 1.5),
+                    color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
                   ),
-                ),
-            ]),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(
-                child: SegmentedButton<String>(
-                  segments: [ButtonSegment(value: 'gradient', label: Text(tr('ไล่สี'))), ButtonSegment(value: 'solid', label: Text(tr('สีเรียบ')))],
-                  selected: {bg['mode'] == 'solid' ? 'solid' : 'gradient'},
-                  onSelectionChanged: (v) => _patch({'bg': {...bg, 'mode': v.first}}),
+                  child: Row(children: [
+                    _image != null
+                        ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_image!, width: 44, height: 44, fit: BoxFit.cover))
+                        : Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                            child: Icon(LucideIcons300.imagePlus, color: cs.primary),
+                          ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(tr(_image == null ? 'เลือกรูปจากเครื่อง' : 'เปลี่ยนรูป'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                        Text(tr('ครอบเป็นสี่เหลี่ยมจัตุรัสอัตโนมัติ'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                      ]),
+                    ),
+                    Icon(LucideIcons300.chevronRight, color: cs.onSurfaceVariant),
+                  ]),
                 ),
               ),
-            ]),
-          ],
-          _label('รูปทรง'),
-          SegmentedButton<String>(
-            segments: [ButtonSegment(value: 'rounded', label: Text(tr('มุมมน'))), ButtonSegment(value: 'circle', label: Text(tr('วงกลม')))],
-            selected: {_style['shape'] == 'circle' ? 'circle' : 'rounded'},
-            onSelectionChanged: (v) => _patch({'shape': v.first}),
-          ),
+            if (_type != 'image') ...[
+              _sub('สีพื้น'),
+              Wrap(spacing: 10, runSpacing: 10, children: [
+                for (final (i, p) in kLauncherColorPresets.indexed)
+                  _Swatch(
+                    key: ValueKey('app-launcher-color-$i'),
+                    from: hexColor(p[0])!,
+                    to: hexColor(bg['mode'] == 'solid' ? p[0] : p[1])!,
+                    selected: bg['from'] == p[0] && (bg['mode'] == 'solid' || bg['to'] == p[1]),
+                    onTap: () => _patch({
+                      'bg': {...bg, 'from': p[0], 'to': p[1]},
+                      'fg': readableOn(p[0]),
+                    }),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: [ButtonSegment(value: 'gradient', label: Text(tr('ไล่สี'))), ButtonSegment(value: 'solid', label: Text(tr('สีเรียบ')))],
+                selected: {bg['mode'] == 'solid' ? 'solid' : 'gradient'},
+                onSelectionChanged: (v) => _patch({'bg': {...bg, 'mode': v.first}}),
+              ),
+            ],
+            _sub('รูปทรง'),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(value: 'rounded', label: Text(tr('มุมมน')), icon: const Icon(LucideIcons300.square, size: 16)),
+                ButtonSegment(value: 'circle', label: Text(tr('วงกลม')), icon: const Icon(LucideIcons300.circle, size: 16)),
+              ],
+              selected: {_style['shape'] == 'circle' ? 'circle' : 'rounded'},
+              onSelectionChanged: (v) => _patch({'shape': v.first}),
+            ),
+          ]),
         ],
       ),
       bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(color: theme.scaffoldBackgroundColor, border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)))),
           child: FilledButton(
             key: const ValueKey('app-launcher-form-save'),
             onPressed: _busy ? null : _save,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
             child: _busy
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                 : Text(tr(_editing ? 'บันทึก' : 'เพิ่ม')),
@@ -376,6 +442,121 @@ class _AppLauncherFormScreenState extends State<AppLauncherFormScreen> {
 /// ผลของฟอร์มเมื่อผู้ใช้ลบรายการ
 class AppLauncherDeleted {
   const AppLauncherDeleted();
+}
+
+/// ผลของฟอร์มเมื่อผู้ใช้เลือก "ซ่อนแทน" ตอนจะลบแอปของบริษัท
+class AppLauncherHideRequest {
+  const AppLauncherHideRequest();
+}
+
+class _Opt {
+  const _Opt(this.value, this.icon, this.title, this.desc);
+  final String value;
+  final IconData icon;
+  final String title;
+  final String desc;
+}
+
+/// การ์ดตัวเลือกแบบ radio — ไอคอน + หัวข้อ + คำอธิบาย (เหมือนเว็บ)
+class _OptionCards extends StatelessWidget {
+  const _OptionCards({super.key, required this.keyPrefix, required this.value, required this.onChanged, required this.options});
+  final String keyPrefix;
+  final String value;
+  final ValueChanged<String> onChanged;
+  final List<_Opt> options;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Column(children: [
+      for (final (i, o) in options.indexed) ...[
+        if (i > 0) const SizedBox(height: 8),
+        Semantics(
+          inMutuallyExclusiveGroup: true,
+          checked: value == o.value,
+          child: InkWell(
+            key: ValueKey('$keyPrefix-${o.value}'),
+            onTap: () => onChanged(o.value),
+            borderRadius: BorderRadius.circular(16),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                color: value == o.value ? cs.primary.withValues(alpha: 0.07) : null,
+                border: Border.all(color: value == o.value ? cs.primary : cs.outlineVariant, width: value == o.value ? 1.6 : 1),
+              ),
+              child: Row(children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: value == o.value ? cs.primary : cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(o.icon, size: 19, color: value == o.value ? cs.onPrimary : cs.onSurfaceVariant),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(o.title, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 1),
+                    Text(o.desc, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: value == o.value ? cs.primary : null,
+                    border: Border.all(color: value == o.value ? cs.primary : cs.outline, width: 1.5),
+                  ),
+                  child: value == o.value ? Icon(LucideIcons300.check, size: 13, color: cs.onPrimary) : null,
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ],
+    ]);
+  }
+}
+
+class _Swatch extends StatelessWidget {
+  const _Swatch({super.key, required this.from, required this.to, required this.selected, required this.onTap});
+  final Color from;
+  final Color to;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.all(2.5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: selected ? cs.primary : Colors.transparent, width: 2),
+        ),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [from, to]),
+          ),
+          child: selected ? const Icon(LucideIcons300.check, size: 16, color: Colors.white) : null,
+        ),
+      ),
+    );
+  }
 }
 
 class _Choice extends StatelessWidget {
