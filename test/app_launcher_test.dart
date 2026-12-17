@@ -120,6 +120,8 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('app-launcher-form-url')), 'new.example.com');
     await tester.tap(find.text('เปิดในแอป'));
     await tester.tap(find.text('เฉพาะฉัน'));
+    await tester.ensureVisible(find.byKey(const ValueKey('app-launcher-color-5')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('app-launcher-color-5')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('app-launcher-form-save')));
@@ -130,6 +132,35 @@ void main() {
     expect(body['open_mode'], 'same');
     expect(body['scope'], 'personal');
     expect((body['style'] as Map)['bg'], {'mode': 'gradient', 'from': '#f59e0b', 'to': '#ef4444'});
+  });
+
+  testWidgets('delete sheet: company app offers hide instead; personal app deletes', (tester) async {
+    final replies = {...launcherReplies(admin: true), 'DELETE /api/app-launcher/items/4': {'ok': true}};
+    final (_, adapter) = await pumpProfilePage(tester, const AppLauncherScreen(), replies, size: const Size(420, 1000));
+    await tester.tap(find.byKey(const ValueKey('app-launcher-edit-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('app-launcher-delete-1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-launcher-hide-instead')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('app-launcher-hide-instead')));
+    await tester.pumpAndSettle();
+    final put = adapter.calls.lastWhere((c) => c.method == 'PUT' && c.path == '/api/app-launcher/prefs');
+    expect((put.data as Map)['hidden'], [1]);
+    expect(adapter.calls.where((c) => c.method == 'DELETE'), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('app-launcher-delete-4')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-launcher-hide-instead')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('app-launcher-confirm-delete')));
+    await tester.pumpAndSettle();
+    expect(adapter.calls.where((c) => c.method == 'DELETE' && c.path == '/api/app-launcher/items/4'), hasLength(1));
+    expect(find.byKey(const ValueKey('app-launcher-row-4')), findsNothing);
+  });
+
+  test('search filter matches name or host', () {
+    final d = AppLauncherData.fromJson(launcherReplies()['GET /api/app-launcher']! as Map<String, dynamic>);
+    expect(filterLauncherItems(d.items, 'drive').map((i) => i.id), [3]);
+    expect(filterLauncherItems(d.items, 'MOAI').map((i) => i.id), [1, 2]);
+    expect(filterLauncherItems(d.items, '  ').length, 4);
   });
 
   testWidgets('member form has no scope choice', (tester) async {

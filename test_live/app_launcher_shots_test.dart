@@ -47,6 +47,12 @@ void main() {
       await _snap(tester, 'mb_launcher_1_grid$s');
       await tester.tap(find.byKey(const ValueKey('app-launcher-edit-toggle')));
       await _snap(tester, 'mb_launcher_2_manage$s');
+      await tester.tap(find.byKey(const ValueKey('app-launcher-delete-1')));
+      await _snap(tester, 'mb_launcher_2b_delete_company$s');
+      await tester.tapAt(const Offset(200, 40));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('app-launcher-delete-4')));
+      await _snap(tester, 'mb_launcher_2c_delete_personal$s');
     });
 
     testWidgets('form $s', (tester) async {
@@ -56,9 +62,12 @@ void main() {
       await pumpProfilePage(tester, const AppLauncherFormScreen(canManageCompany: true), launcherReplies(admin: true), size: const Size(400, 1300), brightness: b);
       await tester.enterText(find.byKey(const ValueKey('app-launcher-form-name')), 'ระบบบัญชี');
       await tester.enterText(find.byKey(const ValueKey('app-launcher-form-url')), 'erp.example.com');
+      await _snap(tester, 'mb_launcher_4a_form_new_top$s');
       await tester.tap(find.text('อีโมจิ'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('💰'));
+      await tester.ensureVisible(find.byKey(const ValueKey('app-launcher-color-3')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('app-launcher-color-3')));
       await _snap(tester, 'mb_launcher_4_form_new$s');
     });
