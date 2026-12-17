@@ -6,6 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'package:provider/provider.dart';
+
+import '../../core/app_config.dart';
 import '../../core/i18n.dart';
 import '../../core/nx_launch.dart';
 import '../../core/nx_page_route.dart';
@@ -16,7 +19,12 @@ typedef LauncherOpener = Future<void> Function(BuildContext context, AppLauncher
 
 LauncherOpener? debugLauncherOpener;
 
-Future<void> openLauncherItem(BuildContext context, AppLauncherItem item) async {
+/// เปิดแอป + บันทึก "ใช้ล่าสุด" (ไม่รอ — ไม่สำเร็จก็เปิดต่อ); onRecent ได้รายการใหม่จากเซิร์ฟเวอร์
+Future<void> openLauncherItem(BuildContext context, AppLauncherItem item, {ValueChanged<List<int>>? onRecent}) async {
+  try {
+    context.read<AppConfig>().apiClient.markAppLauncherOpened(item.id).then((r) => onRecent?.call(r)).catchError((_) {});
+  } catch (_) {}
+  if (!context.mounted) return;
   final override = debugLauncherOpener;
   if (override != null) return override(context, item);
   final uri = Uri.tryParse(item.url);

@@ -65,9 +65,27 @@ class AppLauncherItem {
 }
 
 class AppLauncherData {
-  const AppLauncherData({required this.items, required this.canManage});
+  const AppLauncherData({required this.items, required this.canManage, this.recent = const []});
   final List<AppLauncherItem> items;
   final bool canManage;
+
+  /// id ที่เปิดล่าสุด (ล่าสุดก่อน) — จาก backend `recent`
+  final List<int> recent;
+
+  AppLauncherData copyWith({List<AppLauncherItem>? items, List<int>? recent}) =>
+      AppLauncherData(items: items ?? this.items, canManage: canManage, recent: recent ?? this.recent);
+
+  /// แอปที่ใช้ล่าสุด (ไม่รวมที่ซ่อน / ถูกลบ)
+  List<AppLauncherItem> recentItems({int max = kLauncherRecentMax}) {
+    final byId = {for (final i in items) if (!i.hidden) i.id: i};
+    final out = <AppLauncherItem>[];
+    for (final id in recent) {
+      final it = byId[id];
+      if (it != null && !out.contains(it)) out.add(it);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
 
   List<AppLauncherItem> get visible => items.where((i) => !i.hidden).toList();
   List<AppLauncherItem> get hiddenItems => items.where((i) => i.hidden).toList();
@@ -77,6 +95,7 @@ class AppLauncherData {
     return AppLauncherData(
       items: raw is List ? raw.map(AppLauncherItem.fromJson).whereType<AppLauncherItem>().toList() : const [],
       canManage: j['can_manage'] == true,
+      recent: j['recent'] is List ? (j['recent'] as List).map((e) => int.tryParse('$e') ?? 0).where((e) => e > 0).toList() : const [],
     );
   }
 
@@ -132,6 +151,18 @@ const List<List<String>> kLauncherColorPresets = [
   ['#ffffff', '#e2e8f0'],
   ['#fde68a', '#fca5a5'],
 ];
+
+/// แถว "ใช้ล่าสุด" แสดงเมื่อมีแอปที่ไม่ได้ซ่อนตั้งแต่เท่านี้ (เหมือนเว็บ)
+const kLauncherRecentFrom = 6;
+const kLauncherRecentMax = 4;
+
+/// ไอคอนยังเป็นค่าเริ่มต้น → ดึงไอคอนเว็บให้อัตโนมัติได้
+bool isDefaultLauncherStyle(Map<String, dynamic> style, {bool hasImage = false}) {
+  if (hasImage) return false;
+  final bg = style['bg'] is Map ? style['bg'] as Map : const {};
+  final d = kLauncherDefaultStyle['bg'] as Map;
+  return style['type'] == 'lucide' && style['lucide'] == kLauncherDefaultStyle['lucide'] && bg['from'] == d['from'] && bg['to'] == d['to'] && bg['mode'] == d['mode'];
+}
 
 const Map<String, dynamic> kLauncherDefaultStyle = {
   'type': 'lucide',

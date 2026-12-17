@@ -45,7 +45,10 @@ class _AppLauncherDrawerSectionState extends State<AppLauncherDrawerSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final items = (_data?.visible ?? const <AppLauncherItem>[]).take(_max).toList();
+    // มีแอปมากกว่าช่องที่แสดง → ที่ใช้ล่าสุดขึ้นก่อน (ที่เหลือตามลำดับของผู้ใช้)
+    final all = _data?.visible ?? const <AppLauncherItem>[];
+    final recent = all.length > _max ? _data!.recentItems(max: _max) : const <AppLauncherItem>[];
+    final items = [...recent, ...all.where((i) => !recent.contains(i))].take(_max).toList();
     if (_failed && _data == null) return const SizedBox.shrink();
     return Column(
       key: const ValueKey('drawer-app-launcher'),
