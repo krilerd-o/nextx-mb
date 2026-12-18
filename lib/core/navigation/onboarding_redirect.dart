@@ -33,7 +33,6 @@ String? onboardingRedirect({
     AppRoutes.package,
     AppRoutes.roleSetup,
     AppRoutes.tabSetup,
-    AppRoutes.gettingStarted,
   };
   return setupOnly.contains(loc) ? AppRoutes.mainShell : null;
 }

@@ -22,6 +22,7 @@ import '../spaces/add_space_sheet.dart';
 import '../spaces/space_switcher.dart';
 import '../../widgets/nx_workspace_switcher.dart' show showWorkspaceSwitcherSheet;
 import '../../widgets/review/review_stats_cards.dart';
+import '../onboarding/getting_started_screen.dart';
 import 'my_signatures_screen.dart';
 import 'notification_prefs_screen.dart';
 import 'profile_manage_screen.dart';
@@ -169,6 +170,7 @@ class _ProfileHubScreenState extends State<ProfileHubScreen> {
                 onTap: () => nxPush<void>(context, const ProfileManageScreen()),
               ),
             ),
+            const KeyedSubtree(key: ValueKey('profile-getting-started'), child: _GettingStartedTile()),
             KeyedSubtree(
               key: const ValueKey('profile-privacy-ai'),
               child: SettingsTile(
@@ -566,6 +568,63 @@ class _MyReviewScoreState extends State<_MyReviewScore> {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: MyReviewScoreCard(stats: _stats!, onTap: canOpen ? () => context.push(AppRoutes.serviceReview) : null),
+    );
+  }
+}
+
+/// "เริ่มต้น" — the account checklist (same as the web), with its % badge.
+class _GettingStartedTile extends StatefulWidget {
+  const _GettingStartedTile();
+
+  @override
+  State<_GettingStartedTile> createState() => _GettingStartedTileState();
+}
+
+class _GettingStartedTileState extends State<_GettingStartedTile> {
+  int? _percent;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await context.read<AppConfig>().apiClient.getOnboarding();
+      if (mounted) setState(() => _percent = gsPercent(data));
+    } catch (_) {
+      // Older server / offline: the row still opens the page.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final p = _percent;
+    return SettingsTile(
+      icon: NxI.rocket,
+      tint: const Color(0xFFF97316),
+      title: 'เริ่มต้น',
+      subtitle: 'ตั้งค่าบัญชีให้พร้อมใช้งาน',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (p != null && p < 100)
+            Container(
+              key: const ValueKey('profile-getting-started-badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+              child: Text('$p%', style: TextStyle(color: cs.primary, fontWeight: FontWeight.w700, fontSize: 12)),
+            ),
+          const SizedBox(width: 4),
+          Icon(NxI.caretRight, size: 18, color: cs.onSurfaceVariant),
+        ],
+      ),
+      onTap: () async {
+        await nxPush<void>(context, const GettingStartedScreen());
+        if (mounted) await _load();
+      },
     );
   }
 }
