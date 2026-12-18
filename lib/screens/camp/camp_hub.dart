@@ -16,6 +16,26 @@ class CampHub extends ChangeNotifier {
   /// Set by the home tab.
   Future<void> Function(Map<String, dynamic> room, {String? focus})? open;
   Future<void> Function()? newDm;
+
+  /// Two-pane (tablet / unfolded): the room shown on the right, opened from
+  /// any tab. [selectedFocus] = a message to jump to.
+  Map<String, dynamic>? selected;
+  String? selectedFocus;
+
+  void select(Map<String, dynamic> room, {String? focus}) {
+    selected = room;
+    selectedFocus = focus;
+    notifyListeners();
+  }
+
+  void clearSelection() {
+    if (selected == null) return;
+    selected = null;
+    selectedFocus = null;
+    notifyListeners();
+  }
+
+  bool isSelected(Map<String, dynamic> r) => selected != null && '${selected!['id']}' == '${r['id']}';
   Future<void> Function()? compose;
   VoidCallback? reload;
 

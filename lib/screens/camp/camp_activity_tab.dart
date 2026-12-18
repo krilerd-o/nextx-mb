@@ -384,9 +384,11 @@ class _CampActivityTabState extends State<CampActivityTab> {
                 if (canAct)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Row(children: [
+                    // Narrow list (tablet split view): drop quick reactions
+                    // that do not fit instead of overflowing.
+                    child: LayoutBuilder(builder: (context, box) => Row(children: [
                       _MiniAction(key: ValueKey('camp-act-reply-$key'), icon: NxI.arrowBendUpLeft, label: 'ตอบ', onTap: () => _reply(it)),
-                      for (final e in campQuickReactions.take(3))
+                      for (final e in campQuickReactions.take(((box.maxWidth - 120) / 46).floor().clamp(0, 3)))
                         _MiniAction(
                           key: ValueKey('camp-act-react-$key-$e'),
                           emoji: e,
@@ -401,7 +403,7 @@ class _CampActivityTabState extends State<CampActivityTab> {
                         icon: Icon(NxI.dotsThree, size: 18, color: cs.onSurfaceVariant),
                         onPressed: () => _more(it),
                       ),
-                    ]),
+                    ])),
                   )
                 else
                   const SizedBox(height: 6),

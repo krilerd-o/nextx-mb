@@ -7370,6 +7370,8 @@ const Map<String, String> enStrings = {
   'เหลืออีก {n} ขั้นที่จำเป็น': '{n} required steps left',
   'ใช้แบบนี้': 'Use this',
   'ไปตั้งค่า': 'Go to settings',
+  'เลือกห้องหรือแชท': 'Pick a channel or chat',
+  'ข้อความจะแสดงที่นี่': 'Messages show up here',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
