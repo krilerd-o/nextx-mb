@@ -267,6 +267,15 @@ extension OmniApi on ApiClient {
         'title': ?title,
       }));
 
+  /// Case opened from this chat with no contact picked → the server finds or creates the customer's
+  /// Contact (+ Account), links them to the case and remembers them on the chat / member.
+  /// → `{contact_id, contact_name, contact_created, account_id, account_name, account_created, conversation_linked}` or `{skipped}`.
+  Future<Map<String, dynamic>> ensureOmniCaseContact(String conversationId, String caseId, {List<String> messageIds = const []}) async =>
+      _dataMap(await _send('POST', '/api/social/conversations/$conversationId/case-contact', data: {
+        'case_id': int.tryParse(caseId) ?? caseId,
+        'message_ids': [for (final m in messageIds) int.tryParse(m) ?? m],
+      }));
+
   /// Phone / e-mail / company / position this person typed in the chat (pattern match + AI).
   Future<Map<String, dynamic>> getOmniMemberContact(String conversationId, {String? memberId}) async => _dataMap(await _send('POST', '/api/ai/social-member-contact',
       data: {'conversation_id': int.tryParse(conversationId) ?? conversationId, 'member_id': ?memberId}, options: Options(receiveTimeout: const Duration(seconds: 60))));
