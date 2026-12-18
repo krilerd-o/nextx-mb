@@ -890,7 +890,12 @@ class JobStepFormState extends State<JobStepForm> {
 
   // Step 1 · งานอะไร ----------------------------------------------------------
 
-  List<JobChoice> get _typeChoices => jobChoices('job_type', _schema.picklists, kJobTypeFallback, en: _en);
+  /// Job types; Service Request only when the business/package allows it (or this job already is one).
+  List<JobChoice> get _typeChoices {
+    final all = jobChoices('job_type', _schema.picklists, kJobTypeFallback, en: _en);
+    if (serviceRequestOn(_ctx) || (_mode == DocFormMode.edit && _str('job_type') == 'request')) return all;
+    return [for (final c in all) if (c.value != 'request') c];
+  }
   List<JobChoice> get _priorityChoices => jobChoices('job_priority', _schema.picklists, kJobPriorityFallback, en: _en);
   List<JobChoice> get _categoryChoices => jobChoices('job_category', _schema.picklists, kJobCategoryFallback, en: _en);
 
@@ -1702,7 +1707,14 @@ class JobStepFormState extends State<JobStepForm> {
   /// The "which document?" sheet on create (skipped with a single layout).
   Future<void> _askLayout() async {
     final choices = _layoutChoices;
-    if (choices.length <= 1) return;
+    if (choices.length <= 1) {
+      // One layout → use it without asking.
+      if (choices.length == 1 && normJobLayout(_values['template_key']) != choices.first) {
+        _applyLayout(choices.first);
+        _baseline = _snapshot();
+      }
+      return;
+    }
     final v = await showDocOptionPicker(
       context,
       title: 'เลือกรูปแบบเอกสาร',
