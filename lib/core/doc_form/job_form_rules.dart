@@ -53,6 +53,16 @@ const Map<String, String> kJobFieldLabels = {
   'deliverable_template': 'แบบรายงานส่งมอบ',
   'template_key': 'รูปแบบเอกสาร',
   'job_template_id': 'เทมเพลตเอกสาร',
+  'service_types': 'ประเภทบริการ',
+  'manday_charged': 'ค่าบริการ (Manday)',
+  'manday_qty': 'จำนวน Manday',
+  'work_types': 'ประเภทงาน',
+  'work_type_other': 'ประเภทงานอื่น ๆ',
+  'system_types': 'ระบบ',
+  'system_other': 'ระบบอื่น ๆ',
+  'service_results': 'ผลการให้บริการ',
+  'system_status': 'สถานะระบบ',
+  'cr_json': 'เอกสาร Service Request (CR)',
 };
 
 String jobFieldLabel(String name) => kJobFieldLabels[name] ?? name;
