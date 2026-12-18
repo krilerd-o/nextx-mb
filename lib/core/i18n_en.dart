@@ -2023,6 +2023,7 @@ const Map<String, String> enStrings = {
   'ทิ้งและออก': 'Discard and leave',
   'สื่อสาร': 'Communication',
   'แอปอื่น': 'More apps',
+  'เมนูอื่นๆ': 'More menus',
   'คุยกับลูกค้า': 'Customer conversations',
   'คุยในทีม': 'Team chat',
   'คลังข้อมูล': 'Catalog',

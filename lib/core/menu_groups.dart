@@ -188,7 +188,7 @@ const kMenuGroups = <MenuGroupDef>[
   MenuGroupDef(id: 'ai', title: 'ไอแซคเอไอ', icon: NxI.sparkle, color: Color(0xFFEC4899), isaac: true),
   MenuGroupDef(
     id: 'apps',
-    title: 'แอปอื่น',
+    title: 'เมนูอื่นๆ',
     icon: NxI.squaresFour,
     color: Color(0xFF0EA5E9),
     sections: [
