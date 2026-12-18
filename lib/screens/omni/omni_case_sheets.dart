@@ -52,6 +52,11 @@ Future<OmniCreatedCase?> openOmniCaseCreate(
   } catch (_) {}
   if (!context.mounted) return null;
   final pre = omniCasePrefill(c, suggestion: suggestion, extra: extra, receivedOnOptions: received);
+  // ลูกค้าที่ผูกกับแชทนี้แล้ว (หรือผู้ส่งข้อความที่เลือกในแชทกลุ่ม) → ค่าเริ่มต้นเสมอ
+  try {
+    omniCaseApplyCustomer(pre.values, await api.getOmniCaseCustomer(c.id, messageIds: evidenceIds ?? suggestion?.evidence ?? const []));
+  } catch (_) {}
+  if (!context.mounted) return null;
   String? newId;
   Map<String, dynamic> saved = const {};
   final ok = await nxPush<bool>(

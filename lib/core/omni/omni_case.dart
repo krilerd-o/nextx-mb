@@ -488,3 +488,24 @@ String? omniCaseContactNote(Map<String, dynamic> r) {
   if (a.isEmpty) return contact;
   return '$contact · ${r['account_created'] == true ? 'สร้างบัญชี' : 'บัญชี'} $a';
 }
+
+/// Puts the customer already bound to the chat (GET …/case-customer: `{account, contact}` with
+/// `{id, label}`) into the new-case form, without replacing what is already chosen.
+void omniCaseApplyCustomer(Map<String, dynamic> values, Map<String, dynamic>? customer) {
+  if (customer == null) return;
+  bool has(String k) {
+    final v = values[k];
+    final id = v is Map ? v['id'] : v;
+    return (int.tryParse('${id ?? ''}') ?? 0) > 0;
+  }
+
+  final acc = customer['account'], con = customer['contact'];
+  if (acc is Map && acc['id'] != null && !has('related_account_id')) {
+    values['related_account_id'] = {'id': '${acc['id']}', 'label': '${acc['label'] ?? '#${acc['id']}'}'};
+    if (acc['label'] != null) values.putIfAbsent('account_name', () => '${acc['label']}');
+  }
+  if (con is Map && con['id'] != null && !has('related_contact_id')) {
+    values['related_contact_id'] = {'id': '${con['id']}', 'label': '${con['label'] ?? '#${con['id']}'}'};
+    if (con['label'] != null) values.putIfAbsent('customer_name', () => '${con['label']}');
+  }
+}
