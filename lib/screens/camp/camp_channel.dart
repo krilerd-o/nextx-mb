@@ -8,6 +8,7 @@ import '../../core/i18n.dart';
 import '../../core/nx_launch.dart';
 import '../../core/nx_page_route.dart';
 import '../../services/api_client.dart';
+import '../../services/chat_presence.dart';
 import '../../widgets/nx_icons.dart';
 import '../chat/chat_room_screen.dart';
 import '../chat/room/chat_room_info_screen.dart';
@@ -25,12 +26,20 @@ class CampChannelScreen extends StatelessWidget {
   final String? focusMessageId;
 
   @override
-  Widget build(BuildContext context) => ChatRoomScreen(
-    room: room,
-    embedded: embedded,
-    focusMessageId: focusMessageId,
-    sourceUi: 'camp',
-    topStrip: (context, r) => CampChannelStrip(room: r),
+  Widget build(BuildContext context) => Listener(
+    // using a Camp room counts as "active" for auto presence (throttled to once a minute)
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (_) {
+      final cfg = context.read<AppConfig>();
+      ChatPresence.instance.heartbeat(cfg.apiClient, cfg.session.userId);
+    },
+    child: ChatRoomScreen(
+      room: room,
+      embedded: embedded,
+      focusMessageId: focusMessageId,
+      sourceUi: 'camp',
+      topStrip: (context, r) => CampChannelStrip(room: r),
+    ),
   );
 }
 

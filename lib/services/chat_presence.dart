@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/camp_presence.dart';
 import 'api_client.dart';
 import 'realtime_service.dart';
 
@@ -14,6 +15,8 @@ class ChatPresence extends ChangeNotifier {
 
   final Map<String, Map<String, dynamic>> _byUser = {};
   StreamSubscription<RealtimeEvent>? _sub;
+  DateTime? _lastBeat;
+  Future<void>? _beating;
   DateTime? _loadedAt;
   Future<void>? _loading;
 
@@ -28,6 +31,54 @@ class ChatPresence extends ChangeNotifier {
   Map<String, dynamic>? of(String? userId) => userId == null ? null : _byUser[userId];
 
   bool isOnline(String? userId) => of(userId)?['status'] == 'online';
+
+  /// Hand-set "away" (Camp shows "กลับมาออนไลน์").
+  bool isManualAway(String? userId) => campIsManualAway(of(userId));
+
+  /// Store one presence with its status worked out for now (auto rule).
+  void _put(String id, Map<String, dynamic> p) {
+    final next = {...p};
+    next['status'] = campPresenceNow(next);
+    _byUser[id] = next;
+  }
+
+  /// Auto presence ages: someone idle for 2 h turns "away" without a server event.
+  bool decay([DateTime? now]) {
+    var changed = false;
+    for (final e in _byUser.entries) {
+      if (e.value['auto'] != true) continue;
+      final s = campPresenceNow(e.value, now);
+      if (s != e.value['status']) {
+        e.value['status'] = s;
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+    return changed;
+  }
+
+  /// I'm using Camp: tell the server (at most once a minute unless [force]).
+  /// Older servers without the endpoint: ignored.
+  Future<void> heartbeat(ApiClient api, String? myId, {bool force = false}) {
+    if (myId == null || myId.isEmpty) return Future.value();
+    final now = DateTime.now();
+    if (!force && _lastBeat != null && now.difference(_lastBeat!) < campActivityThrottle) return Future.value();
+    if (_beating != null) return _beating!;
+    _lastBeat = now;
+    return _beating = () async {
+      try {
+        final p = await api.presenceHeartbeat();
+        if (p['status'] != null) {
+          _put(myId, {...?_byUser[myId], ...p});
+          notifyListeners();
+        }
+      } catch (_) {
+        // offline / older server: the dot stays as it was
+      } finally {
+        _beating = null;
+      }
+    }();
+  }
 
   /// Short label for a user's status ("📅 ไม่ว่าง · ประชุมลูกค้า"), or null.
   String? label(String? userId) {
@@ -66,7 +117,7 @@ class ChatPresence extends ChangeNotifier {
     _sub ??= RealtimeService.instance.on('presence_updated').listen((e) {
       final id = e.data['user_id']?.toString();
       if (id == null) return;
-      _byUser[id] = {...?_byUser[id], ...e.data};
+      _put(id, {...?_byUser[id], ...e.data});
       notifyListeners();
     });
     final fresh = _loadedAt != null && DateTime.now().difference(_loadedAt!) < const Duration(minutes: 1);
@@ -74,9 +125,8 @@ class ChatPresence extends ChangeNotifier {
     return _loading ??= () async {
       try {
         final all = await api.getPresence();
-        _byUser
-          ..clear()
-          ..addAll(all);
+        _byUser.clear();
+        all.forEach(_put);
         _loadedAt = DateTime.now();
         notifyListeners();
       } catch (_) {
@@ -90,8 +140,10 @@ class ChatPresence extends ChangeNotifier {
   /// Set my own status; updates the local copy at once. [extra] may hold
   /// `status_emoji`, `status_expires_at`, `dnd_until` (null clears; left out keeps).
   Future<void> setMine(ApiClient api, String myId, {required String status, String? statusType, String? message, Map<String, Object?> extra = const {}}) async {
-    await api.setPresence(status: status, statusType: statusType, message: message, extra: extra);
-    _byUser[myId] = {...?_byUser[myId], 'status': status, 'status_type': statusType, 'status_message': message, ...extra};
+    final saved = await api.setPresence(status: status, statusType: statusType, message: message, extra: extra);
+    final local = {...?_byUser[myId], 'status': status, 'status_type': statusType, 'status_message': message, ...extra}..remove('auto');
+    // the server says whether I'm still on auto (older servers: keep the local guess)
+    _put(myId, saved['status'] != null ? {...local, ...saved} : local);
     notifyListeners();
   }
 
@@ -102,14 +154,15 @@ class ChatPresence extends ChangeNotifier {
     final type = patch.containsKey('status_type') ? patch['status_type'] as String? : now['status_type']?.toString();
     final msg = patch.containsKey('status_message') ? patch['status_message'] as String? : now['status_message']?.toString();
     final extra = {for (final e in patch.entries) if (!const {'status', 'status_type', 'status_message'}.contains(e.key)) e.key: e.value};
+    // only emoji / text / DND changed while on auto → stay on auto (an aged "away" must not become a hand-set away)
+    if (!patch.containsKey('status') && type == null && now['auto'] == true) extra['auto'] = true;
     return setMine(api, myId, status: status, statusType: type, message: msg, extra: extra);
   }
 
   @visibleForTesting
   void debugSet(Map<String, Map<String, dynamic>> all) {
-    _byUser
-      ..clear()
-      ..addAll(all);
+    _byUser.clear();
+    all.forEach(_put);
     _loadedAt = DateTime.now();
     notifyListeners();
   }
@@ -117,6 +170,7 @@ class ChatPresence extends ChangeNotifier {
   @visibleForTesting
   void debugReset() {
     _byUser.clear();
+    _lastBeat = null;
     _loadedAt = null;
   }
 }

@@ -187,6 +187,10 @@ class _AppShellState extends State<AppShell> {
       _current = last != null && ids.contains(last) ? last : ids.first;
     }
     final selected = ids.indexOf(_current);
+    if (NxShellTabScope.current.value != _current) {
+      final cur = _current;
+      WidgetsBinding.instance.addPostFrameCallback((_) => NxShellTabScope.current.value = cur);
+    }
     _built
       ..removeWhere((id) => !ids.contains(id))
       ..add(_current);

@@ -3435,8 +3435,19 @@ class ApiClient {
   /// My status: `status` online/away, `statusType` busy/sick/leave/vacation, free text.
   /// [extra] may hold `status_emoji`, `status_expires_at`, `dnd_until` (ISO or null to clear);
   /// keys left out keep their saved value.
-  Future<void> setPresence({required String status, String? statusType, String? message, Map<String, Object?> extra = const {}}) async {
-    await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message, ...extra});
+  /// Returns the saved presence (with `auto`, `manual`, `last_active_at` on newer servers).
+  Future<Map<String, dynamic>> setPresence({required String status, String? statusType, String? message, Map<String, Object?> extra = const {}}) async {
+    final env = await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message, ...extra});
+    final d = env['data'];
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  /// "I'm using Camp": the server keeps me online while I use it and shows
+  /// me away 2 h after the last call (hand-set / leave statuses are kept).
+  Future<Map<String, dynamic>> presenceHeartbeat() async {
+    final env = await _send('POST', '/api/presence/heartbeat', data: const <String, Object?>{});
+    final d = env['data'];
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
   }
 
   /// Creates a group room with [memberIds] (the creator is added by the server).

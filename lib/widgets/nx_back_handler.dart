@@ -65,6 +65,9 @@ class NxShellTabScope extends InheritedWidget {
 
   static String? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<NxShellTabScope>()?.tabId;
 
+  /// The shell tab on screen now (set by the app shell after each frame).
+  static final current = ValueNotifier<String>('');
+
   @override
   bool updateShouldNotify(NxShellTabScope old) => old.tabId != tabId;
 }
