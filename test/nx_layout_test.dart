@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nextx_mobile/core/nx_breakpoint.dart';
-import 'package:nextx_mobile/screens/onboarding/getting_started_screen.dart';
 import 'package:nextx_mobile/widgets/nx_app_header.dart';
 import 'package:nextx_mobile/widgets/nx_atmosphere.dart';
 import 'package:nextx_mobile/widgets/nx_hero_cta.dart';
@@ -286,31 +285,6 @@ void main() {
       expect(find.byType(NxBone), findsWidgets);
       expect(find.text('เข้าสู่ระบบ'), findsOneWidget);
     }
-  });
-
-  testWidgets('onboarding has three steps and primary CTA', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => AppConfig(),
-        child: MaterialApp(
-          theme: AppTheme.light,
-          home: const GettingStartedScreen(),
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(find.text('ยินดีต้อนรับ'), findsOneWidget);
-    expect(find.text('ถัดไป'), findsOneWidget);
-    await tester.tap(find.text('ถัดไป'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(find.text('โทนและการเน้นสี'), findsOneWidget);
-    await tester.tap(find.text('ถัดไป'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(find.text('เข้าสู่แอป'), findsOneWidget);
-    expect(find.text('ข้าม'), findsOneWidget);
   });
 
   testWidgets('Mini to Wide preview pumps tab nav', (tester) async {

@@ -374,7 +374,7 @@ class _AppLauncherScreenState extends State<AppLauncherScreen> {
             decoration: InputDecoration(
               hintText: tr('ค้นหาแอป'),
               prefixIcon: const Icon(LucideIcons300.search, size: 18),
-              suffixIcon: q.isEmpty ? null : IconButton(icon: const Icon(LucideIcons300.x, size: 16), onPressed: () => setState(_search.clear)),
+              suffixIcon: q.isEmpty ? null : IconButton(tooltip: tr('ล้าง'), icon: const Icon(LucideIcons300.x, size: 16), onPressed: () => setState(_search.clear)),
               isDense: true,
               filled: true,
               fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),

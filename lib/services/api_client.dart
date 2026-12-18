@@ -3719,6 +3719,23 @@ class ApiClient {
     }
   }
 
+  /// `GET /api/onboarding` — the personal "เริ่มต้น" checklist (same steps
+  /// and status as the web page): `{steps: [...], summary: {...}}`.
+  Future<Map<String, dynamic>> getOnboarding() async {
+    final env = await _send('GET', '/api/onboarding');
+    return _dataMap(env);
+  }
+
+  /// `POST /api/onboarding/:key/complete`.
+  Future<void> completeOnboardingStep(String key) async {
+    await _send('POST', '/api/onboarding/${Uri.encodeComponent(key)}/complete');
+  }
+
+  /// `POST /api/onboarding/:key/skip` (optional steps only).
+  Future<void> skipOnboardingStep(String key) async {
+    await _send('POST', '/api/onboarding/${Uri.encodeComponent(key)}/skip');
+  }
+
   Future<Map<String, dynamic>> getMyProfile() async {
     final data = _dataMap(await _send('GET', '/api/me/profile'));
     return asStringKeyedMap(data['profile']) ?? data;
