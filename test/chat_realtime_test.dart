@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nextx_mobile/core/chat_merge.dart';
+import 'package:nextx_mobile/core/chat_format.dart';
 import 'package:nextx_mobile/services/realtime_service.dart';
 
 void main() {
@@ -37,6 +38,13 @@ void main() {
     expect(isOwnChatMessage({'user_id': 5}, '5'), isTrue);
     expect(isOwnChatMessage({'user_id': 5}, '6'), isFalse);
     expect(isOwnChatMessage({'user_id': 5}, null), isFalse);
+    // a webhook / API bot posts under its creator's account: not mine (unread, bot name, no edit)
+    expect(isOwnChatMessage({'user_id': 5, 'app': {'name': 'KOIT_SQLMonitor'}}, '5'), isFalse);
+    expect(isOwnChatMessage({'user_id': 5, 'app': null}, '5'), isTrue);
+    expect(
+      chatRoomPreview({'id': 1, 'room_type': 'channel', 'last_message': {'user_id': 5, 'app': {'name': 'Bot'}, 'sender_name': 'Bot', 'body': 'ok'}}, '5'),
+      'Bot: ok',
+    );
   });
 
   test('realtime events are streamed without dropping bursts', () async {

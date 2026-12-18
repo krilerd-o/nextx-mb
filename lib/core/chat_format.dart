@@ -112,7 +112,7 @@ String chatRoomPreview(Map<String, dynamic> room, String? me) {
     final legacy = room['last_message'];
     return legacy is String ? chatPlainText(legacy) : '';
   }
-  final mine = m['user_id']?.toString() == me;
+  final mine = m['user_id']?.toString() == me && m['app'] is! Map;
   final who = mine ? 'คุณ' : (chatRoomIsDm(room) ? '' : (m['sender_name']?.toString() ?? ''));
   String text;
   if (m['deleted'] == true) {
