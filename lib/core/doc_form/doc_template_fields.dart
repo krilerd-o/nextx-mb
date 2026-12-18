@@ -88,6 +88,15 @@ List<String> pickerLayouts(Map<String, dynamic> ctx, {required String docType}) 
   return a.toSet().toList();
 }
 
+/// Can this business create Service Request (CR) jobs? Business/package layouts + job settings (server decides).
+bool serviceRequestOn(Map<String, dynamic> ctx) {
+  final sr = ctx['service_request'];
+  if (sr is Map && sr['enabled'] == false) return false;
+  final p = ctx['picker_layouts'];
+  if (p is List && p.isNotEmpty) return p.map((x) => normJobLayout(x)).contains(kCrLayout);
+  return true;
+}
+
 String layoutTitle(Map<String, dynamic> ctx, String docType, String layout, {bool en = false}) {
   final info = _serverInfo(ctx, layout);
   if (info != null) return _s(en ? info['en'] : info['th']).isNotEmpty ? _s(en ? info['en'] : info['th']) : layout;

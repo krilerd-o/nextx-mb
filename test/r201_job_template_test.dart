@@ -142,6 +142,29 @@ void main() {
     expect(h2.called('GET', '/api/field-service/job-form-context'), isTrue);
   });
 
+  testWidgets('CR off for this business/package: no CR in the sheet or the job types', (tester) async {
+    final h = await openJob(tester, ctx: {'picker_layouts': ['template1', 'template2'], 'service_request': {'enabled': false}});
+    expect(find.byKey(const ValueKey('joblayout-picker')), findsOneWidget);
+    expect(find.byKey(const ValueKey('joblayout-template2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('joblayout-request1')), findsNothing);
+    await h.tap(const ValueKey('joblayout-template1'));
+    await h.tap(const ValueKey('job-type-pick'));
+    expect(find.byKey(const ValueKey('jobtype-service')), findsOneWidget);
+    expect(find.byKey(const ValueKey('jobtype-request')), findsNothing);
+    expect(serviceRequestOn({'picker_layouts': ['template1', 'request1']}), isTrue);
+    expect(serviceRequestOn({'picker_layouts': ['template1']}), isFalse);
+    expect(serviceRequestOn({'service_request': {'enabled': false}}), isFalse);
+  });
+
+  testWidgets('one layout (Template-2 only): no sheet, that layout is used', (tester) async {
+    final h = await openJob(tester, ctx: {'picker_layouts': ['template2'], 'layouts': {'allowed_layouts': ['template2'], 'default_layout': 'template1'}});
+    expect(find.byKey(const ValueKey('joblayout-picker')), findsNothing);
+    await toDetails(h);
+    expect(find.byKey(const ValueKey('job-template-parts-template2')), findsOneWidget);
+    await h.tap(const ValueKey('docform-save'), settleFrames: 12);
+    expect(h.body('POST', '/api/entity/job')['template_key'], 'template2');
+  });
+
   testWidgets('edit a Service Request: layout not sent again; duplicate sends duplicate_from_id', (tester) async {
     final cr = {...fakeJob1, 'template_key': 'request1', 'job_template_id': 9, 'job_type': 'request', 'cr_json': '{"info":{"cr_no":"CR2600001","description":"เดิม"}}'};
     final h = await openJob(tester, mode: DocFormMode.edit, id: '1', extra: {'GET /api/entity/job/1': cr});

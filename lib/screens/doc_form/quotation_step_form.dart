@@ -1812,7 +1812,14 @@ class QuotationStepFormState extends State<QuotationStepForm> {
   /// The "which document?" sheet on create (skipped with a single layout).
   Future<void> _askLayout() async {
     final choices = pickerLayouts(_ctx, docType: 'quotation');
-    if (choices.length <= 1) return;
+    if (choices.length <= 1) {
+      // One layout → use it without asking.
+      if (choices.length == 1 && normLayout(_values['template_key']) != choices.first) {
+        _applyLayout(choices.first);
+        _baseline = _snapshot();
+      }
+      return;
+    }
     final en = L10n.isEn;
     final v = await showDocOptionPicker(
       context,
