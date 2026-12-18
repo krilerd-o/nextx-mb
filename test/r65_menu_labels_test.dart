@@ -62,7 +62,7 @@ void main() {
       expect(titles[e.key], e.value, reason: e.key);
     }
     // Group titles = web rail titles.
-    expect([for (final g in kMenuGroups) g.title], ['งานของฉัน', 'ลูกค้า', 'งานขาย', 'งานบริการ', 'สื่อสาร', 'ไอแซคเอไอ', 'แอปอื่น']);
+    expect([for (final g in kMenuGroups) g.title], ['งานของฉัน', 'ลูกค้า', 'งานขาย', 'งานบริการ', 'สื่อสาร', 'ไอแซคเอไอ', 'เมนูอื่นๆ']);
   });
 
   test('every renamed label has an English string', () {

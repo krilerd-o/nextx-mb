@@ -93,9 +93,9 @@ const _builtInGroup = <String, String>{
   'chat': 'สื่อสาร',
   'mail': 'สื่อสาร',
   'ai': 'ไอแซคเอไอ',
-  'hr': 'แอปอื่น',
-  'files': 'แอปอื่น',
-  'commerce': 'แอปอื่น',
+  'hr': 'เมนูอื่นๆ',
+  'files': 'เมนูอื่นๆ',
+  'commerce': 'เมนูอื่นๆ',
 };
 
 /// เมนู page items that already have a built-in tab (not offered twice).

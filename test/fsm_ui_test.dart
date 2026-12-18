@@ -86,7 +86,7 @@ void main() {
     expect(find.text('งานขาย'), findsOneWidget);
     expect(find.text('งานบริการ'), findsOneWidget);
     expect(find.text('ลูกค้า'), findsNothing);
-    expect(find.text('แอปอื่น'), findsNothing);
+    expect(find.text('เมนูอื่นๆ'), findsNothing);
     expect(find.text('ไฟล์'), findsNothing);
     expect(find.text('โปรไฟล์'), findsNothing);
   });
