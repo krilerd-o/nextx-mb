@@ -17,6 +17,7 @@ import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_markdown.dart' show NxCodeBlock;
 import '../../../widgets/nx_media.dart';
 import 'chat_file_viewer.dart';
+import 'chat_press_menus.dart';
 import 'chat_rich.dart' show ChatLinkCard;
 
 /// Attachments of one message: images as a grid, then videos, voice messages and files.
@@ -89,6 +90,14 @@ class ChatImageGrid extends StatelessWidget {
     Widget tile(int i, {double? w, double? h, int extra = 0}) => GestureDetector(
           key: ValueKey('chat-img-$i'),
           onTap: () => openNxImageViewer(context, urls, i, names: names, caption: caption),
+          // long press: view / save / share / copy link / browser (the web's right-click menu)
+          onLongPress: () => showChatMediaMenu(
+            context,
+            url: api.chatFileUrl(images[i]['file_path']?.toString()),
+            name: names[i],
+            video: false,
+            onView: () => openNxImageViewer(context, urls, i, names: names, caption: caption),
+          ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: SizedBox(
@@ -165,6 +174,7 @@ class ChatVideoCard extends StatelessWidget {
         child: InkWell(
           key: ValueKey('chat-video-$url'),
           onTap: () => openNxVideoPlayer(context, url, name: n),
+          onLongPress: () => showChatMediaMenu(context, url: url, name: n, video: true, onView: () => openNxVideoPlayer(context, url, name: n)),
           child: AspectRatio(
             aspectRatio: aspect,
             child: Stack(fit: StackFit.expand, children: [

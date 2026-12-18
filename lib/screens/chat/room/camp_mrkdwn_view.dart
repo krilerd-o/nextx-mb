@@ -86,6 +86,7 @@ class CampMrkdwnView extends StatefulWidget {
     this.style,
     this.linkChip = true,
     this.onOpenUrl,
+    this.onLongPressUrl,
     this.onMention,
     this.onEntity,
     this.inlineOnly = false,
@@ -102,6 +103,9 @@ class CampMrkdwnView extends StatefulWidget {
   /// Bare URLs as small chips (Camp); off = underlined links (bubble chat).
   final bool linkChip;
   final void Function(String url)? onOpenUrl;
+
+  /// Long press on a link (url, the link's words): the app's link menu (copy, share…).
+  final void Function(String url, String text)? onLongPressUrl;
   final void Function(String userId, String name)? onMention;
   final void Function(String module, String id)? onEntity;
 
@@ -110,7 +114,7 @@ class CampMrkdwnView extends StatefulWidget {
 }
 
 class _CampMrkdwnViewState extends State<CampMrkdwnView> {
-  final _recognizers = <TapGestureRecognizer>[];
+  final _recognizers = <GestureRecognizer>[];
   List<CampNode>? _blocks;
   String? _parsedFor;
   bool? _parsedChip;
@@ -130,6 +134,18 @@ class _CampMrkdwnViewState extends State<CampMrkdwnView> {
 
   TapGestureRecognizer _tap(VoidCallback f) {
     final r = TapGestureRecognizer()..onTap = f;
+    _recognizers.add(r);
+    return r;
+  }
+
+  /// Links: tap opens; with [CampMrkdwnView.onLongPressUrl], a long press opens the link menu
+  /// (and wins over the message's own long press, whose timer starts after this one).
+  GestureRecognizer _link(String href, String text) {
+    final long = widget.onLongPressUrl;
+    if (long == null) return _tap(() => widget.onOpenUrl?.call(href));
+    final r = CampLinkPressRecognizer()
+      ..onTap = () => widget.onOpenUrl?.call(href)
+      ..onLongPress = () => long(href, text);
     _recognizers.add(r);
     return r;
   }
@@ -173,7 +189,7 @@ class _CampMrkdwnViewState extends State<CampMrkdwnView> {
           }
         case CampLink():
           final s = style.copyWith(color: look.link, fontWeight: FontWeight.w600);
-          final r = _tap(() => widget.onOpenUrl?.call(n.href));
+          final r = _link(n.href, campPlainText(n.children));
           out.add(TextSpan(
             style: s,
             recognizer: r,
@@ -185,7 +201,13 @@ class _CampMrkdwnViewState extends State<CampMrkdwnView> {
         case CampLinkChip():
           out.add(WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: _LinkChip(url: n.href, look: look, style: style, onTap: () => widget.onOpenUrl?.call(n.href)),
+            child: _LinkChip(
+              url: n.href,
+              look: look,
+              style: style,
+              onTap: () => widget.onOpenUrl?.call(n.href),
+              onLongPress: widget.onLongPressUrl == null ? null : () => widget.onLongPressUrl!(n.href, ''),
+            ),
           ));
         case CampBroadcast():
           out.add(_pill('@${n.kind}', look.broadcastBg, style, key: 'camp-md-broadcast'));
@@ -401,12 +423,74 @@ class _CampMrkdwnViewState extends State<CampMrkdwnView> {
   }
 }
 
+/// Plain words of inline nodes (a link's label).
+String campPlainText(List<CampNode> nodes) {
+  final b = StringBuffer();
+  void walk(List<CampNode> ns) {
+    for (final n in ns) {
+      switch (n) {
+        case CampText():
+          b.write(n.text);
+        case CampMark():
+          walk(n.children);
+        case CampLink():
+          walk(n.children);
+        default:
+          break;
+      }
+    }
+  }
+
+  walk(nodes);
+  return b.toString();
+}
+
+/// Tap + long press on one text span (a [TextSpan] takes a single recognizer):
+/// lifts before [kLongPressTimeout] → [onTap]; held → [onLongPress]. Moving away
+/// (scroll) rejects it, like a tap.
+class CampLinkPressRecognizer extends PrimaryPointerGestureRecognizer {
+  CampLinkPressRecognizer({super.debugOwner}) : super(deadline: kLongPressTimeout);
+
+  VoidCallback? onTap;
+  VoidCallback? onLongPress;
+  bool _held = false;
+
+  @override
+  void handlePrimaryPointer(PointerEvent event) {
+    if (event is PointerUpEvent) {
+      if (!_held) {
+        resolve(GestureDisposition.accepted);
+        onTap?.call();
+      }
+    } else if (event is PointerCancelEvent) {
+      resolve(GestureDisposition.rejected);
+    }
+  }
+
+  @override
+  void didExceedDeadline() {
+    _held = true;
+    resolve(GestureDisposition.accepted);
+    onLongPress?.call();
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _held = false;
+    super.didStopTrackingLastPointer(pointer);
+  }
+
+  @override
+  String get debugDescription => 'camp link press';
+}
+
 class _LinkChip extends StatelessWidget {
-  const _LinkChip({required this.url, required this.look, required this.style, required this.onTap});
+  const _LinkChip({required this.url, required this.look, required this.style, required this.onTap, this.onLongPress});
   final String url;
   final CampMdLook look;
   final TextStyle style;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -414,6 +498,7 @@ class _LinkChip extends StatelessWidget {
     return GestureDetector(
       key: const ValueKey('camp-link-chip'),
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 1),
         padding: const EdgeInsets.symmetric(horizontal: 5),
