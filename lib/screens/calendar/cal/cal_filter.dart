@@ -63,7 +63,9 @@ bool _closed(CalEvent e) {
   return g == 'Completed' || g == 'Cancelled';
 }
 
-List<String> _attendeeIds(Object? raw) {
+/// User ids in an attendees list (JSON string or list); [skipDeclined] drops
+/// people who answered "declined" (they are not participants).
+List<String> _attendeeIds(Object? raw, {bool skipDeclined = false}) {
   Object? v = raw;
   if (v is String && v.trim().startsWith('[')) {
     try {
@@ -73,16 +75,40 @@ List<String> _attendeeIds(Object? raw) {
     }
   }
   if (v is! List) return const [];
-  return [
-    for (final a in v)
-      if (a is Map) '${a['user_id'] ?? ''}' else '$a',
-  ];
+  final out = <String>[];
+  for (final a in v) {
+    if (a is Map) {
+      if (skipDeclined && '${a['response'] ?? a['rsvp'] ?? ''}'.toLowerCase() == 'declined') continue;
+      out.add('${a['user_id'] ?? ''}');
+    } else {
+      out.add('$a');
+    }
+  }
+  return out;
+}
+
+/// ของฉัน = ฉันเป็นผู้รับผิดชอบ หรือ ผู้เข้าร่วม (ไม่นับที่ตอบปฏิเสธ) — same as the server's `mine=1`.
+bool calIsMine(CalEvent e, String me) =>
+    me.isNotEmpty && ('${e.raw['smownerid'] ?? ''}' == me || _attendeeIds(e.raw['attendees'], skipDeclined: true).contains(me));
+
+/// The server can filter "ของฉัน" itself (`mine=1`, also counts guest rows).
+bool calWantsServerMine(NxListQuery q) => q.has(CalF.quick, 'mine');
+
+/// Realtime `calendar:activity_upsert`: reload only when it touches me (when
+/// showing mine) or an activity on screen. Old servers send no `user_ids` → reload.
+bool calLiveTouches(Map<String, dynamic> data, {required String me, required bool serverMine, required bool Function(String id) shown}) {
+  final ids = data['user_ids'];
+  if (ids is! List) return true;
+  final id = '${data['activity_id'] ?? ''}';
+  if (id.isNotEmpty && shown(id)) return true;
+  if (!serverMine) return true;
+  return ids.map((x) => '$x').contains(me);
 }
 
 int _dayDiff(DateTime a, DateTime today) => calDay(a).difference(calDay(today)).inDays;
 
 /// Does [e] pass every quick filter and field rule of [q] (and its search text)?
-bool calMatches(CalEvent e, NxListQuery q, {required String me, DateTime? now}) {
+bool calMatches(CalEvent e, NxListQuery q, {required String me, DateTime? now, bool serverMine = false}) {
   final at = now ?? thaiNow();
   final text = q.q.trim().toLowerCase();
   if (text.isNotEmpty) {
@@ -93,7 +119,7 @@ bool calMatches(CalEvent e, NxListQuery q, {required String me, DateTime? now}) 
   final owner = '${e.raw['smownerid'] ?? ''}';
   for (final id in q.values(CalF.quick)) {
     final ok = switch (id) {
-      'mine' => owner == me,
+      'mine' => serverMine || calIsMine(e, me),
       'invited' => owner != me && _attendeeIds(e.raw['attendees']).contains(me),
       'today' => e.on(calDay(at)),
       'overdue' => e.end.isBefore(at) && !_closed(e),
@@ -356,4 +382,18 @@ class _CalFilterSheetState extends State<_CalFilterSheet> {
       ),
     ]);
   }
+}
+
+/// Saved filters for this account + business; an older per-user value is used
+/// once unless it was empty (that switched "ของฉัน" off everywhere). An empty
+/// saved value falls back to the "ของฉัน" default. Null = nothing saved.
+NxListQuery? calReadSavedFilter(dynamic prefs, String key, String legacyKey) {
+  String? raw = prefs.getString(key) as String?;
+  if (raw == null && legacyKey != key) {
+    final old = prefs.getString(legacyKey) as String?;
+    if (old != null && calFilterFromJson(old).activeFilterCount > 0) raw = old;
+  }
+  if (raw == null) return null;
+  final q = calFilterFromJson(raw);
+  return q.activeFilterCount > 0 ? q : kCalDefaultFilter;
 }

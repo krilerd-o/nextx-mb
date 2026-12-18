@@ -9,7 +9,10 @@ import 'dart:convert';
 import '../../widgets/fields/field_ui_type.dart';
 import '../../widgets/fields/field_validate.dart';
 import '../entity_form_rules.dart';
+import 'doc_template_fields.dart';
 import 'quotation_math.dart';
+
+export 'doc_template_fields.dart';
 
 /// Modules that open the step forms instead of the generic entity form.
 const Set<String> kStepFormModules = {'quotation', 'job'};
@@ -72,6 +75,9 @@ const Map<String, Map<String, int>> kCoreFieldStep = {
     'header_discount_type': 1, 'header_discount_value': 1,
     'quote_date': 2, 'valid_until': 2, 'validity_days': 2, 'delivery_date': 2, 'tax_type': 2, 'tax_rate': 2,
     'template_key': 2, 'template_id': 2, 'terms_conditions': 2, 'quote_termcondition': 2,
+    // Terms used by the condition lines + the per-template parts (drawn by the quotation form).
+    'delivery_terms': 2, 'warranty_months': 2, 'payment_details': 2, 'project_name': 2, 'include_installation': 2,
+    'authorized_user_id': 2, 'sample_text': 2, 'qline_remark_before': 2, 'qline_remark_after': 2,
   },
   'job': {
     'job_type': 0, 'job_name': 0, 'job_priority': 0, 'job_category': 0, 'job_category_other': 0, 'job_code': 0,
@@ -82,6 +88,9 @@ const Map<String, Map<String, int>> kCoreFieldStep = {
     'plan_start': 2, 'plan_end': 2, 'due_datetime': 2, 'smownerid': 2, 'engineer_user_id': 2, 'engineer_name': 2, 'engineer_phone': 2,
     'assign_group': 2, 'salesperson_user_id': 2, 'salesperson_name': 2, 'salesperson_phone': 2,
     'description': 3, 'template_key': 3, 'job_template_id': 3, 'deliverable_template': 3,
+    // Per-template parts of the service report (drawn by the job form for the chosen layout).
+    'service_types': 3, 'manday_charged': 3, 'manday_qty': 3, 'work_types': 3, 'work_type_other': 3, 'system_types': 3,
+    'system_other': 3, 'service_results': 3, 'system_status': 3, 'cr_json': 3,
   },
 };
 
@@ -98,8 +107,6 @@ const Map<String, Set<String>> kNotAskedFields = {
     'customer_signature', 'customer_signed_at', 'customer_signed_by_name', 'technician_signature', 'technician_signed_at',
     'technician_signed_by_name', 'evidence_photos', 'customer_ack_status', 'header_json', 'cycle_index', 'cycle_kind', 'source',
     'related_activity_id', 'business_id', 'deleted', 'crmid', 'acknowledgement_flags', 'job_process',
-    // Template-2 tick lists (JSON) are ticked on the service report itself, not typed here.
-    'work_types', 'work_type_other', 'system_types', 'system_other', 'service_results', 'system_status',
     // Counted by the asset / contract plan, and the customer's sign-off at close.
     'warranty_cycle_index', 'contract_cycle_index', 'acknowledgement_other', 'acknowledgement_note',
   },
@@ -264,14 +271,18 @@ class DocFormSchema {
     return l.isEmpty || l == name ? fallback : l;
   }
 
+  /// Fields of the other document layouts — not shown for the chosen one.
+  Set<String> foreign = const {};
+
   List<Map<String, dynamic>> extraFor(int step, {String? group}) => [
         for (final e in extra)
-          if (e.step == step && (group == null || e.group == group)) e.field,
+          if (e.step == step && (group == null || e.group == group) && !foreign.contains(fieldName(e.field))) e.field,
       ];
 
   List<String> groupsFor(int step) {
     final out = <String>[];
     for (final e in extra) {
+      if (foreign.contains(fieldName(e.field))) continue;
       if (e.step == step && !out.contains(e.group)) out.add(e.group);
     }
     return out;
@@ -427,6 +438,15 @@ Map<String, dynamic> blankQuotationLine({Object? taxRate}) => {
       'discount_amount': 0,
       'discount_pct': 0,
       'tax_pct': resolveTaxRate(taxRate),
+    };
+
+/// A remark row (web line type "หมายเหตุ"): text only, never priced.
+Map<String, dynamic> remarkQuotationLine() => {
+      ...blankQuotationLine(taxRate: 0),
+      'line_type': 'remark',
+      'quantity': 0,
+      'unit_price': 0,
+      'tax_pct': 0,
     };
 
 const _lineKeys = [
@@ -909,6 +929,17 @@ Map<String, dynamic> jobDuplicateValues(Map<String, dynamic> src, {Map<String, d
   );
   v['template_key'] = r.layout;
   v['job_template_id'] = r.templateId;
+  // Service Request copies stay a Service Request (when still on) with a new CR number.
+  if (normJobLayout(src['template_key']) == kCrLayout && pickerLayouts(ctx, docType: 'job').contains(kCrLayout)) {
+    final reqs = [for (final t in (ctx['request_templates'] as List? ?? const [])) if (t is Map) t];
+    final keep = reqs.any((t) => _s(t['id']) == _s(src['job_template_id']));
+    v['template_key'] = kCrLayout;
+    v['job_template_id'] = keep ? src['job_template_id'] : defaultCrTemplate(ctx)?['id'];
+    if (!_blank(src['cr_json'])) v['cr_json'] = crJsonWith(src['cr_json'], {'cr_no': ''});
+  } else {
+    v.remove('cr_json');
+    v.remove('cr_header_json');
+  }
   return v;
 }
 

@@ -80,6 +80,9 @@ class JobStepFormState extends State<JobStepForm> {
   final Set<int> _shownErrors = {};
   String? _busy;
   String? _templateNotice;
+  /// Layout of the saved job (edit): sent again only when changed.
+  String _origLayout = '';
+  bool _resumedDraft = false;
   bool _locked = false;
   String? _lockReason;
   String? _parentModule;
@@ -170,7 +173,8 @@ class JobStepFormState extends State<JobStepForm> {
       switch (_mode) {
         case DocFormMode.edit:
           values = {...?widget.initialValues, ...row};
-          values['template_key'] = normLayout(values['template_key']);
+          values['template_key'] = normJobLayout(values['template_key']);
+          _origLayout = values['template_key'] as String;
           if ('${row['_shared_permission'] ?? ''}' == 'read_only') {
             _locked = true;
             _lockReason = 'คุณมีสิทธิ์ดูอย่างเดียวสำหรับใบสั่งงานนี้';
@@ -182,7 +186,7 @@ class JobStepFormState extends State<JobStepForm> {
           }
         case DocFormMode.duplicate:
           values = jobDuplicateValues(row, ctx: ctx, userId: session.userId);
-          if (normLayout(row['template_key']) != values['template_key'] || '${row['job_template_id'] ?? ''}' != '${values['job_template_id'] ?? ''}' && '${row['job_template_id'] ?? ''}'.isNotEmpty) {
+          if (normJobLayout(row['template_key']) != values['template_key'] || '${row['job_template_id'] ?? ''}' != '${values['job_template_id'] ?? ''}' && '${row['job_template_id'] ?? ''}'.isNotEmpty) {
             _templateNotice = 'รูปแบบ / เทมเพลตเอกสารของใบต้นทางปิดใช้แล้ว — ใช้ค่าเริ่มต้นแทน';
           }
         case DocFormMode.create:
@@ -215,6 +219,7 @@ class JobStepFormState extends State<JobStepForm> {
       }
       normalizeFormDates(_dateCols, values, module: 'job');
       if (schema != null) normalizeFormDates(schema.fields, values, module: 'job');
+      _seedCr(values);
       _userLabels(values, session.userId, session.displayName ?? session.email);
       final parent = widget.parent ?? _fetchedParent;
       _parentModule = parent?.module ?? (_mode == DocFormMode.create ? jobParentOf(values) : null);
@@ -279,6 +284,8 @@ class JobStepFormState extends State<JobStepForm> {
       _baseline = _snapshot();
       _draftKey = DocFormDraftStore.key(businessId: session.businessId, module: 'job', record: _recordKey);
       await _offerDraft();
+      // Several layouts open to this business: ask which one this job uses.
+      if (_mode == DocFormMode.create && !_resumedDraft && isBlankValue(widget.initialValues?['template_key']) && mounted) await _askLayout();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -329,6 +336,7 @@ class JobStepFormState extends State<JobStepForm> {
     final resume = await askResumeDraft(context, savedAt: d.savedAt, what: tr('ใบสั่งงานนี้'));
     if (!mounted) return;
     if (resume == true) {
+      _resumedDraft = true;
       setState(() {
         _values
           ..clear()
@@ -560,6 +568,7 @@ class JobStepFormState extends State<JobStepForm> {
     if (u is String && u.trim().isEmpty) return null;
     if (_idCols.contains(name) && u != null) u = int.tryParse('$u') ?? u;
     if (u is List) return jsonEncode(u);
+    if (u is Map && (name == 'cr_json' || name == 'cr_header_json')) return jsonEncode(u);
     return u;
   }
 
@@ -583,8 +592,16 @@ class JobStepFormState extends State<JobStepForm> {
       out[name] = w;
     }
     out.addAll(collectEntityPayload([for (final e in _schema.extra) e.field], _values, currentRow: _source, module: 'job'));
-    out['template_key'] = normLayout(_values['template_key']);
+    final layout = normJobLayout(_values['template_key']);
+    // Edit: the layout is sent only when changed (a Service Request stays one).
+    if (_mode != DocFormMode.edit || layout != _origLayout) {
+      out['template_key'] = layout;
+    } else {
+      out.remove('template_key');
+    }
     out['job_template_id'] = _wire('job_template_id', _values['job_template_id']);
+    // ทำซ้ำ: the server drops values still equal to the source's (signatures, status …).
+    if (_mode == DocFormMode.duplicate && widget.recordId != null) out['duplicate_from_id'] = int.tryParse(widget.recordId!) ?? widget.recordId;
     for (final k in const ['job_status', 'job_no', 'actual_start', 'actual_end', 'evidence_photos']) {
       out.remove(k);
     }
@@ -705,6 +722,7 @@ class JobStepFormState extends State<JobStepForm> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_loading) _schema.foreign = foreignTemplateFields(_ctx, 'job', normJobLayout(_values['template_key']));
     final missing = _loading ? const <Map<String, String>>[] : _missing;
     // Warn on a step only once it matters: visited and left, checked, or
     // (edit / copy) a prefilled step other than the current one.
@@ -886,6 +904,13 @@ class JobStepFormState extends State<JobStepForm> {
     );
     if (v == null || !mounted) return;
     _set('job_type', v);
+    // Service Request ↔ other job types switch the CR / service-report document (web).
+    final layout = normJobLayout(_values['template_key']);
+    if (v == 'request' && layout != kCrLayout && _layoutChoices.contains(kCrLayout)) {
+      _applyLayout(kCrLayout);
+      return;
+    }
+    if (v != 'request' && layout == kCrLayout) _applyLayout(normJobLayout(jobCreateValues(userId: null, ctx: _ctx)['template_key']));
     // The service report follows the job type (web create-job), unless chosen already.
     final deliverable = v == 'request' ? 'request_report' : 'service_report';
     if (_mode != DocFormMode.edit && const {'service_report', 'request_report', ''}.contains(_str('deliverable_template'))) _set('deliverable_template', deliverable);
@@ -1642,18 +1667,107 @@ class JobStepFormState extends State<JobStepForm> {
     setState(() => _files.addAll(files));
   }
 
-  static const _layoutLabels = {'template1': 'Template-1 · Service Report เดิม', 'template2': 'Template-2 · Service Report แบบใหม่'};
+  String _layoutTitle(String k) => layoutTitle(_ctx, 'job', k, en: _en);
+
+  /// Layouts offered: create / copy = allowed (+ Service Request when on); edit = those + the saved one.
+  List<String> get _layoutChoices {
+    final a = pickerLayouts(_ctx, docType: 'job');
+    final cur = normJobLayout(_values['template_key']);
+    return _mode == DocFormMode.edit && !a.contains(cur) ? [...a, cur] : a;
+  }
+
+  /// Document templates (logo / header) of a layout — CR templates for Service Request.
+  List<Map<String, dynamic>> _layoutTemplates(String layout) => layout == kCrLayout
+      ? [for (final t in (_ctx['request_templates'] as List? ?? const [])) if (t is Map) Map<String, dynamic>.from(t)]
+      : templatesOfLayout(templatesOf(_ctx), layout);
+
+  /// Switch layout: its default template; Service Request ↔ job type and report (web).
+  void _applyLayout(String k) {
+    final layout = normJobLayout(k);
+    final patch = <String, dynamic>{
+      'template_key': layout,
+      'job_template_id': layout == kCrLayout ? (defaultCrTemplate(_ctx)?['id']) : defaultTemplateOfLayout(templatesOf(_ctx), layout, firstAsFallback: true),
+    };
+    final std = const {'service_report', 'request_report', ''}.contains(_str('deliverable_template'));
+    if (layout == kCrLayout) {
+      patch['job_type'] = 'request';
+      if (std && _mode != DocFormMode.edit) patch['deliverable_template'] = 'request_report';
+    } else if (_str('job_type') == 'request' && normJobLayout(_values['template_key']) == kCrLayout) {
+      patch['job_type'] = 'service';
+      if (std && _mode != DocFormMode.edit) patch['deliverable_template'] = 'service_report';
+    }
+    _patch(patch);
+  }
+
+  /// The "which document?" sheet on create (skipped with a single layout).
+  Future<void> _askLayout() async {
+    final choices = _layoutChoices;
+    if (choices.length <= 1) return;
+    final v = await showDocOptionPicker(
+      context,
+      title: 'เลือกรูปแบบเอกสาร',
+      keyPrefix: 'joblayout',
+      selected: normJobLayout(_values['template_key']),
+      options: [
+        for (final k in choices)
+          DocOption(k, _layoutTitle(k), subtitle: layoutHint(_ctx, 'job', k, en: _en), icon: k == kCrLayout ? NxI.lifeBuoy : NxI.fileText),
+      ],
+    );
+    if (v == null || !mounted) return;
+    _applyLayout(v);
+    _baseline = _snapshot();
+  }
+
+  static const _crInfoKeys = ['description', 'request_date', 'expected_date', 'status'];
+
+  /// Form values of the CR info (`_cr_*`, never sent on their own).
+  void _seedCr(Map<String, dynamic> v) {
+    final i = crInfoOf(v['cr_json']);
+    for (final k in _crInfoKeys) {
+      v['_cr_$k'] = i[k];
+    }
+    v['_cr_modules'] = i['modules'] is List ? [for (final m in i['modules'] as List) '$m'] : <String>[];
+    final effort = i['effort'] is Map ? i['effort'] as Map : const {};
+    final cost = i['cost'] is Map ? i['cost'] as Map : const {};
+    v['_cr_effort_prog'] = effort['prog'];
+    v['_cr_effort_cons'] = effort['cons'];
+    v['_cr_cost_prog'] = cost['prog'];
+    v['_cr_cost_cons'] = cost['cons'];
+    v['_cr_charge'] = cost['charge'] != false;
+  }
+
+  num? _num(Object? v) => v == null || '$v'.trim().isEmpty ? null : num.tryParse('$v'.replaceAll(',', ''));
+
+  void _setCr(String key, Object? value) {
+    _values['_cr_$key'] = value;
+    final info = crInfoOf(_values['cr_json']);
+    final patch = <String, dynamic>{};
+    if (key.startsWith('effort_') || key.startsWith('cost_') || key == 'charge') {
+      final effort = {...(info['effort'] is Map ? Map<String, dynamic>.from(info['effort']) : <String, dynamic>{})};
+      final cost = {...(info['cost'] is Map ? Map<String, dynamic>.from(info['cost']) : <String, dynamic>{})};
+      if (key == 'effort_prog') effort['prog'] = _num(value);
+      if (key == 'effort_cons') effort['cons'] = _num(value);
+      if (key == 'cost_prog') cost['prog'] = _num(value);
+      if (key == 'cost_cons') cost['cons'] = _num(value);
+      if (key == 'charge') cost['charge'] = value == true;
+      patch['effort'] = effort;
+      patch['cost'] = cost;
+    } else {
+      patch[key] = value is String ? value.trim() : value;
+    }
+    _patch({'_cr_$key': value, 'cr_json': crJsonWith(_values['cr_json'], patch)});
+  }
 
   String _templateLabel() {
     final id = _str('job_template_id');
     if (id.isEmpty) return tr('ค่าเริ่มต้นของรูปแบบ');
-    final t = templatesOf(_ctx).where((t) => '${t['id']}' == id).firstOrNull;
+    final t = _layoutTemplates(normJobLayout(_values['template_key'])).where((t) => '${t['id']}' == id).firstOrNull;
     return t == null ? '#$id' : quotationTemplateLabel(t, th: !_en);
   }
 
   Future<void> _openTemplatePicker() async {
-    final layout = normLayout(_values['template_key']);
-    final list = templatesOfLayout(templatesOf(_ctx), layout);
+    final layout = normJobLayout(_values['template_key']);
+    final list = _layoutTemplates(layout);
     final v = await showDocOptionPicker(
       context,
       title: 'เทมเพลตเอกสาร',
@@ -1679,12 +1793,155 @@ class JobStepFormState extends State<JobStepForm> {
     if (v != null && mounted) _set('deliverable_template', v);
   }
 
+  // Per-template parts of the service report ------------------------------
+
+  Widget _ticks(String name, String group, Map<String, String> miss, {String? other}) {
+    if (_schema.hides(name)) return const SizedBox.shrink();
+    final opts = docTickOptions(_ctx, group, en: _en);
+    final sel = tickList(_values[name]);
+    final all = [...opts, for (final v in sel) if (!opts.any((o) => o.key == v)) (key: v, label: v)];
+    if (all.isEmpty && other == null) return const SizedBox.shrink();
+    final hasOtherKey = opts.any((o) => o.key == 'other');
+    final showOther = other != null && !_schema.hides(other) && (!hasOtherKey || sel.contains('other') || !isBlankValue(_values[other]));
+    return _anchors.wrap(
+      name,
+      Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          JobLabel(_schema.labelOf(name, jobFieldLabel(name))),
+          if (all.isNotEmpty)
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final o in all)
+                FilterChip(
+                  key: ValueKey('job-tick-$name-${o.key}'),
+                  label: Text(o.label),
+                  selected: sel.contains(o.key),
+                  onSelected: _lockedField(name)
+                      ? null
+                      : (on) {
+                          final next = [...sel]..remove(o.key);
+                          if (on) next.add(o.key);
+                          _set(name, next);
+                        },
+                ),
+            ]),
+          if (showOther) ...[
+            const SizedBox(height: 10),
+            _field(other, FieldUiType.text, miss, label: _schema.labelOf(other, jobFieldLabel(other)), gap: 0),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _choiceRow(String name, List<(String, String)> choices) {
+    if (_schema.hides(name)) return const SizedBox.shrink();
+    final cur = _str(name);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        JobLabel(_schema.labelOf(name, jobFieldLabel(name))),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (v, l) in choices)
+            ChoiceChip(
+              key: ValueKey('job-choice-$name-$v'),
+              label: Text(tr(l)),
+              selected: cur == v,
+              onSelected: _lockedField(name) ? null : (on) => _set(name, on ? v : null),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  List<Widget> _templateParts(String layout, Map<String, String> miss) {
+    if (layout == kCrLayout) return [_crCard(miss)];
+    final t1 = layout == 'template1';
+    return [
+      DocSectionCard(
+        key: ValueKey('job-template-parts-$layout'),
+        title: t1 ? 'รายงานบริการ · Template-1' : 'รายงานบริการ · Template-2',
+        subtitle: t1 ? 'ประเภทบริการและค่าบริการ' : 'ประเภทงาน ระบบ และผลการให้บริการ',
+        icon: NxI.clipboardText,
+        color: const Color(0xFF6366F1),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: t1
+            ? [
+                _ticks('service_types', 'service_types', miss),
+                _choiceRow('manday_charged', const [('charged', 'คิดค่าบริการ'), ('not_charged', 'ไม่คิดค่าบริการ')]),
+                if (_str('manday_charged') == 'charged') _field('manday_qty', FieldUiType.number, miss, hint: 'เช่น 1 หรือ 0.5', gap: 0),
+              ]
+            : [
+                _ticks('work_types', 'work_types', miss, other: 'work_type_other'),
+                _ticks('system_types', 'system_types', miss, other: 'system_other'),
+                _ticks('service_results', 'service_results', miss),
+                _choiceRow('system_status', const [('normal', 'ปกติ'), ('abnormal', 'ผิดปกติ')]),
+              ]),
+      ),
+    ];
+  }
+
+  Widget _crCard(Map<String, String> miss) {
+    final tid = _str('job_template_id');
+    final tpl = _layoutTemplates(kCrLayout).where((t) => '${t['id']}' == tid).firstOrNull ?? defaultCrTemplate(_ctx);
+    final modules = crModulesOf(tpl);
+    final sel = [for (final m in (_values['_cr_modules'] as List? ?? const [])) '$m'];
+    final crNo = '${crInfoOf(_values['cr_json'])['cr_no'] ?? ''}';
+    return DocSectionCard(
+      key: const ValueKey('job-cr-card'),
+      title: 'Service Request (CR)',
+      subtitle: crNo.isEmpty ? 'เลข CR ออกให้อัตโนมัติเมื่อบันทึก' : 'CR No. $crNo',
+      icon: NxI.lifeBuoy,
+      color: const Color(0xFFDB2777),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _field('_cr_description', FieldUiType.longText, miss, label: 'รายละเอียดการเปลี่ยนแปลง', hint: 'สิ่งที่ลูกค้าขอ', onChanged: (v) => _setCr('description', v)),
+        const JobLabel('โมดูลที่เกี่ยวข้อง'),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final m in {...modules, ...sel})
+            FilterChip(
+              key: ValueKey('job-cr-module-$m'),
+              label: Text(m),
+              selected: sel.contains(m),
+              onSelected: _locked
+                  ? null
+                  : (on) {
+                      final next = [...sel]..remove(m);
+                      if (on) next.add(m);
+                      _setCr('modules', next);
+                    },
+            ),
+        ]),
+        const SizedBox(height: 14),
+        _field('_cr_request_date', FieldUiType.date, miss, label: 'วันที่ขอ', onChanged: (v) => _setCr('request_date', v)),
+        _field('_cr_expected_date', FieldUiType.date, miss, label: 'วันที่ต้องการ', onChanged: (v) => _setCr('expected_date', v)),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _field('_cr_effort_prog', FieldUiType.number, miss, label: 'Man-day (Programmer)', onChanged: (v) => _setCr('effort_prog', v))),
+          const SizedBox(width: 10),
+          Expanded(child: _field('_cr_effort_cons', FieldUiType.number, miss, label: 'Man-day (Consultant)', onChanged: (v) => _setCr('effort_cons', v))),
+        ]),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _field('_cr_cost_prog', FieldUiType.currency, miss, label: 'ค่าใช้จ่าย (Programmer)', onChanged: (v) => _setCr('cost_prog', v))),
+          const SizedBox(width: 10),
+          Expanded(child: _field('_cr_cost_cons', FieldUiType.currency, miss, label: 'ค่าใช้จ่าย (Consultant)', onChanged: (v) => _setCr('cost_cons', v))),
+        ]),
+        SwitchListTile(
+          key: const ValueKey('job-cr-charge'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(tr('คิดค่าใช้จ่ายกับลูกค้า')),
+          value: _values['_cr_charge'] != false,
+          onChanged: _locked ? null : (v) => _setCr('charge', v),
+        ),
+        Text(tr('หัวข้อเอกสาร (รายละเอียด / ประโยชน์ / การอนุมัติ) ใช้ตามเทมเพลต CR — แก้เนื้อหาเต็มได้บนเว็บ'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ]),
+    );
+  }
+
   List<Widget> _detailsStep(Map<String, String> miss) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final layouts = layoutChoices(allowedLayoutsOf(_ctx), _values['template_key'], _mode);
-    final layout = normLayout(_values['template_key']);
-    final templates = templatesOfLayout(templatesOf(_ctx), layout);
+    final layouts = _layoutChoices;
+    final layout = normJobLayout(_values['template_key']);
+    final templates = _layoutTemplates(layout);
     final edit = _mode == DocFormMode.edit;
     final descField = _schema.all['description'];
     final descType = descField != null && resolveFieldUiType(descField) == FieldUiType.richText ? FieldUiType.richText : FieldUiType.longText;
@@ -1774,6 +2031,7 @@ class JobStepFormState extends State<JobStepForm> {
             ),
           ]),
         ),
+      ..._templateParts(layout, miss),
       ..._extraGroups(3, miss),
       if (showDoc)
         JobCollapsible(
@@ -1782,7 +2040,7 @@ class JobStepFormState extends State<JobStepForm> {
           title: 'เอกสาร (รายงานบริการ)',
           icon: NxI.fileText,
           color: const Color(0xFF6366F1),
-          summary: [tr(_layoutLabels[layout] ?? layout), if (_shows('deliverable_template')) jobChoiceLabel(deliverables, _values['deliverable_template'])].where((x) => x.isNotEmpty).join(' · '),
+          summary: [_layoutTitle(layout), if (_shows('deliverable_template')) jobChoiceLabel(deliverables, _values['deliverable_template'])].where((x) => x.isNotEmpty).join(' · '),
           open: _docOpen || _templateNotice != null,
           onToggle: () => setState(() => _docOpen = !_docOpen),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1797,9 +2055,9 @@ class JobStepFormState extends State<JobStepForm> {
                 for (final k in layouts)
                   ChoiceChip(
                     key: ValueKey('job-layout-$k'),
-                    label: Text(tr(_layoutLabels[k] ?? k)),
+                    label: Text(_layoutTitle(k)),
                     selected: layout == k,
-                    onSelected: _locked ? null : (_) => _patch({'template_key': k, 'job_template_id': defaultTemplateOfLayout(templatesOf(_ctx), k, firstAsFallback: true)}),
+                    onSelected: _locked ? null : (_) => _applyLayout(k),
                   ),
               ]),
               const SizedBox(height: 12),

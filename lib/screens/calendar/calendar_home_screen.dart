@@ -53,13 +53,25 @@ export 'cal/cal_model.dart' show groupActivitiesByDay, activityTimeLabel, weekSt
 /// - Week / 3 days / day: tap a slot to add, long-press to drag, drag the
 ///   bottom edge to lengthen, "+N" opens the day's card.
 class CalendarHomeScreen extends StatefulWidget {
-  const CalendarHomeScreen({super.key});
+  const CalendarHomeScreen({super.key, this.initialView, this.due});
+
+  /// `/calendar?view=list` — open on this view.
+  final String? initialView;
+
+  /// `/calendar?view=list&due=overdue|today|upcoming` (cards on Home): my
+  /// activities in that bucket, from the server (same numbers as the card).
+  final String? due;
+
+  /// Due buckets the server understands (`activity_due`).
+  static const dueBuckets = ['overdue', 'today', 'upcoming'];
 
   @override
   State<CalendarHomeScreen> createState() => _CalendarHomeScreenState();
 }
 
-enum _CalMode { calendar, incoming, pending }
+enum _CalMode { calendar, incoming, pending, due }
+
+const _kDueLabel = {'overdue': 'เลยกำหนด', 'today': 'วันนี้', 'upcoming': 'กำลังมา'};
 
 class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTickerProviderStateMixin {
   late final CalStore _store = CalStore(context.read<AppConfig>().apiClient, scope: context.read<AppConfig>().prefsScope);
@@ -68,6 +80,7 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
   CalView _prev = CalView.month;
   DateTime _date = calDay(thaiNow());
   _CalMode _mode = _CalMode.calendar;
+  String _due = '';
   Future<List<CalEvent>>? _special;
   NxListQuery _lq = kCalDefaultFilter;
   Alignment _zoomAt = Alignment.center;
@@ -89,21 +102,35 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
   @override
   void initState() {
     super.initState();
+    final due = CalendarHomeScreen.dueBuckets.contains(widget.due) ? widget.due! : '';
+    final startView = CalView.values.where((v) => v.name == widget.initialView).firstOrNull;
+    if (due.isNotEmpty || startView != null) {
+      _view = _prev = due.isNotEmpty ? CalView.list : startView!;
+      _tabs.index = _view.index;
+    }
+    if (due.isNotEmpty) {
+      _due = due;
+      _mode = _CalMode.due;
+      _special = _fetchSpecial(_CalMode.due);
+    }
+    final bool openedByLink = due.isNotEmpty || startView != null;
     _store.filter = _passes;
+    _store.mine = calWantsServerMine(_lq);
     _store.onBirthday = _openBirthday;
     PendingEntityDeletes.instance.addListener(_store.refreshFilter);
     final key = _prefKey;
     final bdayKey = _bdayKey;
     final filterKey = _filterKey;
+    final legacyKey = _legacyFilterKey;
     final splitKey = _splitKey;
     SharedPreferences.getInstance().then((p) {
       if (p.getBool(bdayKey) == false) _store.birthdays.setEnabled(false);
       if (p.getBool(splitKey) == false && mounted) setState(() => _daySplit = false);
-      // Saved before (even "no filters") → respect it; otherwise keep the "ของฉัน" default.
-      final rawFilter = p.getString(filterKey);
-      if (mounted && rawFilter != null) _applyFilter(calFilterFromJson(rawFilter).copyWith(q: _lq.q), save: false);
+      // Saved for this account + business → respect it (empty → "ของฉัน" default).
+      final rawFilter = calReadSavedFilter(p, filterKey, legacyKey);
+      if (mounted && rawFilter != null) _applyFilter(rawFilter.copyWith(q: _lq.q), save: false);
       final saved = CalView.values.where((v) => v.name == p.getString(key)).firstOrNull;
-      if (saved != null && mounted && saved != _view) {
+      if (saved != null && mounted && saved != _view && !openedByLink) {
         setState(() {
           _view = _prev = saved;
           _tabs.index = saved.index;
@@ -111,7 +138,9 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
       }
     }).catchError((_) {});
     // Changed anywhere in the business (web, other phones) → reload.
-    _live = RealtimeService.instance.on('calendar:activity_upsert').listen((_) {
+    _live = RealtimeService.instance.on('calendar:activity_upsert').listen((ev) {
+      // Only changes that touch the people I look at (or an activity on screen) → no flicker from others' work.
+      if (!calLiveTouches(ev.data, me: _me, serverMine: _store.mine, shown: (id) => _store.hasEvent(id))) return;
       _debounce?.cancel();
       _debounce = Timer(const Duration(milliseconds: 800), _reload);
     });
@@ -130,16 +159,23 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
 
   // ── filtering (web UI 3.0: quick filters + field rules "เป็น / ไม่ใช่")
   String get _me => context.read<AppConfig>().session.userId ?? '';
-  String get _filterKey => 'nx_cal_filter_${context.read<AppConfig>().prefsScope}';
+  /// Per server + user + business: another business keeps its own filters.
+  String get _filterKey => 'nx_cal_filter_${context.read<AppConfig>().businessScope}';
+  String get _legacyFilterKey => 'nx_cal_filter_${context.read<AppConfig>().prefsScope}';
   CalFilterData _filterData = const CalFilterData();
 
   bool _passes(CalEvent e) {
     if (PendingEntityDeletes.instance.isPending('activity', e.id)) return false;
-    return calMatches(e, _lq, me: _me);
+    return calMatches(e, _lq, me: _me, serverMine: _store.mine || _mode == _CalMode.due);
   }
 
   void _applyFilter(NxListQuery next, {bool save = true}) {
     setState(() => _lq = next);
+    final mine = calWantsServerMine(next);
+    if (mine != _store.mine) {
+      _store.mine = mine;
+      _reload();
+    }
     _store.refreshFilter();
     if (!save) return;
     final key = _filterKey;
@@ -240,7 +276,11 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
   }
 
   /// [NxSwrCache] key of the upcoming / overdue list: switching back shows the last copy.
-  static String _specialKey(_CalMode m) => NxSwrCache.key('/api/entity/activity', query: {'cal': m.name});
+  String _specialKey(_CalMode m) => NxSwrCache.key('/api/entity/activity', query: {
+        'cal': m.name,
+        if (m == _CalMode.due) 'due': _due,
+        'scope': context.read<AppConfig>().businessScope,
+      });
 
   // ── upcoming / overdue (same API flags as before)
   Future<List<CalEvent>> _fetchSpecial(_CalMode m) => NxSwrCache.instance.fetch(_specialKey(m), () => _fetchSpecialFresh(m));
@@ -249,9 +289,11 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
     final page = await context.read<AppConfig>().apiClient.getEntityList('activity', limit: 200, extra: {
       'cols': CalStore.cols,
       'sort': 'date_start',
-      'order': m == _CalMode.pending ? 'desc' : 'asc',
+      'order': m == _CalMode.pending || (m == _CalMode.due && _due == 'overdue') ? 'desc' : 'asc',
+      'mine': '1',
       if (m == _CalMode.incoming) 'involved': '1',
       if (m == _CalMode.pending) 'overdue': '1',
+      if (m == _CalMode.due) 'activity_due': _due,
     });
     return [for (final r in page.items) ?CalEvent.from(r)];
   }
@@ -435,6 +477,7 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
     final title = switch (_mode) {
       _CalMode.incoming => 'งานใกล้ถึง',
       _CalMode.pending => 'งานค้าง',
+      _CalMode.due => _kDueLabel[_due] ?? 'กิจกรรมของฉัน',
       _CalMode.calendar => periodLabel(_view, _date),
     };
     return NxScrollScaffold(
@@ -647,8 +690,13 @@ class _CalendarHomeScreenState extends State<CalendarHomeScreen> with SingleTick
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: InputChip(
+                    key: const ValueKey('cal-special-chip'),
                     avatar: Icon(_mode == _CalMode.incoming ? NxI.clockCountdown : NxI.warningCircle, size: 16),
-                    label: Text(tr(_mode == _CalMode.incoming ? 'งานใกล้ถึง' : 'งานค้าง')),
+                    label: Text(tr(switch (_mode) {
+                      _CalMode.incoming => 'งานใกล้ถึง',
+                      _CalMode.due => 'ของฉัน · ${_kDueLabel[_due] ?? ''}',
+                      _ => 'งานค้าง',
+                    })),
                     onDeleted: () => _setMode(_CalMode.calendar),
                   ),
                 ),

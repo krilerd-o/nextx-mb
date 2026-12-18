@@ -75,8 +75,9 @@ void main() {
     });
     final config = AppConfig();
     config.debugOverrideSession(const SessionState(accessToken: 't', userId: '1', businessId: '1', menusLoaded: true, menuKeys: ['calendar']));
-    // Saved "no filters" → everyone's appointments (not just "ของฉัน").
-    await (await SharedPreferences.getInstance()).setString('nx_cal_filter_${config.prefsScope}', '{}');
+    // Saved filters without "ของฉัน" (every status) → everyone's appointments. An empty saved value is "ของฉัน" now.
+    await (await SharedPreferences.getInstance())
+        .setString('nx_cal_filter_${config.businessScope}', '{"status":["Planned","In Progress","Completed","Cancelled"]}');
     await (await SharedPreferences.getInstance()).setString('nx_cal_view_${config.prefsScope}', 'day');
     config.apiClient.debugSetHttpAdapter(adapter);
     tester.view.physicalSize = Size(width, 900);

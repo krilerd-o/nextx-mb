@@ -483,7 +483,12 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: AppRoutes.calendar,
-        builder: (_, _) => const CalendarHomeScreen(),
+        // `?view=list&due=overdue|today|upcoming` — Home cards open my activities in that bucket.
+        builder: (_, state) => CalendarHomeScreen(
+          key: ValueKey('cal-${state.uri.query}'),
+          initialView: state.uri.queryParameters['view'],
+          due: state.uri.queryParameters['due'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.calendarSync,

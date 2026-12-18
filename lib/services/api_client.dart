@@ -2311,6 +2311,11 @@ class ApiClient {
     return _dataMap(await _send('GET', '/api/home/work', query: {'bucket': bucket, 'limit': '$limit'}));
   }
 
+  /// My activities (calendar menu) per due card — responsible + participant,
+  /// this business, not closed (`GET /api/home/my-activity-counts`).
+  Future<Map<String, dynamic>> getMyActivityCounts() async =>
+      _dataMap(await _send('GET', '/api/home/my-activity-counts'));
+
   // ——— Home-screen widgets (วิดเจ็ตบนหน้าจอโทรศัพท์) ———
 
   /// `POST /api/me/widget-token` → raw `nxw_…` token for the phone's widgets (read + clock in/out
@@ -4186,10 +4191,6 @@ class ApiClient {
     await _send('POST', '/api/pending-approvals/join-requests/$id/${approve ? 'approve' : 'reject'}');
   }
 
-
-  Future<Map<String, dynamic>> reviseQuotation(String id) async {
-    return _dataMap(await _send('POST', '/api/quotation/$id/revise'));
-  }
 
   Future<List<Map<String, dynamic>>> putDealContacts(
     String id,

@@ -83,9 +83,12 @@ class UnreadNotifications extends ChangeNotifier {
   /// count) wins; without it count one more — unless the socket is up, whose
   /// `notification` event has counted it already. Pushes about another
   /// business (another Space) leave this Space's count alone.
-  void onPush(Map<String, dynamic> data, {String? currentBusinessId}) {
+  void onPush(Map<String, dynamic> data, {String? currentBusinessId, String? currentUserId}) {
     final bid = '${data['business_id'] ?? ''}'.trim();
     if (bid.isNotEmpty && currentBusinessId != null && currentBusinessId.isNotEmpty && bid != currentBusinessId) return;
+    // Another account signed in on this phone (Spaces share one push token): its badge is not mine.
+    final to = '${data['recipient_user_id'] ?? ''}'.trim();
+    if (to.isNotEmpty && currentUserId != null && currentUserId.isNotEmpty && to != currentUserId) return;
     final badge = int.tryParse('${data['badge'] ?? ''}'.trim());
     if (badge != null && badge >= 0) {
       _set(badge);

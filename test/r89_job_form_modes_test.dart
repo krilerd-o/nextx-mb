@@ -32,6 +32,11 @@ Future<DocFormHarness> openJob(WidgetTester tester, {DocFormMode mode = DocFormM
   installJobFakeServer(h.adapter);
   await h.tap(const ValueKey('open'));
   await h.settle();
+  // Two layouts open → the create form first asks which document; keep the default.
+  if (mode == DocFormMode.create && find.byKey(const ValueKey('joblayout-template1')).evaluate().isNotEmpty) {
+    await h.tap(const ValueKey('joblayout-template1'));
+    await h.settle();
+  }
   return h;
 }
 
@@ -144,7 +149,9 @@ void main() {
       expect([b['job_priority'], b['related_contract_id'], b['plan_start'], b['plan_end'], b['smownerid'], b['engineer_user_id']],
           ['Urgent', null, '2026-11-20T09:00:00', '2026-11-20T13:00:00', 3, 4]);
       expect([b['job_category'], b['job_code'], b['in_warranty'], b['related_location_id'], b['related_asset_id'], b['template_key'], b['job_template_id']],
-          ['pm', 'PO-SIAM-7781', true, 21, 31, 'template2', 2]);
+          ['pm', 'PO-SIAM-7781', true, 21, 31, null, 2]);
+      // The layout is not sent again unless changed (a Service Request never turns into Template-1).
+      expect(b.containsKey('template_key'), isFalse);
       for (final k in ['job_status', 'job_no', 'actual_start', 'customer_signature', 'acknowledgement_note', 'warranty_cycle_index', 'related_activity_id']) {
         expect(b.containsKey(k), isFalse, reason: k);
       }
