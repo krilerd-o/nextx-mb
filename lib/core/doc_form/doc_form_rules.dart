@@ -75,6 +75,9 @@ const Map<String, Map<String, int>> kCoreFieldStep = {
     'header_discount_type': 1, 'header_discount_value': 1,
     'quote_date': 2, 'valid_until': 2, 'validity_days': 2, 'delivery_date': 2, 'tax_type': 2, 'tax_rate': 2,
     'template_key': 2, 'template_id': 2, 'terms_conditions': 2, 'quote_termcondition': 2,
+    // Terms used by the condition lines + the per-template parts (drawn by the quotation form).
+    'delivery_terms': 2, 'warranty_months': 2, 'payment_details': 2, 'project_name': 2, 'include_installation': 2,
+    'authorized_user_id': 2, 'sample_text': 2, 'qline_remark_before': 2, 'qline_remark_after': 2,
   },
   'job': {
     'job_type': 0, 'job_name': 0, 'job_priority': 0, 'job_category': 0, 'job_category_other': 0, 'job_code': 0,
@@ -435,6 +438,15 @@ Map<String, dynamic> blankQuotationLine({Object? taxRate}) => {
       'discount_amount': 0,
       'discount_pct': 0,
       'tax_pct': resolveTaxRate(taxRate),
+    };
+
+/// A remark row (web line type "หมายเหตุ"): text only, never priced.
+Map<String, dynamic> remarkQuotationLine() => {
+      ...blankQuotationLine(taxRate: 0),
+      'line_type': 'remark',
+      'quantity': 0,
+      'unit_price': 0,
+      'tax_pct': 0,
     };
 
 const _lineKeys = [

@@ -4192,10 +4192,6 @@ class ApiClient {
   }
 
 
-  Future<Map<String, dynamic>> reviseQuotation(String id) async {
-    return _dataMap(await _send('POST', '/api/quotation/$id/revise'));
-  }
-
   Future<List<Map<String, dynamic>>> putDealContacts(
     String id,
     List<Map<String, dynamic>> contacts,

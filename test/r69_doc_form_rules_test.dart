@@ -114,7 +114,8 @@ void main() {
         f('quotation_status'), // never asked
         f('grand_total', type: 'Number'), // computed
         f('quotation_ref'), // web identity → step 0
-        f('payment_details', type: 'LongText'), // web terms → step 2
+        f('payment_details', type: 'LongText'), // drawn by the quotation form (R202) — not an extra
+        f('notes_internal', type: 'LongText', section: 'Terms'), // business terms section → step 2
         f('cf_site_contact', section: 'ข้อมูลลูกค้าเพิ่มเติม'), // business section → step 0
         f('cf_freight', section: 'ราคาและส่วนลด'), // → step 1
         f('cf_po_required', required: true), // unmapped → step 2 / ข้อมูลเพิ่มเติม
@@ -127,9 +128,10 @@ void main() {
         return (step: e.step, group: e.group);
       }
 
-      expect(s.extra.map((e) => e.field['name']), unorderedEquals(['quotation_ref', 'payment_details', 'cf_site_contact', 'cf_freight', 'cf_po_required']));
+      expect(s.extra.map((e) => e.field['name']), unorderedEquals(['quotation_ref', 'notes_internal', 'cf_site_contact', 'cf_freight', 'cf_po_required']));
       expect(at('quotation_ref').step, 0);
-      expect(at('payment_details').step, 2);
+      expect(at('notes_internal').step, 2);
+      expect(s.has('payment_details'), isTrue, reason: 'still in the schema (required / hidden rules apply)');
       expect(at('cf_site_contact'), (step: 0, group: 'ข้อมูลลูกค้าเพิ่มเติม'));
       expect(at('cf_freight').step, 1);
       expect(at('cf_po_required'), (step: 2, group: 'ข้อมูลเพิ่มเติม'));

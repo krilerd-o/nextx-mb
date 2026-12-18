@@ -188,3 +188,120 @@ Map<String, dynamic>? defaultCrTemplate(Map<String, dynamic> ctx) {
   final list = [for (final t in raw) if (t is Map) Map<String, dynamic>.from(t)];
   return list.where((t) => _map(t['layout_json'])['cr_default'] == true).firstOrNull ?? list.firstOrNull;
 }
+
+// ───────────────────────────────────────── Quotation Template-2 parts
+
+/// Calc table views of Template-2 (web quotationCalcModel.js CALC_VIEW_MODES).
+const kCalcViewModes = ['document', 'full', 'section'];
+
+/// The saved calc view mode (anything else = document).
+String calcViewModeOf(Object? documentOptions) {
+  final cv = _map(_map(documentOptions)['calc_view']);
+  final m = _s(cv['mode']);
+  return kCalcViewModes.contains(m) ? m : 'document';
+}
+
+/// Flags from `document_options.calc_view` onto loaded lines (same order as saved):
+/// `_sec_break` / `_sec_label` (a section total after the line), `_sel` (selected).
+List<Map<String, dynamic>> applyCalcViewToLines(List<Map<String, dynamic>> lines, Object? calcView) {
+  final cv = _map(calcView);
+  final breaks = <int, String>{};
+  if (cv['breaks'] is List) {
+    for (final b in cv['breaks'] as List) {
+      final i = int.tryParse(_s(b is Map ? b['after'] : null));
+      if (i != null && i >= 0 && i < lines.length) breaks[i] = _s(b is Map ? b['label'] : '');
+    }
+  }
+  final selected = <int>{if (cv['selected'] is List) for (final x in cv['selected'] as List) ?int.tryParse(_s(x))};
+  if (breaks.isEmpty && selected.isEmpty) return lines;
+  return [
+    for (var i = 0; i < lines.length; i++)
+      {
+        ...lines[i],
+        if (breaks.containsKey(i)) '_sec_break': true,
+        if ((breaks[i] ?? '').isNotEmpty) '_sec_label': breaks[i],
+        if (selected.contains(i)) '_sel': true,
+      },
+  ];
+}
+
+/// `calc_view` for the lines being saved — indexes after blank rows are dropped
+/// (the server re-inserts the lines on every save, so ids are not stable).
+Map<String, dynamic> buildCalcView(String mode, List<Map<String, dynamic>> lines, {required bool Function(Map<String, dynamic>) isBlank}) {
+  final breaks = <Map<String, dynamic>>[];
+  final selected = <int>[];
+  var i = 0;
+  for (final l in lines) {
+    if (isBlank(l)) continue;
+    if (l['_sec_break'] == true) {
+      final label = _s(l['_sec_label']);
+      breaks.add({'after': i, if (label.isNotEmpty) 'label': label.length > 120 ? label.substring(0, 120) : label});
+    }
+    if (l['_sel'] == true) selected.add(i);
+    i++;
+  }
+  return {'v': 1, 'mode': kCalcViewModes.contains(mode) ? mode : 'document', 'breaks': breaks, 'selected': selected};
+}
+
+/// Per-document header override (`header_json`) as a map (null when none).
+Map<String, dynamic>? headerJsonOf(Object? v) {
+  final m = _map(v);
+  return m.isEmpty ? null : m;
+}
+
+const kHeaderLineKeys = ['name_th', 'name_en', 'address', 'tel', 'fax', 'email', 'website', 'tax_id'];
+
+/// header_json for the API (web sanitizeHeader): empty → null; text lines trimmed.
+String? headerJsonPayload(Object? v) {
+  final h = headerJsonOf(v);
+  if (h == null) return null;
+  final out = <String, dynamic>{...h};
+  final lines = <String, String>{};
+  final raw = _map(h['lines']);
+  for (final k in kHeaderLineKeys) {
+    final s = _s(raw[k]);
+    if (s.isNotEmpty) lines[k] = s.length > 500 ? s.substring(0, 500) : s;
+  }
+  if (lines.isEmpty) {
+    out.remove('lines');
+  } else {
+    out['lines'] = lines;
+  }
+  out.removeWhere((_, x) => x == null);
+  return out.isEmpty ? null : jsonEncode(out);
+}
+
+/// One condition / payment line `{th, en, on}`.
+typedef CondLine = Map<String, dynamic>;
+
+List<CondLine> _condLines(Object? v) => [
+      if (v is List)
+        for (final x in v)
+          if (x is Map && (_s(x['th']).isNotEmpty || _s(x['en']).isNotEmpty || x['_new'] == true))
+            {'th': _s(x['th']), 'en': _s(x['en']), 'on': x['on'] != false},
+    ];
+
+/// `document_options.conditions` → `{template_id, items, payment}` (web quotationConditions.js).
+Map<String, dynamic> conditionsOf(Object? documentOptions) {
+  final c = _map(_map(documentOptions)['conditions']);
+  final pay = c['payment'];
+  return {
+    'template_id': c['template_id'],
+    'items': _condLines(c['items']),
+    'payment': pay is Map ? _condLines([pay]) : _condLines(pay),
+  };
+}
+
+/// The business's condition sets (`condition_templates` of the quotation context).
+List<Map<String, dynamic>> conditionTemplatesOf(Map<String, dynamic> ctx) => [
+      if (ctx['condition_templates'] is List)
+        for (final t in ctx['condition_templates'] as List)
+          if (t is Map) Map<String, dynamic>.from(t),
+    ];
+
+/// The conditions copied from a condition set.
+Map<String, dynamic> conditionsFromTemplate(Map<String, dynamic> t) => {
+      'template_id': t['id'],
+      'items': _condLines(t['conditions']),
+      'payment': _condLines(t['payment']),
+    };
