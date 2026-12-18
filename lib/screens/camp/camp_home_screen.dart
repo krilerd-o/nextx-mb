@@ -40,6 +40,7 @@ import 'camp_canvas.dart';
 import 'camp_home_cards.dart';
 import 'camp_home_parts.dart';
 import 'camp_hub.dart';
+import 'camp_presence_scope.dart';
 import 'camp_recent_rooms.dart';
 import 'camp_channel.dart';
 import 'camp_lists.dart';
@@ -1149,6 +1150,12 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
   @override
   @override
   Widget build(BuildContext context) {
+    // /camp opened as a page (from the menu): auto presence here too; inside the shell the shell does it.
+    final page = _page();
+    return _inShell ? page : CampPresenceScope(child: page);
+  }
+
+  Widget _page() {
     return NxScrollScaffold(
       header: _header(),
       headerBottom: _inShell ? null : _headerBottom(),

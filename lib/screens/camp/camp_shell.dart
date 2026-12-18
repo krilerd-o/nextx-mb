@@ -25,7 +25,9 @@ import 'camp_files_screen.dart';
 import 'camp_home_screen.dart';
 import 'camp_hub.dart';
 import 'camp_recent_rooms.dart';
+import 'camp_presence_scope.dart';
 import 'camp_sheets.dart';
+export 'camp_presence_scope.dart' show CampAwayBanner, CampPresenceScope;
 
 /// The Camp sub-tabs on the floating bar.
 enum CampTab { home, dms, activity, search }
@@ -225,13 +227,15 @@ class _CampShellScreenState extends State<CampShellScreen> {
         if (mounted && !NxBreakpoint.of(context).twoPane) _carryOverToPage();
       });
     }
-    final pages = KeyedSubtree(
+    final stackPages = KeyedSubtree(
       key: _pagesKey,
       child: IndexedStack(
         index: _tab.value.index,
         children: [for (final t in CampTab.values) KeyedSubtree(key: ValueKey('camp-tab-${t.name}'), child: _page(t))],
       ),
     );
+    // Auto presence (online while used, away after 2 h) + "กลับมาออนไลน์" for a hand-set away.
+    final pages = CampPresenceScope(tabId: widget.tabId, child: stackPages);
     // Back: the open room (tablet pane) → another sub-tab → หน้าหลัก → the
     // app bar → (the shell's own back). This handler is newer than the split
     // view's, so it closes the pane itself first.
