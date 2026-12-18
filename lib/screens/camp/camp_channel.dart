@@ -34,6 +34,34 @@ class CampChannelScreen extends StatelessWidget {
   );
 }
 
+/// The right pane before a room is chosen (tablet / unfolded).
+class CampPaneEmpty extends StatelessWidget {
+  const CampPaneEmpty({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      key: const ValueKey('camp-pane-empty'),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(color: cs.primaryContainer.withValues(alpha: 0.6), shape: BoxShape.circle),
+            child: Icon(NxI.chatsCircle, size: 34, color: cs.primary),
+          ),
+          const SizedBox(height: 14),
+          Text(tr('เลือกห้องหรือแชท'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(tr('ข้อความจะแสดงที่นี่'), style: TextStyle(color: cs.onSurfaceVariant)),
+        ]),
+      ),
+    );
+  }
+}
+
 /// Opens a Camp room (also from search / activity / saved).
 void campOpenRoom(BuildContext context, Map<String, dynamic> room, String? focusMessageId) {
   nxPush<void>(context, CampChannelScreen(room: room, focusMessageId: focusMessageId));

@@ -14,10 +14,12 @@ import '../../widgets/nx_chrome.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_shell_bar_override.dart';
 import '../../widgets/nx_sliding_segmented.dart';
+import '../../widgets/nx_split_view.dart';
 import '../../widgets/nx_tab_nav.dart';
 import '../chat/chat_home_screen.dart' show isChatListEvent;
 import '../chat/chat_search_screen.dart';
 import 'camp_activity_tab.dart';
+import 'camp_channel.dart';
 import 'camp_dms.dart';
 import 'camp_files_screen.dart';
 import 'camp_home_screen.dart';
@@ -50,6 +52,9 @@ class _CampShellScreenState extends State<CampShellScreen> {
   final _built = <CampTab>{CampTab.home};
   final _searchFocus = ValueNotifier(0);
   late final WidgetBuilder _barBuilder = _bar;
+  // Keeps the tabs (and their scroll / loaded lists) when the layout flips
+  // between one pane and two (rotate, unfold, split-screen resize).
+  final _pagesKey = GlobalKey(debugLabel: 'camp-pages');
   StreamSubscription<RealtimeEvent>? _sub;
   Timer? _debounce;
 
@@ -186,20 +191,59 @@ class _CampShellScreenState extends State<CampShellScreen> {
     };
   }
 
+  /// Two panes → one (rotate / fold / window narrower) with a room open on
+  /// the right: the room carries on as a full page.
+  void _carryOverToPage() {
+    final room = _hub.selected;
+    if (room == null) return;
+    final focus = _hub.selectedFocus;
+    _hub.clearSelection();
+    nxPush<void>(context, CampChannelScreen(room: room, focusMessageId: focus), root: true);
+  }
+
+  Widget _segmented() => NxSlidingSegmented<CampTab>(
+    key: const ValueKey('camp-tabs-segmented'),
+    value: _tab.value,
+    // Tablet list pane is ~330px: four Thai labels get cut, so go icon-only.
+    iconOnlyBelow: NxBreakpoint.of(context).twoPane ? 96 : 0,
+    options: [
+      (CampTab.home, campTabLabels[CampTab.home]!, NxI.house),
+      (CampTab.dms, campTabLabels[CampTab.dms]!, NxI.chatsCircle),
+      (CampTab.activity, campTabLabels[CampTab.activity]!, NxI.bell),
+      (CampTab.search, campTabLabels[CampTab.search]!, NxI.magnifyingGlass),
+    ],
+    onChanged: _select,
+  );
+
   @override
   Widget build(BuildContext context) {
-    final rail = NxBreakpoint.of(context).useRail;
-    final pages = IndexedStack(
-      index: _tab.value.index,
-      children: [for (final t in CampTab.values) KeyedSubtree(key: ValueKey('camp-tab-${t.name}'), child: _page(t))],
+    final bp = NxBreakpoint.of(context);
+    final rail = bp.useRail;
+    final twoPane = bp.twoPane;
+    if (!twoPane && _hub.selected != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !NxBreakpoint.of(context).twoPane) _carryOverToPage();
+      });
+    }
+    final pages = KeyedSubtree(
+      key: _pagesKey,
+      child: IndexedStack(
+        index: _tab.value.index,
+        children: [for (final t in CampTab.values) KeyedSubtree(key: ValueKey('camp-tab-${t.name}'), child: _page(t))],
+      ),
     );
-    // Back: another sub-tab → หน้าหลัก → the app bar → (the shell's own back).
+    // Back: the open room (tablet pane) → another sub-tab → หน้าหลัก → the
+    // app bar → (the shell's own back). This handler is newer than the split
+    // view's, so it closes the pane itself first.
     Widget back(BuildContext context) {
       final appShown = NxShellBarOverride.instance.appBarShown(widget.tabId);
+      final paneOpen = twoPane && _hub.selected != null;
       return NxBackHandler(
-        active: _tab.value != CampTab.home || (!rail && !appShown),
+        active: paneOpen || _tab.value != CampTab.home || (!rail && !appShown),
         onBack: () {
-          if (_tab.value != CampTab.home) {
+          if (twoPane && _hub.selected != null) {
+            _hub.clearSelection();
+          } else if (_tab.value != CampTab.home) {
             _select(CampTab.home);
           } else {
             NxShellBarOverride.instance.showAppBar(widget.tabId);
@@ -208,38 +252,51 @@ class _CampShellScreenState extends State<CampShellScreen> {
         child: pages,
       );
     }
+
+    final Widget listSide;
     if (!rail) {
-      return ListenableBuilder(listenable: NxShellBarOverride.instance, builder: (context, _) => back(context));
-    }
-    final body = back(context);
-    // Tablet: the app's bar stays; the Camp tabs sit on top.
-    return Column(
-      children: [
-        SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: NxSlidingSegmented<CampTab>(
-                  key: const ValueKey('camp-tabs-segmented'),
-                  value: _tab.value,
-                  options: [
-                    (CampTab.home, campTabLabels[CampTab.home]!, NxI.house),
-                    (CampTab.dms, campTabLabels[CampTab.dms]!, NxI.chatsCircle),
-                    (CampTab.activity, campTabLabels[CampTab.activity]!, NxI.bell),
-                    (CampTab.search, campTabLabels[CampTab.search]!, NxI.magnifyingGlass),
-                  ],
-                  onChanged: _select,
-                ),
+      listSide = ListenableBuilder(listenable: Listenable.merge([NxShellBarOverride.instance, _hub]), builder: (context, _) => back(context));
+    } else {
+      // Tablet: the app's bar stays; the Camp tabs sit on top of the list.
+      listSide = Column(
+        children: [
+          SafeArea(
+            bottom: false,
+            right: !twoPane,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(twoPane ? 12 : 16, 8, twoPane ? 12 : 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: _segmented()),
               ),
             ),
           ),
-        ),
-        Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: body)),
-      ],
+          Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: ListenableBuilder(listenable: _hub, builder: (context, _) => back(context)))),
+        ],
+      );
+    }
+    if (!twoPane) return listSide;
+    // Tablet / unfolded: every tab (home, messages, activity, search) opens
+    // the room on the right, Slack-style; threads and pages opened from the
+    // room stay in that pane.
+    return ListenableBuilder(
+      listenable: _hub,
+      builder: (context, _) {
+        final sel = _hub.selected;
+        return NxSplitView(
+          key: const ValueKey('camp-split'),
+          onClose: _hub.clearSelection,
+          list: listSide,
+          detail: sel == null
+              ? null
+              : NxPaneHost(
+                  key: ValueKey('camp-pane-${sel['id']}#${_hub.selectedFocus}'),
+                  onPopRoot: _hub.clearSelection,
+                  child: CampChannelScreen(room: sel, embedded: true, focusMessageId: _hub.selectedFocus),
+                ),
+          empty: const CampPaneEmpty(),
+        );
+      },
     );
   }
 }

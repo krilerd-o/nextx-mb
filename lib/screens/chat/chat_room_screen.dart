@@ -1582,9 +1582,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         rows.add(const _ChatRow.unread());
         prevUser = null;
       }
-      final uid = m['user_id']?.toString();
+      final uid = chatSenderKey(m);
       final next = i + 1 < _messages.length ? _messages[i + 1] : null;
-      final lastOfRun = next == null || next['user_id']?.toString() != uid || _day(next['created_at']) != day || next['kind'] == 'call';
+      final lastOfRun = next == null || chatSenderKey(next) != uid || _day(next['created_at']) != day || next['kind'] == 'call';
       // Flat rows start a new header after 5 quiet minutes too (Slack).
       final prevAt = i > 0 ? DateTime.tryParse('${_messages[i - 1]['created_at']}') : null;
       final at = DateTime.tryParse('${m['created_at']}');

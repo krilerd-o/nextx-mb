@@ -72,6 +72,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
   var _view = CampView.all;
   final _collapsed = <String>{};
   Map<String, dynamic>? _selected;
+  String? _selectedFocus;
   List<Map<String, dynamic>> _rooms = const [];
   List<Map<String, dynamic>> _mentions = const [];
   Map<String, int> _mentionCounts = const {};
@@ -119,6 +120,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
       ..newDm = _newDm
       ..compose = _composeMenu
       ..reload = _reload;
+    if (_inShell) _hub.addListener(_onHub);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ChatPresence.instance.ensure(_api);
@@ -126,8 +128,18 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
     });
   }
 
+  String? _hubSel;
+  void _onHub() {
+    final id = _hub.selected == null ? null : '${_hub.selected!['id']}';
+    if (id != _hubSel && mounted) setState(() => _hubSel = id);
+  }
+
+  /// The room open on the right (two-pane).
+  Map<String, dynamic>? get _sel => _inShell ? _hub.selected : _selected;
+
   @override
   void dispose() {
+    if (_inShell) _hub.removeListener(_onHub);
     _sub?.cancel();
     _reconnect?.cancel();
     _debounce?.cancel();
@@ -230,8 +242,16 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
       _overrides[id] = {...?_overrides[id], 'unread_count': 0};
       _mentionCounts = {..._mentionCounts}..remove(id);
     });
-    if (NxBreakpoint.of(context).twoPane && focus == null) {
-      setState(() => _selected = room);
+    if (NxBreakpoint.of(context).twoPane) {
+      // In the Camp shell the shell shows the room (from every tab).
+      if (_inShell) {
+        _hub.select(room, focus: focus);
+      } else {
+        setState(() {
+          _selected = room;
+          _selectedFocus = focus;
+        });
+      }
       return;
     }
     await nxPush<void>(context, CampChannelScreen(room: room, focusMessageId: focus));
@@ -396,6 +416,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
           if (await showCampClearSheet(context, r) && mounted) _reload();
         case 'leave':
           await _api.leaveChatRoom(id);
+          if (_inShell && _hub.isSelected(r)) _hub.clearSelection();
           if (_selected != null && '${_selected!['id']}' == id) setState(() => _selected = null);
           _reload();
       }
@@ -821,7 +842,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
     final open = !_collapsed.contains(id);
     final unread = rooms.where((r) => chatUnread(r) > 0 && r['muted'] != true).length;
     final more = _expanded.contains(id);
-    final view = campSectionRooms(rooms, expanded: more, selectedId: _selected == null ? null : '${_selected!['id']}');
+    final view = campSectionRooms(rooms, expanded: more, selectedId: _sel == null ? null : '${_sel!['id']}');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -918,7 +939,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
     room: r,
     mentions: _mentionCounts['${r['id']}'] ?? 0,
     openCases: _crmCases['${r['id']}'],
-    selected: _selected != null && '${_selected!['id']}' == '${r['id']}',
+    selected: _sel != null && '${_sel!['id']}' == '${r['id']}',
     onTap: () => _open(r),
     onLongPress: () => _roomMenu(r),
   );
@@ -1071,9 +1092,43 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
     final cs = Theme.of(context).colorScheme;
     final on = _view == CampView.unread;
     final unread = _rooms.where((r) => chatUnread(r) > 0 && r['muted'] != true).length;
+    final label = on ? tr('ทั้งหมด') : (unread > 0 ? '${tr('ยังไม่อ่าน')} $unread' : tr('ยังไม่อ่าน'));
     return Padding(
       padding: const EdgeInsets.only(bottom: 72),
-      child: Row(
+      // Narrow list (tablet split view / large text): the unread toggle drops
+      // its label so the two buttons never overflow the list pane.
+      child: LayoutBuilder(builder: (context, box) => box.maxWidth < 320 ? Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            message: label,
+            child: Badge(
+              isLabelVisible: !on && unread > 0,
+              label: Text('$unread'),
+              child: FloatingActionButton.small(
+                key: const ValueKey('camp-unread-toggle'),
+                heroTag: 'camp-unread-toggle',
+                elevation: 2,
+                backgroundColor: on ? cs.primary : cs.surfaceContainerHigh,
+                foregroundColor: on ? cs.onPrimary : cs.onSurface,
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _view = on ? CampView.all : CampView.unread);
+                },
+                child: Icon(on ? NxI.x : NxI.envelope, size: 18),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          FloatingActionButton(
+            key: const ValueKey('camp-compose'),
+            heroTag: 'camp-compose',
+            tooltip: tr('ข้อความใหม่'),
+            onPressed: _composeMenu,
+            child: const Icon(NxI.squarePen),
+          ),
+        ],
+      ) : Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           FloatingActionButton.extended(
@@ -1084,7 +1139,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
             backgroundColor: on ? cs.primary : cs.surfaceContainerHigh,
             foregroundColor: on ? cs.onPrimary : cs.onSurface,
             icon: Icon(on ? NxI.x : NxI.envelope, size: 18),
-            label: Text(on ? tr('ทั้งหมด') : (unread > 0 ? '${tr('ยังไม่อ่าน')} $unread' : tr('ยังไม่อ่าน'))),
+            label: Text(label),
             onPressed: () {
               HapticFeedback.selectionClick();
               setState(() => _view = on ? CampView.all : CampView.unread);
@@ -1099,7 +1154,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
             child: const Icon(NxI.squarePen),
           ),
         ],
-      ),
+      )),
     );
   }
 
@@ -1140,10 +1195,20 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
             _hub.publish(all, _mentionCounts);
             _loadCrmCases(all);
           }
+          // In the Camp shell the shell splits the screen (every tab opens rooms on the right).
+          if (_inShell) return _list(all);
+          final sel = _selected;
           return NxSplitView(
             onClose: () => setState(() => _selected = null),
             list: _list(all),
-            detail: _selected == null ? null : CampChannelScreen(key: ValueKey(_selected!['id']), room: _selected!, embedded: true),
+            detail: sel == null
+                ? null
+                : NxPaneHost(
+                    key: ValueKey('camp-pane-${sel['id']}#$_selectedFocus'),
+                    onPopRoot: () => setState(() => _selected = null),
+                    child: CampChannelScreen(room: sel, embedded: true, focusMessageId: _selectedFocus),
+                  ),
+            empty: const CampPaneEmpty(),
           );
         },
       ),

@@ -963,12 +963,17 @@ class _OmniInboxScreenState extends State<OmniInboxScreen> with ReloadOnBusiness
         list: body,
         detail: selected == null
             ? null
-            : OmniConversationScreen(
+            // Own navigator: customer profile, media, CRM pages opened from
+            // the chat stay in the right pane instead of covering the list.
+            : NxPaneHost(
                 key: ValueKey('omni-detail-${selected.id}'),
-                conversationId: selected.id,
-                initial: selected.raw,
-                embedded: true,
-                onChanged: (raw) => _replace(selected, raw),
+                onPopRoot: () => setState(() => _selectedId = null),
+                child: OmniConversationScreen(
+                  conversationId: selected.id,
+                  initial: selected.raw,
+                  embedded: true,
+                  onChanged: (raw) => _replace(selected, raw),
+                ),
               ),
         empty: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
