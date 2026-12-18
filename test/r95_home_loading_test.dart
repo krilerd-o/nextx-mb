@@ -161,7 +161,7 @@ void main() {
     final gated = _GatedAdapter(fake);
     // Scope of the session above (server + user + business).
     final probe = await _config(tester, gated);
-    final key = 'nx_home_cache_v1|${probe.businessScope}';
+    final key = 'nx_home_cache_v2|${probe.businessScope}';
     final saved = jsonEncode({
       'summary': {
         'stats': {'lead': 40},
