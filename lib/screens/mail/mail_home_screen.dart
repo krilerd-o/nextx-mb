@@ -26,6 +26,7 @@ import '../../widgets/nx_confirm_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_create_fab.dart';
 import 'mail_compose_screen.dart';
+import 'mail_case_create.dart';
 import 'external_mail_compose_screen.dart';
 import '../../services/file_open.dart';
 import '../../services/realtime_service.dart';
@@ -1242,6 +1243,17 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
                   account: acc,
                   subject: data['subject']?.toString() ?? '',
                 ),
+              ),
+            ),
+          if (acc != null && widget.box != 'sent' && widget.box != 'drafts' && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.caseKey))
+            NxHeaderMenuItem(
+              label: 'สร้างเคสจากเมลนี้',
+              icon: NxI.plus,
+              onTap: () => openMailCaseCreate(
+                context,
+                mail: data,
+                account: acc,
+                messageId: '${data['external_id'] ?? data['message_id'] ?? widget.id}',
               ),
             ),
           if (acc != null)

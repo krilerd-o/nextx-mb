@@ -1044,6 +1044,24 @@ class ApiClient {
     });
   }
 
+  /// After a case is made from a mail with no contact picked: create (or reuse) the sender's
+  /// Contact under its Account (Outlook name/company/signature parsed server-side) and link both
+  /// to the case. Returns `{skipped}` or `{contact_id, contact_name, contact_created, account_id, account_name, account_created, crm_links}`.
+  Future<Map<String, dynamic>> ensureMailCaseContact({
+    required String caseId,
+    String? email,
+    String? name,
+    String? connectionId,
+    String? messageId,
+  }) async =>
+      _dataMap(await _send('POST', '/api/mail/case-contact', data: {
+        'case_id': int.tryParse(caseId) ?? caseId,
+        if (email != null && email.isNotEmpty) 'email': email,
+        if (name != null && name.isNotEmpty) 'name': name,
+        if (connectionId != null) 'connectionId': int.tryParse(connectionId) ?? connectionId,
+        if (messageId != null && messageId.isNotEmpty) 'messageId': messageId,
+      }));
+
   /// CRM records already known for an e-mail address.
   Future<List<Map<String, dynamic>>> lookupEntityByEmail(String email) async {
     final data = _dataMap(await _send('GET', '/api/mail/entity-lookup', query: {'email': email}));
