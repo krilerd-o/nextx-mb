@@ -8438,4 +8438,12 @@ const Map<String, String> enHistory = {
   'เอาไฟล์นี้ออก': 'Remove this file',
   'ไม่ยกเลิก': 'Keep sending',
   'อัปโหลดต่อ': 'Resume upload',
+  'สรุปบทสนทนาล่าสุดในห้องนี้': 'Summarize the latest conversation here',
+  'ผูกลูกค้า ดูและสร้างเคสจากห้องนี้': 'Link a customer, view and create cases',
+  'ข้อความที่ปักหมุด': 'Pinned messages',
+  'ตอนนี้ปิดเสียงอยู่': 'Currently muted',
+  'ยังแจ้งเมื่อมีคน @ถึงคุณ': 'You still get @mentions',
+  'ข้อมูลการสนทนา': 'Conversation details',
+  'ข้อมูลช่องและสมาชิก': 'Channel details & members',
+  'สมาชิก ไฟล์ ลิงก์ และการตั้งค่าช่อง': 'Members, files, links and channel settings',
 };

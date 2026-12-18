@@ -33,6 +33,7 @@ import '../comm_ai/chat_summary_sheet.dart';
 import 'room/chat_message_bubble.dart';
 import 'room/chat_upload_tray.dart';
 import 'room/chat_room_info_screen.dart';
+import 'room/chat_room_more_sheet.dart';
 import 'room/chat_task_sheet.dart';
 import 'room/chat_v4.dart';
 import 'chat_search_screen.dart';
@@ -1389,6 +1390,51 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return '${d.day}/${d.month}/${uiYear(d.year)}';
   }
 
+  ChatRoomMoreOptions _moreOptions() => ChatRoomMoreOptions(
+        canCall: !_isThread && ChatCallHooks.available && !chatRoomIsSelfDm(_room, _me),
+        canAiSummary: !_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi),
+        canCustomer: _canCase && !chatRoomIsDm(_room),
+        pinCount: _isThread ? 0 : _pins.length,
+        canMute: !_isThread,
+        muted: _room['muted'] == true,
+        canInfo: !_isThread,
+        isDm: chatRoomIsDm(_room),
+      );
+
+  /// Header ⋮: calls, ISAAC summary, customer/case, pins, mute, room info.
+  Future<void> _openMore(ChatRoomMoreOptions options) async {
+    final picked = await showChatRoomMoreSheet(context, options);
+    if (picked == null || !mounted) return;
+    switch (picked) {
+      case ChatRoomMoreAction.voiceCall:
+        await _call(false);
+      case ChatRoomMoreAction.videoCall:
+        await _call(true);
+      case ChatRoomMoreAction.aiSummary:
+        await showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(_room));
+      case ChatRoomMoreAction.customer:
+        await _openCustomer();
+      case ChatRoomMoreAction.pins:
+        await _showPins();
+      case ChatRoomMoreAction.mute:
+        await _toggleMuted();
+      case ChatRoomMoreAction.info:
+        await _openInfo();
+    }
+  }
+
+  Future<void> _toggleMuted() async {
+    final next = _room['muted'] != true;
+    try {
+      await _api.setChatRoomMuted(_id, next);
+      if (!mounted) return;
+      setState(() => _room = {..._room, 'muted': next});
+      _snack(next ? 'ปิดเสียงแจ้งเตือนแล้ว (ยกเว้นเมื่อมีคน @ถึงคุณ)' : 'เปิดเสียงแจ้งเตือนแล้ว');
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
   PreferredSizeWidget _header() {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -1403,6 +1449,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 : chatRoomIsDm(_room)
                     ? _dmStatus()
                     : tr('${_members.isNotEmpty ? _members.length : (_room['member_count'] ?? '')} สมาชิก');
+    final more = _moreOptions();
     return AppBar(
       automaticallyImplyLeading: !widget.embedded,
       titleSpacing: widget.embedded ? 16 : 0,
@@ -1436,19 +1483,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }),
           ),
         ),
-        if (_canCase && !chatRoomIsDm(_room))
-          IconButton(key: const ValueKey('chat-customer'), tooltip: tr('ลูกค้าและเคส'), icon: const Icon(NxI.briefcase), onPressed: _openCustomer),
-        if (!_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi))
+        if (!more.isEmpty)
           IconButton(
-            key: const ValueKey('chat-ai-summary'),
-            tooltip: tr('ไอแซคสรุปแชท'),
-            icon: const Icon(NxI.sparkle, color: Color(0xFF7C3AED)),
-            onPressed: () => showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(_room)),
+            key: const ValueKey('chat-room-more'),
+            tooltip: tr('เพิ่มเติม'),
+            icon: const Icon(NxI.dotsThreeVertical),
+            onPressed: () => _openMore(more),
           ),
-        if (!_isThread && ChatCallHooks.available && !chatRoomIsSelfDm(_room, _me)) ...[
-          IconButton(key: const ValueKey('chat-call-voice'), tooltip: tr('โทรด้วยเสียง'), icon: const Icon(NxI.phone), onPressed: () => _call(false)),
-          IconButton(key: const ValueKey('chat-call-video'), tooltip: tr('วิดีโอคอล'), icon: const Icon(NxI.videoCamera), onPressed: () => _call(true)),
-        ],
       ],
     );
   }
