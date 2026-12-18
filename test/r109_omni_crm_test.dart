@@ -216,7 +216,8 @@ void main() {
       ]);
       expect(r.values['case_name'], 'เครื่องเสีย');
       expect(r.values['case_type'], 'ซ่อม');
-      expect(r.values['smownerid'], {'id': '3', 'label': 'คุณซี'});
+      // owner is not the chat's assignee: the form defaults it to whoever creates the case
+      expect(r.values.containsKey('smownerid'), isFalse);
       expect(r.values['case_received_on'], 'LINE OA');
       expect(r.values['related_account_id'], {'id': '70', 'label': 'บริษัท สมชาย จำกัด'});
       expect(r.values['account_name'], 'บริษัท สมชาย จำกัด');
