@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/chat_blocks.dart';
 import 'camp_mrkdwn_view.dart';
+import 'chat_press_menus.dart';
 
 /// Block Kit content of an integration message (header, sections, fields, context, images, buttons).
 class ChatBlocks extends StatelessWidget {
@@ -22,6 +23,7 @@ class ChatBlocks extends StatelessWidget {
           style: style ?? body,
           inlineOnly: true,
           onOpenUrl: onOpenUrl == null ? null : (u) => onOpenUrl!(u),
+          onLongPressUrl: onOpenUrl == null ? null : (u, words) => showChatLinkMenu(context, href: u, text: words, onOpen: () => onOpenUrl!(u)),
         );
     Widget button(Map b) => Padding(
           padding: const EdgeInsets.only(right: 6, top: 4),

@@ -20,6 +20,7 @@ import '../../../services/api_client.dart';
 import '../../../widgets/nx_confirm_sheet.dart' show nxStatusTone;
 import '../../../widgets/nx_icons.dart';
 import 'camp_mrkdwn_view.dart';
+import 'chat_press_menus.dart';
 import 'chat_v4.dart' show chatWhenLabel;
 
 // ---- what a message holds -------------------------------------------------------
@@ -290,23 +291,29 @@ class ChatRichText extends StatelessWidget {
   final bool linkChip;
 
   @override
-  Widget build(BuildContext context) => CampMrkdwnView(
-        text: text,
-        color: color,
-        onBubble: onBubble,
-        style: style,
-        linkChip: linkChip,
-        onEntity: (module, id) => chatOpenRecord(context, module, id),
-        onOpenUrl: (target) {
-          // Camp links of this app open in the app (room / message / thread), others in the browser
-          final inApp = campInAppRoute(target, context.read<AppConfig>().apiBaseUrl);
-          if (inApp != null) {
-            context.push(inApp);
-            return;
-          }
-          launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication).catchError((Object _) => false);
-        },
-      );
+  Widget build(BuildContext context) {
+    void open(String target) {
+      // Camp links of this app open in the app (room / message / thread), others in the browser
+      final inApp = campInAppRoute(target, context.read<AppConfig>().apiBaseUrl);
+      if (inApp != null) {
+        context.push(inApp);
+        return;
+      }
+      launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication).catchError((Object _) => false);
+    }
+
+    return CampMrkdwnView(
+      text: text,
+      color: color,
+      onBubble: onBubble,
+      style: style,
+      linkChip: linkChip,
+      onEntity: (module, id) => chatOpenRecord(context, module, id),
+      onOpenUrl: open,
+      // long press a link: open / copy link / copy its words / share (the web's right-click menu)
+      onLongPressUrl: (url, words) => showChatLinkMenu(context, href: url, text: words, onOpen: () => open(url)),
+    );
+  }
 }
 
 /// Nested list markers like the web: • ◦ ▪ for bullets; 1. a. i. for numbers.
