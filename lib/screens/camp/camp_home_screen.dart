@@ -157,7 +157,7 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
 
   Future<void> _loadExtras() async {
     final scope = context.read<AppConfig>().businessScope;
-    // Home cards (web HomeView): online people and recent canvases — a failure just hides the card.
+    // Home cards (web HomeView): online people; canvas count feeds the Canvas shortcut — a failure just hides it.
     _api.getUsersCached().then((u) {
       if (mounted) setState(() => _people = u);
     }).catchError((_) {});
@@ -985,12 +985,6 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
       children.addAll([
         _cards(),
         if (_aiOk) CampAiCatchUpCard(rooms: all),
-        CampRecentCanvases(
-          canvases: _canvases,
-          roomNames: _roomNames(),
-          onOpen: (c) => _go(CampCanvasPageScreen(canvasId: '${c['id']}')),
-          onAll: () => _go(CampCanvasScreen(roomNames: _roomNames())),
-        ),
         if (mentionRooms.isNotEmpty) _section('mentions', 'กล่าวถึง', mentionRooms),
         for (final (sec, list) in g.custom) _section('custom:${sec.id}', sec.name, list, custom: sec),
         if (g.starred.isNotEmpty) _section('starred', 'ติดดาว', g.starred),
@@ -1022,12 +1016,6 @@ class _CampHomeScreenState extends State<CampHomeScreen> {
           onMarkAll: _markAllRead,
         ),
         CampOnlineStrip(users: _people, me: context.read<AppConfig>().session.userId, onDm: _dmUser, onTeam: _team),
-        CampRecentCanvases(
-          canvases: _canvases,
-          roomNames: _roomNames(),
-          onOpen: (c) => _go(CampCanvasPageScreen(canvasId: '${c['id']}')),
-          onAll: () => _go(CampCanvasScreen(roomNames: _roomNames())),
-        ),
         const SizedBox(height: 6),
         Divider(height: 1, indent: 16, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
         for (final (sec, list) in g.custom) _section('custom:${sec.id}', sec.name, list, custom: sec),
