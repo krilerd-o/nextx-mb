@@ -144,8 +144,13 @@ class _CampMrkdwnViewState extends State<CampMrkdwnView> {
     final long = widget.onLongPressUrl;
     if (long == null) return _tap(() => widget.onOpenUrl?.call(href));
     final r = CampLinkPressRecognizer()
-      ..onTap = () => widget.onOpenUrl?.call(href)
-      ..onLongPress = () => long(href, text);
+      // ใช้ { } — closure แบบ `=>` จะกลืน cascade `..onLongPress` ตัวถัดไปเข้าไปในตัว closure
+      ..onTap = () {
+        widget.onOpenUrl?.call(href);
+      }
+      ..onLongPress = () {
+        long(href, text);
+      };
     _recognizers.add(r);
     return r;
   }
