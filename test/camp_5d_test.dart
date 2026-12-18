@@ -104,6 +104,20 @@ Future<void> _pump(WidgetTester tester, Widget home, FakeNextxAdapter adapter) a
   await _settle(tester);
 }
 
+Future<void> _openMore(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('chat-room-more')));
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+Future<void> _closeMore(WidgetTester tester) async {
+  Navigator.of(tester.element(find.text('เพิ่มเติม').last)).pop();
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
 Future<void> _settle(WidgetTester tester, [int n = 10]) async {
   for (var i = 0; i < n; i++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
@@ -153,7 +167,9 @@ void main() {
   testWidgets('room: long-press → choose messages → case form → linked with files', (tester) async {
     final a = FakeNextxAdapter(_replies(room: {'crm_related_module': 'account', 'crm_related_id': 70, 'crm_related_label': 'บริษัท สมชาย จำกัด'}));
     await _pump(tester, ChatRoomScreen(room: {..._room, 'crm_related_module': 'account', 'crm_related_id': 70, 'crm_related_label': 'บริษัท สมชาย จำกัด'}, sourceUi: 'camp'), a);
-    expect(find.byKey(const ValueKey('chat-customer')), findsOneWidget);
+    await _openMore(tester);
+    expect(find.byKey(const ValueKey('chat-more-customer')), findsOneWidget);
+    await _closeMore(tester);
     await tester.longPress(find.textContaining('ส่งรูปให้แล้ว'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('chat-act-createCase')));
@@ -225,7 +241,9 @@ void main() {
   testWidgets('community chat (not Camp) has no case tools', (tester) async {
     final a = FakeNextxAdapter(_replies());
     await _pump(tester, ChatRoomScreen(room: _room), a);
-    expect(find.byKey(const ValueKey('chat-customer')), findsNothing);
+    await _openMore(tester);
+    expect(find.byKey(const ValueKey('chat-more-customer')), findsNothing);
+    await _closeMore(tester);
     await tester.longPress(find.textContaining('รับทราบครับ'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chat-act-createCase')), findsNothing);
