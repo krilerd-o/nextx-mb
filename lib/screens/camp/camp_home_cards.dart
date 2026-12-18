@@ -13,7 +13,6 @@ import '../../widgets/nx_avatar.dart';
 import '../../widgets/nx_cached_future.dart' show NxErrorRetry;
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_skeleton.dart';
-import 'camp_canvas.dart';
 import 'camp_channel.dart' show campRoomLabel;
 
 /// Rooms to catch up on, like the web's `catchUpRooms`: unread or mentioned (muted only when mentioned),
@@ -208,59 +207,6 @@ class CampOnlineStrip extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(campPersonName(u).split(' ').first, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                   ]),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// "Canvas ล่าสุด": the newest canvases I can open, sideways; "ดูทั้งหมด" opens every canvas.
-class CampRecentCanvases extends StatelessWidget {
-  const CampRecentCanvases({super.key, required this.canvases, required this.roomNames, required this.onOpen, required this.onAll});
-  final List<Map<String, dynamic>> canvases;
-  final Map<String, String> roomNames;
-  final void Function(Map<String, dynamic> canvas) onOpen;
-  final VoidCallback onAll;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    if (canvases.isEmpty) return const SizedBox.shrink();
-    return _CardShell(
-      key: const ValueKey('camp-home-canvases'),
-      title: 'Canvas ล่าสุด',
-      icon: NxI.notePencil,
-      action: TextButton(key: const ValueKey('camp-home-canvas-all'), onPressed: onAll, child: Text(tr('ดูทั้งหมด'))),
-      child: SizedBox(
-        height: 86,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          children: [
-            for (final c in canvases.take(8))
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: InkWell(
-                  key: ValueKey('camp-home-canvas-${c['id']}'),
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => onOpen(c),
-                  child: Container(
-                    width: 180,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6))),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Text('${c['icon'] ?? '📄'}', style: const TextStyle(fontSize: 16)),
-                        const SizedBox(width: 6),
-                        Expanded(child: Text('${c['title'] ?? 'Canvas'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-                      ]),
-                      const Spacer(),
-                      Text(campCanvasSubtitle(c, allRooms: true, roomNames: roomNames), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-                    ]),
-                  ),
                 ),
               ),
           ],

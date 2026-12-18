@@ -166,13 +166,12 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('recent canvases card shows titles and room', (tester) async {
+    testWidgets('home does not show the recent canvases card; Canvas stays reachable from the shortcut', (tester) async {
       await _pump(tester, const CampHomeScreen(), FakeNextxAdapter(_replies()));
-      final card = find.byKey(const ValueKey('camp-home-canvases'));
-      expect(card, findsOneWidget);
-      expect(find.byKey(const ValueKey('camp-home-canvas-5')), findsOneWidget);
-      expect(find.descendant(of: card, matching: find.textContaining('แผนไตรมาส')), findsOneWidget);
-      expect(find.descendant(of: card, matching: find.textContaining('ทีมขาย')), findsWidgets);
+      expect(find.byKey(const ValueKey('camp-home-canvases')), findsNothing);
+      expect(find.byKey(const ValueKey('camp-home-canvas-5')), findsNothing);
+      expect(find.textContaining('Canvas ล่าสุด'), findsNothing);
+      expect(find.byKey(const ValueKey('camp-short-canvas')), findsWidgets);
       expect(find.byKey(const ValueKey('camp-short-team')), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
     });
