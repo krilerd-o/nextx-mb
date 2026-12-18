@@ -35,6 +35,14 @@ void main() {
       'GET /api/users': {'list': [{'id': 1, 'first_name': 'Me'}, {'id': 2, 'first_name': 'Other'}]},
       'GET /api/activity-labels': {'list': []},
     });
+    // Like the server: `mine=1` returns only my activities (owner or participant).
+    final all = (adapter.replies['GET /api/entity/activity']! as Map)['list'] as List;
+    adapter.onRequest = (o) {
+      if (o.path != '/api/entity/activity') return;
+      final mine = '${o.queryParameters['mine'] ?? ''}' == '1';
+      final list = mine ? all.where((e) => '${(e as Map)['smownerid']}' == '1').toList() : all;
+      adapter.replies['GET /api/entity/activity'] = {'list': list, 'total': list.length};
+    };
     final config = AppConfig();
     config.debugOverrideSession(session);
     final prefs = await SharedPreferences.getInstance();
@@ -52,16 +60,17 @@ void main() {
   }
 
   testWidgets('calendar opens on "ของฉัน" when nothing was saved', (tester) async {
-    await pumpCalendar(tester);
+    final adapter = await pumpCalendar(tester);
+    expect(adapter.calls.where((c) => c.path == '/api/entity/activity').every((c) => '${c.queryParameters['mine']}' == '1'), isTrue);
     expect(find.text('[QA] นัดของฉัน'), findsOneWidget);
     expect(find.text('[QA] นัดของคนอื่น'), findsNothing);
     expect(find.byTooltip('ตัวกรอง (1)'), findsOneWidget);
   });
 
-  testWidgets('calendar respects a saved choice (even "no filters")', (tester) async {
+  testWidgets('a saved "no filters" falls back to "ของฉัน" (never silently shows everyone)', (tester) async {
     await pumpCalendar(tester, savedFilter: '{}');
     expect(find.text('[QA] นัดของฉัน'), findsOneWidget);
-    expect(find.text('[QA] นัดของคนอื่น'), findsOneWidget);
+    expect(find.text('[QA] นัดของคนอื่น'), findsNothing);
   });
 
   testWidgets('activity list asks for "ของฉัน" (involved=1) on first open only', (tester) async {
