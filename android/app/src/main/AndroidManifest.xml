@@ -67,6 +67,11 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- A push whose sender sets click_action FLUTTER_NOTIFICATION_CLICK opens the app on tap -->
+            <intent-filter>
+                <action android:name="FLUTTER_NOTIFICATION_CLICK"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
             <!-- Custom scheme for in-app / notification deep links -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>

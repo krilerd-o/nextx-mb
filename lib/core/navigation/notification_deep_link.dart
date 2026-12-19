@@ -165,7 +165,8 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     } else if (segs.length >= 3 && segs[2] != 'view') {
       id = segs[2];
     }
-    id ??= (open != null && open.isNotEmpty) ? open : linkId;
+    final qid = uri?.queryParameters['id'];
+    id ??= (open != null && open.isNotEmpty) ? open : ((qid != null && qid.isNotEmpty) ? qid : linkId);
     final q = _commentQuery(uri);
     // Activities open in the calendar's activity screen (approval results, mentions, shares).
     if (module == 'activity' && id != null && id.isNotEmpty) return '${AppRoutes.activity(id)}$q';
@@ -228,6 +229,16 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     if (segs.length >= 2 && segs[1] == 'attendance-report') return AppRoutes.attendanceReport;
     if (segs.length >= 2 && segs[1] == 'points') return AppRoutes.hrPoints;
     return AppRoutes.attendance;
+  }
+
+  // The web's home / dashboard: the app's main screen.
+  if (segs.length == 1 && (segs.first == 'home' || segs.first == 'dashboard')) return AppRoutes.mainShell;
+
+  // `/chat/<id>` and `/camp/<id>`: that room.
+  if (segs.length >= 2 && (segs.first == 'chat' || segs.first == 'camp') && int.tryParse(segs[1]) != null) {
+    final mid = uri?.queryParameters['mid'] ?? uri?.queryParameters['message'];
+    final thread = uri?.queryParameters['thread'];
+    return segs.first == 'camp' ? AppRoutes.campRoom(segs[1], mid: mid, thread: thread) : AppRoutes.chatRoom(segs[1], mid: mid, thread: thread);
   }
 
   // Announcements (company / system broadcasts): the reader screen.
