@@ -23,10 +23,70 @@ class PushTap {
 /// Keys of the push `data` kept in a foreground notification's payload.
 const pushDataKeys = [
   'url', 'link_path', 'id', 'link_id', 'extra', 'link_extra', 'event', 'business_id', //
-  'notification_id', 'store_android', 'store_ios', 'type',
+  'notification_id', 'store_android', 'store_ios', 'type', 'kind', 'meta',
 ];
 
-PushTap pushTapFromData(Map<String, dynamic> data, {bool? ios}) {
+/// Keys some senders (relay services, older servers) use for the link instead of `url`.
+const _linkAliases = ['link', 'path', 'deeplink', 'deep_link', 'route', 'click_action'];
+
+/// Push `data` as the app reads it: a `data` / `payload` wrapper (a map or a
+/// JSON string, as relay services send it) is unwrapped, a link under another
+/// key becomes `url`, and a full web link (`https://host/modules/…`) becomes
+/// its path — so the tap still opens the record.
+Map<String, dynamic> normalizePushData(Map<String, dynamic> data) {
+  final out = <String, dynamic>{};
+  for (final wrap in const ['data', 'payload']) {
+    Object? inner = data[wrap];
+    if (inner is String && inner.trim().startsWith('{')) {
+      try {
+        inner = jsonDecode(inner);
+      } catch (_) {
+        inner = null;
+      }
+    }
+    if (inner is Map) {
+      for (final e in inner.entries) {
+        out['${e.key}'] = e.value;
+      }
+    }
+  }
+  for (final e in data.entries) {
+    if (e.key == 'data' || e.key == 'payload') continue;
+    final v = e.value;
+    if (v == null || '$v'.trim().isEmpty) {
+      out.putIfAbsent(e.key, () => v);
+    } else {
+      out[e.key] = v;
+    }
+  }
+  String? s(String k) {
+    final v = out[k]?.toString().trim();
+    return (v == null || v.isEmpty || v == 'null') ? null : v;
+  }
+
+  if (s('url') == null && s('link_path') == null) {
+    for (final k in _linkAliases) {
+      final v = s(k);
+      if (v != null && (v.startsWith('/') || v.startsWith('http'))) {
+        out['url'] = v;
+        break;
+      }
+    }
+  }
+  for (final k in const ['url', 'link_path']) {
+    final v = s(k);
+    if (v == null || !(v.startsWith('http://') || v.startsWith('https://'))) continue;
+    final u = Uri.tryParse(v);
+    if (u == null || u.host.isEmpty) continue;
+    // A store link of an app update stays as it is.
+    if (u.host.contains('play.google') || u.host.contains('apps.apple')) continue;
+    out[k] = u.hasQuery ? '${u.path.isEmpty ? '/' : u.path}?${u.query}' : (u.path.isEmpty ? '/' : u.path);
+  }
+  return out;
+}
+
+PushTap pushTapFromData(Map<String, dynamic> raw, {bool? ios}) {
+  final data = normalizePushData(raw);
   String? s(String k) {
     final v = data[k]?.toString().trim();
     return (v == null || v.isEmpty) ? null : v;
@@ -35,7 +95,7 @@ PushTap pushTapFromData(Map<String, dynamic> data, {bool? ios}) {
   return PushTap(
     location: notificationDeepLinkFromData(data),
     businessId: s('business_id'),
-    storeUrl: s('event') == 'app_update' ? appStoreLinkOf(data, ios: ios) : null,
+    storeUrl: s('event') == 'app_update' ? (appStoreLinkOf(raw, ios: ios) ?? appStoreLinkOf(data, ios: ios)) : null,
   );
 }
 
