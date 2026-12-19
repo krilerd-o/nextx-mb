@@ -250,7 +250,8 @@ void main() {
       expect(find.text('ยังไม่อ่าน 2 คน'), findsOneWidget);
       await tester.tapAt(const Offset(200, 40));
       await tester.pumpAndSettle();
-      await tester.longPress(find.textContaining('ดูนี่'));
+      // Press the words, not the link (a long press on a link opens the link menu).
+      await tester.longPressAt(tester.getTopLeft(find.textContaining('ดูนี่').first) + const Offset(8, 8));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chat-act-hideUnfurl')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('chat-act-readers')));

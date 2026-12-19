@@ -7456,6 +7456,8 @@ const Map<String, String> enStrings = {
   'ผูกผู้ติดต่อ': 'Link contact',
   'ผูกเมลกับเคสไม่สำเร็จ': 'Could not link the email to the case',
   'สร้างเคสจากเมลนี้': 'Create a case from this email',
+  'คุณตั้งสถานะเป็น "ไม่อยู่" ไว้ — ระบบจะไม่เปลี่ยนเป็นออนไลน์ให้อัตโนมัติ': 'Your status is set to "Away" — it will not switch to online automatically',
+  'กลับมาออนไลน์': 'Be online again',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.

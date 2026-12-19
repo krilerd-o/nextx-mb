@@ -4,6 +4,8 @@
 // quotes, nested lists (1. a. i. / • ◦ ▪), headings, tables, dividers and code
 // blocks with language, line numbers, wrap and copy.
 
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -453,36 +455,58 @@ String campPlainText(List<CampNode> nodes) {
 /// Tap + long press on one text span (a [TextSpan] takes a single recognizer):
 /// lifts before [kLongPressTimeout] → [onTap]; held → [onLongPress]. Moving away
 /// (scroll) rejects it, like a tap.
-class CampLinkPressRecognizer extends PrimaryPointerGestureRecognizer {
-  CampLinkPressRecognizer({super.debugOwner}) : super(deadline: kLongPressTimeout);
+///
+/// It is a [TapGestureRecognizer] so the text's semantics expose the link as tappable
+/// (RenderParagraph only accepts tap / double-tap / long-press recognizers); the long
+/// press runs on its own timer.
+class CampLinkPressRecognizer extends TapGestureRecognizer {
+  CampLinkPressRecognizer({super.debugOwner});
 
-  VoidCallback? onTap;
   VoidCallback? onLongPress;
   bool _held = false;
+  Timer? _longTimer;
 
   @override
-  void handlePrimaryPointer(PointerEvent event) {
-    if (event is PointerUpEvent) {
-      if (!_held) {
-        resolve(GestureDisposition.accepted);
-        onTap?.call();
-      }
-    } else if (event is PointerCancelEvent) {
-      resolve(GestureDisposition.rejected);
-    }
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    _longTimer?.cancel();
+    // Cancelled when the pointer is no longer tracked (lift, scroll, lost arena).
+    _longTimer = Timer(kLongPressTimeout, () {
+      _longTimer = null;
+      _held = true;
+      resolve(GestureDisposition.accepted);
+      onLongPress?.call();
+    });
   }
 
   @override
-  void didExceedDeadline() {
-    _held = true;
-    resolve(GestureDisposition.accepted);
-    onLongPress?.call();
+  void handlePrimaryPointer(PointerEvent event) {
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _longTimer?.cancel();
+      _longTimer = null;
+    }
+    super.handlePrimaryPointer(event);
+  }
+
+  /// After a long press the lift is not a tap.
+  @override
+  void handleTapUp({required PointerDownEvent down, required PointerUpEvent up}) {
+    if (_held) return;
+    super.handleTapUp(down: down, up: up);
   }
 
   @override
   void didStopTrackingLastPointer(int pointer) {
+    _longTimer?.cancel();
+    _longTimer = null;
     _held = false;
     super.didStopTrackingLastPointer(pointer);
+  }
+
+  @override
+  void dispose() {
+    _longTimer?.cancel();
+    super.dispose();
   }
 
   @override
