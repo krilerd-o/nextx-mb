@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nextx_mobile/core/chat_picked_file.dart';
 import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/server_profile.dart';
 import 'package:nextx_mobile/core/session_state.dart';
@@ -137,10 +138,10 @@ void main() {
       final ctx = tester.element(find.byType(ChatRoomScreen));
       // ignore: unawaited_futures
       showChatMediaPreview(ctx, [
-        (bytes: bytes[0], name: 'site1.png'),
-        (bytes: bytes[1], name: 'site4.png'),
-        (bytes: bytes[2], name: 'site2.png'),
-        (bytes: Uint8List(9400000), name: 'ทดสอบระบบ.mp4'),
+        ChatPickedFile(bytes: bytes[0], name: 'site1.png'),
+        ChatPickedFile(bytes: bytes[1], name: 'site4.png'),
+        ChatPickedFile(bytes: bytes[2], name: 'site2.png'),
+        ChatPickedFile(bytes: Uint8List(9400000), name: 'ทดสอบระบบ.mp4'),
       ], roomName: '#ทีมติดตั้ง');
       await settleFrames(tester, 20);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));

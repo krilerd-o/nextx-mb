@@ -11,7 +11,6 @@ import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/app_theme.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/screens/fsm/case_overview_tab.dart';
-import 'package:nextx_mobile/screens/fsm/case_work_tab.dart';
 
 import 'support/fake_api.dart';
 
