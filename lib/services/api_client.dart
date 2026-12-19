@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import '../core/app_alice.dart';
 import '../core/doc_form/doc_pick_rules.dart' show pickerQueryParams;
 import 'api_exceptions.dart';
+import '../core/chat_picked_file.dart';
 import '../core/session_ended.dart';
 import 'http/tuned_adapter.dart';
 
@@ -651,6 +652,36 @@ class ApiClient {
   // sensitive change; the returned `verify_token` goes with that change.
 
   /// `GET /api/me/verify/methods` → `{email:{available, masked}, sms:{available, masked}, password:{available}}`.
+  // ── เมนู "ระบบอื่น" (ตารางไอคอนแบบ Google) — backend routes/appLauncher.js
+  Future<Map<String, dynamic>> getAppLauncher() async => _dataMap(await _send('GET', '/api/app-launcher'));
+
+  Future<String> getAppLauncherImage(int id) async =>
+      '${_dataMap(await _send('GET', '/api/app-launcher/items/$id/image'))['image'] ?? ''}';
+
+  Future<Map<String, dynamic>> createAppLauncherItem(Map<String, dynamic> body) async =>
+      asStringKeyedMap(_dataMap(await _send('POST', '/api/app-launcher/items', data: body))['item']) ?? <String, dynamic>{};
+
+  Future<Map<String, dynamic>> updateAppLauncherItem(int id, Map<String, dynamic> body) async =>
+      asStringKeyedMap(_dataMap(await _send('PUT', '/api/app-launcher/items/$id', data: body))['item']) ?? <String, dynamic>{};
+
+  Future<void> deleteAppLauncherItem(int id) async => _send('DELETE', '/api/app-launcher/items/$id');
+
+  Future<Map<String, dynamic>> saveAppLauncherPrefs({List<int>? order, List<int>? hidden, List<int>? recent}) async => _dataMap(await _send(
+        'PUT',
+        '/api/app-launcher/prefs',
+        data: {if (order != null) 'order': order, if (hidden != null) 'hidden': hidden, if (recent != null) 'recent': recent},
+      ));
+
+  /// บันทึก "ใช้ล่าสุด" → รายการ id ล่าสุด
+  Future<List<int>> markAppLauncherOpened(int id) async {
+    final r = _dataMap(await _send('POST', '/api/app-launcher/items/$id/opened'))['recent'];
+    return r is List ? r.map((e) => int.tryParse('$e') ?? 0).where((e) => e > 0).toList() : const [];
+  }
+
+  /// เซิร์ฟเวอร์ดึงไอคอนของเว็บ → `{image (data URL PNG 192px), title, source}`
+  Future<Map<String, dynamic>> getAppLauncherFavicon(String url) async =>
+      _dataMap(await _send('GET', '/api/app-launcher/favicon', query: {'url': url}));
+
   Future<Map<String, dynamic>> getVerifyMethods() async => _dataMap(await _send('GET', '/api/me/verify/methods'));
 
   /// `POST /api/me/verify/request {channel}` → `{channel, destination_masked, expires_in, resend_after}`.
@@ -1012,6 +1043,24 @@ class ApiClient {
       if (name != null) 'name': name,
     });
   }
+
+  /// After a case is made from a mail with no contact picked: create (or reuse) the sender's
+  /// Contact under its Account (Outlook name/company/signature parsed server-side) and link both
+  /// to the case. Returns `{skipped}` or `{contact_id, contact_name, contact_created, account_id, account_name, account_created, crm_links}`.
+  Future<Map<String, dynamic>> ensureMailCaseContact({
+    required String caseId,
+    String? email,
+    String? name,
+    String? connectionId,
+    String? messageId,
+  }) async =>
+      _dataMap(await _send('POST', '/api/mail/case-contact', data: {
+        'case_id': int.tryParse(caseId) ?? caseId,
+        if (email != null && email.isNotEmpty) 'email': email,
+        if (name != null && name.isNotEmpty) 'name': name,
+        if (connectionId != null) 'connectionId': int.tryParse(connectionId) ?? connectionId,
+        if (messageId != null && messageId.isNotEmpty) 'messageId': messageId,
+      }));
 
   /// CRM records already known for an e-mail address.
   Future<List<Map<String, dynamic>>> lookupEntityByEmail(String email) async {
@@ -2262,6 +2311,11 @@ class ApiClient {
     return _dataMap(await _send('GET', '/api/home/work', query: {'bucket': bucket, 'limit': '$limit'}));
   }
 
+  /// My activities (calendar menu) per due card — responsible + participant,
+  /// this business, not closed (`GET /api/home/my-activity-counts`).
+  Future<Map<String, dynamic>> getMyActivityCounts() async =>
+      _dataMap(await _send('GET', '/api/home/my-activity-counts'));
+
   // ——— Home-screen widgets (วิดเจ็ตบนหน้าจอโทรศัพท์) ———
 
   /// `POST /api/me/widget-token` → raw `nxw_…` token for the phone's widgets (read + clock in/out
@@ -3381,8 +3435,19 @@ class ApiClient {
   /// My status: `status` online/away, `statusType` busy/sick/leave/vacation, free text.
   /// [extra] may hold `status_emoji`, `status_expires_at`, `dnd_until` (ISO or null to clear);
   /// keys left out keep their saved value.
-  Future<void> setPresence({required String status, String? statusType, String? message, Map<String, Object?> extra = const {}}) async {
-    await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message, ...extra});
+  /// Returns the saved presence (with `auto`, `manual`, `last_active_at` on newer servers).
+  Future<Map<String, dynamic>> setPresence({required String status, String? statusType, String? message, Map<String, Object?> extra = const {}}) async {
+    final env = await _send('PUT', '/api/presence', data: {'status': status, 'status_type': statusType, 'status_message': message, ...extra});
+    final d = env['data'];
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  /// "I'm using Camp": the server keeps me online while I use it and shows
+  /// me away 2 h after the last call (hand-set / leave statuses are kept).
+  Future<Map<String, dynamic>> presenceHeartbeat() async {
+    final env = await _send('POST', '/api/presence/heartbeat', data: const <String, Object?>{});
+    final d = env['data'];
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
   }
 
   /// Creates a group room with [memberIds] (the creator is added by the server).
@@ -3590,9 +3655,60 @@ class ApiClient {
     return ['$base/uploads/$enc', '$base/api/chat/upload/$enc'];
   }
 
-  Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file) async {
+  Future<Map<String, dynamic>> uploadChatFile(String roomId, MultipartFile file, {ProgressCallback? onSendProgress, CancelToken? cancel}) async {
     final form = FormData.fromMap({'file': file});
-    return _dataMap(await _send('POST', '/api/chat/rooms/$roomId/upload', data: form));
+    return _dataMap(await _send('POST', '/api/chat/rooms/$roomId/upload', data: form, onSendProgress: onSendProgress, cancel: cancel));
+  }
+
+  /// Big chat files (> 8 MB, up to the server's limit, 2 GB by default): resumable upload in chunks
+  /// (`POST /chat/rooms/:id/uploads` → `PUT /chat/uploads/:id?offset=` → `/complete`). Asking again for
+  /// the same file continues from the bytes the server already has, so a dropped connection only
+  /// re-sends the current chunk. Returns the same map as [uploadChatFile].
+  Future<Map<String, dynamic>> uploadChatFileChunked(
+    String roomId,
+    ChatPickedFile file, {
+    void Function(int sent, int total)? onProgress,
+    CancelToken? cancel,
+  }) async {
+    final total = file.size;
+    final name = file.name;
+    final init = _dataMap(await _send('POST', '/api/chat/rooms/$roomId/uploads', data: {
+      'name': name,
+      'size': total,
+      'type': '',
+      // stands in for the file date: the same file → the same session (resume, also after an app restart)
+      'last_modified': await chatFileFingerprint(file),
+    }));
+    final id = '${init['upload_id'] ?? ''}';
+    if (id.isEmpty) throw ApiException(0, 'upload');
+    final chunk = (init['chunk_size'] is num ? (init['chunk_size'] as num).toInt() : 8 << 20).clamp(1 << 20, 16 << 20);
+    var offset = init['offset'] is num ? (init['offset'] as num).toInt() : 0;
+    onProgress?.call(offset, total);
+    while (offset < total) {
+      final end = offset + chunk > total ? total : offset + chunk;
+      // one chunk at a time from disk: a 2 GB video never sits in memory
+      final part = await file.readRange(offset, end);
+      final base = offset;
+      try {
+        final r = _dataMap(await _send(
+          'PUT',
+          '/api/chat/uploads/$id',
+          query: {'offset': offset},
+          data: Stream<List<int>>.value(part),
+          cancel: cancel,
+          options: Options(contentType: 'application/octet-stream', headers: {Headers.contentLengthHeader: part.length}),
+          onSendProgress: (sent, _) => onProgress?.call(base + sent, total),
+        ));
+        offset = r['offset'] is num ? (r['offset'] as num).toInt() : end;
+      } on ApiEnvelopeException catch (e) {
+        if (e.statusCode != 409) rethrow;
+        // the server has a different number of bytes: continue from its count
+        final st = _dataMap(await _send('GET', '/api/chat/uploads/$id'));
+        offset = st['offset'] is num ? (st['offset'] as num).toInt() : 0;
+      }
+      onProgress?.call(offset, total);
+    }
+    return _dataMap(await _send('POST', '/api/chat/uploads/$id/complete', cancel: cancel));
   }
 
   Future<void> markChatRead(String roomId, String messageId) async {
@@ -3635,6 +3751,23 @@ class ApiClient {
       if (e.statusCode == 404) return false;
       rethrow;
     }
+  }
+
+  /// `GET /api/onboarding` — the personal "เริ่มต้น" checklist (same steps
+  /// and status as the web page): `{steps: [...], summary: {...}}`.
+  Future<Map<String, dynamic>> getOnboarding() async {
+    final env = await _send('GET', '/api/onboarding');
+    return _dataMap(env);
+  }
+
+  /// `POST /api/onboarding/:key/complete`.
+  Future<void> completeOnboardingStep(String key) async {
+    await _send('POST', '/api/onboarding/${Uri.encodeComponent(key)}/complete');
+  }
+
+  /// `POST /api/onboarding/:key/skip` (optional steps only).
+  Future<void> skipOnboardingStep(String key) async {
+    await _send('POST', '/api/onboarding/${Uri.encodeComponent(key)}/skip');
   }
 
   Future<Map<String, dynamic>> getMyProfile() async {
@@ -4069,10 +4202,6 @@ class ApiClient {
     await _send('POST', '/api/pending-approvals/join-requests/$id/${approve ? 'approve' : 'reject'}');
   }
 
-
-  Future<Map<String, dynamic>> reviseQuotation(String id) async {
-    return _dataMap(await _send('POST', '/api/quotation/$id/revise'));
-  }
 
   Future<List<Map<String, dynamic>>> putDealContacts(
     String id,
@@ -4542,4 +4671,39 @@ class DocPdfBytes extends ListBase<int> {
     if (w == null || w.isEmpty) return null;
     return w == 'draft-unstamped';
   }
+}
+
+/// Cheap stand-in for a file date: size + sampled bytes (start, middle, end), so the same picked
+/// file asks for the same upload session again (resume) without hashing all of it.
+int chatBytesFingerprint(Uint8List b) {
+  final s = _chatFingerprintSpans(b.length);
+  return _chatFingerprint(b.length, [for (final r in s) Uint8List.sublistView(b, r.$1, r.$2)]);
+}
+
+/// [chatBytesFingerprint] of a picked file, reading only the three sampled spans from disk.
+Future<int> chatFileFingerprint(ChatPickedFile f) async {
+  final s = _chatFingerprintSpans(f.size);
+  return _chatFingerprint(f.size, [for (final r in s) await f.readRange(r.$1, r.$2)]);
+}
+
+const _chatFingerprintSample = 64 * 1024;
+
+List<(int, int)> _chatFingerprintSpans(int len) {
+  const n = _chatFingerprintSample;
+  final mid = len ~/ 2;
+  return [
+    (0, n < len ? n : len),
+    (mid, mid + n < len ? mid + n : len),
+    (len > n ? len - n : 0, len),
+  ];
+}
+
+int _chatFingerprint(int len, List<Uint8List> parts) {
+  var h = 0x811c9dc5 ^ len;
+  for (final p in parts) {
+    for (final x in p) {
+      h = ((h ^ x) * 0x01000193) & 0x7fffffff;
+    }
+  }
+  return h;
 }

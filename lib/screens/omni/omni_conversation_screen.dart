@@ -1130,7 +1130,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
   }
 
   /// Upload to File Manager (progress on the bubble), then send with its `file_id`.
-  Future<Map<String, dynamic>> _uploadAndSend(String cid, ({Uint8List bytes, String name}) f) async {
+  Future<Map<String, dynamic>> _uploadAndSend(String cid, ChatPickedFile f) async {
     var shown = -1;
     final fileId = await _api.uploadOmniFile(
       MultipartFile.fromBytes(f.bytes, filename: f.name),
@@ -1217,7 +1217,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, fileId: fm));
     } else if (body is Map) {
       await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, content: '${body['content']}', replyToId: body['reply']?.toString()));
-    } else if (file is ({Uint8List bytes, String name})) {
+    } else if (file is ChatPickedFile) {
       await _deliver(cid, () => _uploadAndSend(cid, file));
     } else if (sticker is List && sticker.length == 2) {
       await _deliver(cid, () => _api.sendOmniMessage(widget.conversationId, stickerPackageId: '${sticker[0]}', stickerId: '${sticker[1]}'));
@@ -1876,7 +1876,7 @@ class _OmniConversationScreenState extends State<OmniConversationScreen> with Re
       ],
       onSend: _sendText,
       onFiles: _sendFiles,
-      onVoice: (file, _) => _sendFiles([(bytes: file.bytes, name: file.name.endsWith('.m4a') ? file.name : '${file.name}.m4a')]),
+      onVoice: (file, _) => _sendFiles([ChatPickedFile(bytes: file.bytes, path: file.path, name: file.name.endsWith('.m4a') ? file.name : '${file.name}.m4a')]),
     );
   }
 

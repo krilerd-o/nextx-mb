@@ -185,6 +185,7 @@ Future<void> onForegroundPush(
   required bool hasNotification,
   bool? ios,
   String? currentBusinessId,
+  String? currentUserId,
   bool aiEnabled = true,
   Future<void> Function()? show,
 }) async {
@@ -192,7 +193,7 @@ Future<void> onForegroundPush(
   if (isCallPush(data)) return;
   // Business switched AI off: the server stops AI pushes; one already in flight is dropped here too.
   if (!aiEnabled && notifCategory(data) == 'ai') return;
-  UnreadNotifications.instance.onPush(data, currentBusinessId: currentBusinessId);
+  UnreadNotifications.instance.onPush(data, currentBusinessId: currentBusinessId, currentUserId: currentUserId);
   if (isPushForOpenChat(data)) return;
   final isIos = ios ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
   if (shouldShowLocalForeground(ios: isIos, hasNotification: hasNotification)) await show?.call();
@@ -242,6 +243,7 @@ Future<void> _initFirebasePush() async {
         Map<String, dynamic>.from(message.data),
         hasNotification: message.notification != null,
         currentBusinessId: DevicePushService.instance._boundConfig?.session.businessId,
+        currentUserId: DevicePushService.instance._boundConfig?.session.userId,
         aiEnabled: DevicePushService.instance._boundConfig?.session.aiEnabled ?? true,
         show: () => _showForegroundNotification(message),
       );

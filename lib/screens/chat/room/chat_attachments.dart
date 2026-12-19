@@ -9,12 +9,15 @@ import 'package:video_player/video_player.dart';
 
 import '../../../core/app_config.dart';
 import '../../../core/chat_format.dart';
+import '../../../core/chat_upload_plan.dart' show uniqueChatAttachments;
 import '../../../core/i18n.dart';
 import '../../../widgets/nx_attachments.dart' show NxImageCaption, openNxImageViewer;
+import '../../../widgets/nx_file_type_icon.dart';
 import '../../../widgets/nx_icons.dart';
 import '../../../widgets/nx_markdown.dart' show NxCodeBlock;
 import '../../../widgets/nx_media.dart';
 import 'chat_file_viewer.dart';
+import 'chat_press_menus.dart';
 import 'chat_rich.dart' show ChatLinkCard;
 
 /// Attachments of one message: images as a grid, then videos, voice messages and files.
@@ -30,8 +33,9 @@ class ChatAttachments extends StatelessWidget {
   Widget build(BuildContext context) {
     final api = context.read<AppConfig>().apiClient;
     String kindOf(Map<String, dynamic> a) => chatAttachmentKind(a['mime_type']?.toString(), a['file_name']?.toString());
-    final images = attachments.where((a) => kindOf(a) == 'image').toList();
-    final others = attachments.where((a) => kindOf(a) != 'image').toList();
+    final all = uniqueChatAttachments(attachments);
+    final images = all.where((a) => kindOf(a) == 'image').toList();
+    final others = all.where((a) => kindOf(a) != 'image').toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -61,7 +65,9 @@ class ChatAttachments extends StatelessWidget {
   }
 }
 
-/// 1 image large, 2 side by side, 3+ in a 2-column grid ("+N" on the 4th).
+/// Square (1:1) picture tiles: 1 large, 2 side by side, 3+ in a 2×2 grid ("+N" on the 4th).
+/// Tiles load the server's small JPEG preview (`thumb_path`) first, so a phone does not pull
+/// 3–10 MB originals for a 118 px square; the viewer opens the original.
 class ChatImageGrid extends StatelessWidget {
   const ChatImageGrid({super.key, required this.images, this.caption});
   final List<Map<String, dynamic>> images;
@@ -70,18 +76,35 @@ class ChatImageGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final api = context.read<AppConfig>().apiClient;
-    final urls = [for (final a in images) api.chatFileUrl(a['file_path']?.toString())];
+    String thumb(Map<String, dynamic> a) => a['thumb_path']?.toString() ?? '';
+    // HEIC / TIFF / BMP may not decode on the phone: view the server preview of those
+    final urls = [
+      for (final a in images)
+        thumb(a).isNotEmpty && !chatImageDecodable(a['file_name']?.toString() ?? '') ? api.chatFileUrl(thumb(a)) : api.chatFileUrl(a['file_path']?.toString()),
+    ];
     final names = [for (final a in images) a['file_name']?.toString() ?? ''];
+    List<String> tileUrls(Map<String, dynamic> a) => [
+          if (thumb(a).isNotEmpty) ...api.chatFileUrls(thumb(a)),
+          ...api.chatFileUrls(a['file_path']?.toString()),
+        ];
     Widget tile(int i, {double? w, double? h, int extra = 0}) => GestureDetector(
           key: ValueKey('chat-img-$i'),
           onTap: () => openNxImageViewer(context, urls, i, names: names, caption: caption),
+          // long press: view / save / share / copy link / browser (the web's right-click menu)
+          onLongPress: () => showChatMediaMenu(
+            context,
+            url: api.chatFileUrl(images[i]['file_path']?.toString()),
+            name: names[i],
+            video: false,
+            onView: () => openNxImageViewer(context, urls, i, names: names, caption: caption),
+          ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: SizedBox(
               width: w,
               height: h,
               child: Stack(fit: StackFit.expand, children: [
-                ChatNetworkImage(urls: api.chatFileUrls(images[i]['file_path']?.toString())),
+                ChatNetworkImage(urls: tileUrls(images[i]), decodeWidth: (w ?? 240) >= 200 ? 720 : 400),
                 if (extra > 0)
                   Container(
                     color: Colors.black45,
@@ -95,20 +118,19 @@ class ChatImageGrid extends StatelessWidget {
     if (images.length == 1) {
       return Padding(
         padding: const EdgeInsets.only(top: 4),
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 240, maxHeight: 260), child: tile(0)),
+        child: tile(0, w: 220, h: 220),
       );
     }
-    // Mosaic: 2 side by side, 3 = one tall + two stacked, 4+ = 2×2 with "+N".
+    // Squares: 2 side by side, 3 = two + one, 4+ = 2×2 with "+N".
     const gap = 3.0, w = 118.0;
     Widget body;
     if (images.length == 2) {
-      body = Row(mainAxisSize: MainAxisSize.min, children: [tile(0, w: w, h: 160), const SizedBox(width: gap), tile(1, w: w, h: 160)]);
+      body = Row(mainAxisSize: MainAxisSize.min, children: [tile(0, w: w, h: w), const SizedBox(width: gap), tile(1, w: w, h: w)]);
     } else if (images.length == 3) {
-      body = Row(mainAxisSize: MainAxisSize.min, children: [
-        tile(0, w: w, h: 2 * w + gap),
-        const SizedBox(width: gap),
-        Column(mainAxisSize: MainAxisSize.min, children: [tile(1, w: w, h: w), const SizedBox(height: gap), tile(2, w: w, h: w)]),
-      ]);
+      body = SizedBox(
+        width: w * 2 + gap,
+        child: Wrap(spacing: gap, runSpacing: gap, children: [for (var i = 0; i < 3; i++) tile(i, w: w, h: w)]),
+      );
     } else {
       body = SizedBox(
         width: w * 2 + gap,
@@ -152,6 +174,7 @@ class ChatVideoCard extends StatelessWidget {
         child: InkWell(
           key: ValueKey('chat-video-$url'),
           onTap: () => openNxVideoPlayer(context, url, name: n),
+          onLongPress: () => showChatMediaMenu(context, url: url, name: n, video: true, onView: () => openNxVideoPlayer(context, url, name: n)),
           child: AspectRatio(
             aspectRatio: aspect,
             child: Stack(fit: StackFit.expand, children: [
@@ -208,9 +231,12 @@ class ChatVideoCard extends StatelessWidget {
 
 /// Tries each URL in turn until one loads (static /uploads first, then /api/chat/upload).
 class ChatNetworkImage extends StatefulWidget {
-  const ChatNetworkImage({super.key, required this.urls, this.fit = BoxFit.cover});
+  const ChatNetworkImage({super.key, required this.urls, this.fit = BoxFit.cover, this.decodeWidth = 720});
   final List<String> urls;
   final BoxFit fit;
+
+  /// Pixels wide the picture is decoded at (a tile needs far fewer than the original has).
+  final int decodeWidth;
 
   /// Screenshot tests: serve local images instead of the network.
   @visibleForTesting
@@ -230,10 +256,19 @@ class _ChatNetworkImageState extends State<ChatNetworkImage> {
     }
     final debug = ChatNetworkImage.debugImage;
     if (debug != null) return Image(image: debug(widget.urls[_i]), fit: widget.fit);
+    final bg = Theme.of(context).colorScheme.surfaceContainerHighest;
     return Image(
-      image: ResizeImage(CachedNetworkImageProvider(widget.urls[_i]), width: 720, policy: ResizeImagePolicy.fit),
+      image: ResizeImage(CachedNetworkImageProvider(widget.urls[_i]), width: widget.decodeWidth, policy: ResizeImagePolicy.fit),
       key: ValueKey(widget.urls[_i]),
       fit: widget.fit,
+      gaplessPlayback: true,
+      // a soft grey box while loading, then a short fade (no blank hole, no jump)
+      frameBuilder: (_, child, frame, sync) => sync
+          ? child
+          : Stack(fit: StackFit.passthrough, children: [
+              ColoredBox(color: bg),
+              AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 180), child: child),
+            ]),
       errorBuilder: (_, _, _) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) setState(() => _i++);
@@ -392,15 +427,6 @@ class _ChatVoicePlayerState extends State<ChatVoicePlayer> {
   }
 }
 
-IconData _fileIcon(String name, String mime) {
-  final ext = name.split('.').last.toLowerCase();
-  if (mime.contains('pdf') || ext == 'pdf') return NxI.filePdf;
-  if (mime.contains('sheet') || const ['xls', 'xlsx', 'csv'].contains(ext)) return NxI.fileXls;
-  if (mime.contains('word') || const ['doc', 'docx'].contains(ext)) return NxI.fileDoc;
-  if (const ['zip', 'rar', '7z'].contains(ext)) return NxI.fileZip;
-  return NxI.file;
-}
-
 String _size(dynamic raw) {
   final n = num.tryParse('${raw ?? ''}') ?? 0;
   if (n <= 0) return '';
@@ -433,23 +459,20 @@ class ChatFileCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (code != null)
-              Container(
-                key: const ValueKey('chat-code-file'),
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: code.$2, borderRadius: BorderRadius.circular(8)),
-                child: Text(code.$1, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
-              )
-            else
-              Icon(_fileIcon(name, attachment['mime_type']?.toString() ?? ''), color: fg, size: 26),
+            NxFileTypeIcon(
+              key: code != null ? const ValueKey('chat-code-file') : ValueKey('chat-file-icon-${nxFileType(name, attachment['mime_type']?.toString())}'),
+              name: name,
+              mime: attachment['mime_type']?.toString(),
+              size: 38,
+            ),
             const SizedBox(width: 8),
             Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 13)),
-                if (_size(attachment['file_size']).isNotEmpty)
-                  Text(_size(attachment['file_size']), style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 11)),
+                Text(
+                  [nxFileTypeLabel(name, attachment['mime_type']?.toString(), thai: !L10n.isEn), _size(attachment['file_size'])].where((x) => x.isNotEmpty).join(' · '),
+                  style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 11),
+                ),
               ]),
             ),
             const SizedBox(width: 8),

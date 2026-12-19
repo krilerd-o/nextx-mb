@@ -72,8 +72,11 @@ List<Map<String, dynamic>> chatReactions(Map<String, dynamic> m) {
   return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
 }
 
+/// A message I wrote myself. Webhook / API bots post under their creator's
+/// account (`user_id` = me, `app` set): those are not mine — they count as
+/// unread, sit on the left with the bot's name and can't be edited as mine.
 bool isOwnChatMessage(Map<String, dynamic> m, String? myUserId) =>
-    myUserId != null && myUserId.isNotEmpty && m['user_id']?.toString() == myUserId;
+    myUserId != null && myUserId.isNotEmpty && m['user_id']?.toString() == myUserId && m['app'] is! Map;
 
 /// A reply arrived in a thread I am not looking at: bump its root's reply count,
 /// last-reply time and participants, and — when I follow the thread (I wrote the

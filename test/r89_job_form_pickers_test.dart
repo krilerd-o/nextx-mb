@@ -32,6 +32,11 @@ Future<DocFormHarness> openJob(WidgetTester tester, {DocFormMode mode = DocFormM
   installJobFakeServer(h.adapter);
   await h.tap(const ValueKey('open'));
   await h.settle();
+  // Two layouts open → the create form first asks which document; keep the default.
+  if (mode == DocFormMode.create && find.byKey(const ValueKey('joblayout-template1')).evaluate().isNotEmpty) {
+    await h.tap(const ValueKey('joblayout-template1'));
+    await h.settle();
+  }
   return h;
 }
 

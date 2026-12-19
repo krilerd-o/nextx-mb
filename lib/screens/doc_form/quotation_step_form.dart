@@ -96,6 +96,10 @@ class QuotationStepFormState extends State<QuotationStepForm> {
   bool _dirtySinceSave = false;
   String? _busy;
   String? _templateNotice;
+  bool _resumedDraft = false;
+
+  /// Rebuilds the condition / header text fields after a structural change.
+  int _partsRev = 0;
   int _revNo = 1;
   bool _locked = false;
   String? _lockReason;
@@ -187,6 +191,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
           _revNo = nextRevisionNo(row, chain);
           _templateNotice = _noticeFor(row, values);
       }
+      if (_mode != DocFormMode.create) lines = applyCalcViewToLines(lines, documentOptionsOf(values['document_options'])['calc_view']);
       if ('${row['_shared_permission'] ?? ''}' == 'read_only') {
         _locked = true;
         _lockReason = 'คุณมีสิทธิ์ดูอย่างเดียวสำหรับใบเสนอราคานี้';
@@ -227,6 +232,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
       _baseline = _snapshot();
       _draftKey = DocFormDraftStore.key(businessId: session.businessId, module: 'quotation', record: _recordKey);
       await _offerDraft();
+      if (_mode == DocFormMode.create && !_resumedDraft && isBlankValue(widget.initialValues?['template_key']) && mounted) await _askLayout();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -305,6 +311,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
     final resume = await askResumeDraft(context, savedAt: d.savedAt, what: tr('ใบเสนอราคานี้'));
     if (!mounted) return;
     if (resume == true) {
+      _resumedDraft = true;
       setState(() {
         _values
           ..clear()
@@ -408,7 +415,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
     final core = kCoreFieldStep['quotation']!;
     for (final e in core.entries) {
       final name = e.key;
-      if (!_schema.editable(name)) continue;
+      if (!_schema.editable(name) || _schema.foreign.contains(name)) continue;
       if (_schema.requires(name) && isBlankValue(_values[name])) out[e.value][name] = 'จำเป็นต้องกรอก';
     }
     if (isBlankValue(_values['customer_name']) && isBlankValue(_values['related_account_id']) && isBlankValue(_values['title_th'])) {
@@ -489,7 +496,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
   // ────────────────────────────────────────────────────────────── payload
 
   static const _textCols = ['sample_text', 'terms_conditions', 'quote_termcondition', 'qline_remark_before', 'qline_remark_after'];
-  static const _idCols = {'related_account_id', 'related_contact_id', 'related_lead_id', 'smownerid', 'template_id', 'related_deal_id'};
+  static const _idCols = {'related_account_id', 'related_contact_id', 'related_lead_id', 'smownerid', 'template_id', 'related_deal_id', 'authorized_user_id'};
 
   Object? _wire(String name, Object? v) {
     var u = unwrapFieldValue(v);
@@ -506,20 +513,20 @@ class QuotationStepFormState extends State<QuotationStepForm> {
       for (final e in _values.entries) {
         if (e.key.startsWith('_') || e.key == 'revision_note') continue;
         if (isNotAskedField('quotation', e.key) && !const {'related_deal_id', 'notes', 'terms', 'description', 'currency', 'sample_text', 'qline_remark_before', 'qline_remark_after'}.contains(e.key)) continue;
-        if (_schema.hides(e.key) || _schema.locks(e.key)) continue;
+        if (_schema.hides(e.key) || _schema.locks(e.key) || _schema.foreign.contains(e.key)) continue;
         final w = _wire(e.key, e.value);
         if (w == null || w is Map || w is List) continue;
         out[e.key] = w;
       }
     }
     for (final name in kCoreFieldStep['quotation']!.keys) {
-      if (!_schema.editable(name) || !_values.containsKey(name)) continue;
+      if (!_schema.editable(name) || !_values.containsKey(name) || _schema.foreign.contains(name)) continue;
       final w = _wire(name, _values[name]);
       if (w == null && _mode != DocFormMode.edit) continue;
       out[name] = w;
     }
     for (final c in _textCols) {
-      if (_values.containsKey(c) && _schema.editable(c)) out[c] = _values[c] ?? '';
+      if (_values.containsKey(c) && _schema.editable(c) && !_schema.foreign.contains(c)) out[c] = _values[c] ?? '';
     }
     out.addAll(collectEntityPayload([for (final e in _schema.extra) e.field], _values, currentRow: _source, module: 'quotation'));
     final ht = '${_values['header_discount_type'] ?? 'none'}';
@@ -532,7 +539,12 @@ class QuotationStepFormState extends State<QuotationStepForm> {
     out['template_key'] = normLayout(_values['template_key']);
     out['template_id'] = _wire('template_id', _values['template_id']);
     final opts = _values['document_options'];
-    out['document_options'] = opts is Map ? Map<String, dynamic>.from(opts) : <String, dynamic>{};
+    final docOpts = opts is Map ? Map<String, dynamic>.from(opts) : <String, dynamic>{};
+    // Template-2: calc table view + section totals, as indexes of the saved lines (web buildCalcView).
+    if (out['template_key'] == 'template2') docOpts['calc_view'] = buildCalcView(calcViewModeOf(docOpts), _lines, isBlank: isBlankQuotationLine);
+    out['document_options'] = docOpts;
+    // Per-document header (Template-2 "หัวเอกสาร") — kept on edit / copy / revise.
+    if (_values.containsKey('header_json') && !_schema.hides('header_json')) out['header_json'] = headerJsonPayload(_values['header_json']);
     dualWriteSalesText(out);
     for (final k in const ['subtotal', 'discount_total', 'tax_total', 'grand_total', 'quotation_status', 'offer_status', 'quotation_no']) {
       out.remove(k);
@@ -666,6 +678,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_loading) _schema.foreign = foreignTemplateFields(_ctx, 'quotation', normLayout(_values['template_key']));
     final missing = _loading ? const <Map<String, String>>[] : _missing;
     // Warn on a step only once it matters: left behind, checked, or (edit /
     // copy / revise) a prefilled step other than the current one.
@@ -1132,6 +1145,29 @@ class QuotationStepFormState extends State<QuotationStepForm> {
     _touched();
   }
 
+  /// A remark row (web line type "หมายเหตุ"): text only, no quantity / price.
+  void _addRemarkLine() {
+    setState(() => _lines.add(_newLine(remarkQuotationLine())));
+    _touched();
+  }
+
+  bool get _isT2 => normLayout(_values['template_key']) == 'template2';
+  String get _calcMode => calcViewModeOf(_values['document_options']);
+
+  /// Template-2 "แบบสัดส่วน": a section total after line [i] (with an optional title).
+  Future<void> _toggleSection(int i) async {
+    final l = _lines[i];
+    if (l['_sec_break'] == true) {
+      setState(() => _lines[i] = Map<String, dynamic>.from(l)..remove('_sec_break')..remove('_sec_label'));
+      _touched();
+      return;
+    }
+    final label = await _askSectionLabel();
+    if (!mounted || label == null) return;
+    setState(() => _lines[i] = {...l, '_sec_break': true, if (label.trim().isNotEmpty) '_sec_label': label.trim()});
+    _touched();
+  }
+
   void _setLine(int i, Map<String, dynamic> patch) {
     setState(() => _lines[i] = {..._lines[i], ...patch});
     _touched();
@@ -1176,6 +1212,13 @@ class QuotationStepFormState extends State<QuotationStepForm> {
           if (i < _lines.length - 1)
             ListTile(key: const ValueKey('qline-menu-down'), leading: const Icon(NxI.caretDown), title: Text(tr('ย้ายลง')), onTap: () => Navigator.pop(ctx, 'down')),
           ListTile(key: const ValueKey('qline-menu-copy'), leading: const Icon(NxI.copySimple), title: Text(tr('ทำซ้ำรายการนี้')), onTap: () => Navigator.pop(ctx, 'copy')),
+          if (_isT2 && _calcMode == 'section')
+            ListTile(
+              key: const ValueKey('qline-menu-section'),
+              leading: const Icon(NxI.listNumbers),
+              title: Text(tr(_lines[i]['_sec_break'] == true ? 'เอาชุดสรุปหลังแถวนี้ออก' : 'สรุปยอดเป็นชุดหลังแถวนี้')),
+              onTap: () => Navigator.pop(ctx, 'section'),
+            ),
           ListTile(
             key: const ValueKey('qline-menu-remove'),
             leading: const Icon(NxI.trash, color: kNxDangerRed),
@@ -1196,6 +1239,8 @@ class QuotationStepFormState extends State<QuotationStepForm> {
         _touched();
       case 'remove':
         if (await _confirmRemove(i) && mounted) _removeLine(i);
+      case 'section':
+        await _toggleSection(i);
     }
   }
 
@@ -1286,12 +1331,20 @@ class QuotationStepFormState extends State<QuotationStepForm> {
           if (!_locked)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const ValueKey('qt-add-text-line'),
-                onPressed: _addFreeLine,
-                icon: const Icon(NxI.plus, size: 18),
-                label: Text(tr('เพิ่มบรรทัดพิมพ์เอง')),
-              ),
+              child: Wrap(spacing: 4, children: [
+                TextButton.icon(
+                  key: const ValueKey('qt-add-text-line'),
+                  onPressed: _addFreeLine,
+                  icon: const Icon(NxI.plus, size: 18),
+                  label: Text(tr('เพิ่มบรรทัดพิมพ์เอง')),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('qt-add-remark-line'),
+                  onPressed: _addRemarkLine,
+                  icon: const Icon(NxI.note, size: 18),
+                  label: Text(tr('เพิ่มหมายเหตุ')),
+                ),
+              ]),
             ),
           if (diff != null && diff.removed.isNotEmpty)
             DocBanner(
@@ -1350,6 +1403,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
       _ => null,
     };
     final kind = '${l['line_type'] ?? 'text'}';
+    final remark = kind == 'remark';
     final fromCatalog = !isBlankValue(l['product_id']) || !isBlankValue(l['service_id']);
     final kindColor = kind == 'product' ? const Color(0xFF6366F1) : kind == 'service' ? const Color(0xFFDB2777) : cs.onSurfaceVariant;
     final qty = qNum(l['quantity']);
@@ -1380,7 +1434,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(color: kindColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
             child: Text(
-              '${i + 1} · ${tr(kind == 'product' ? 'สินค้า' : kind == 'service' ? 'บริการ' : 'พิมพ์เอง')}',
+              '${i + 1} · ${tr(kind == 'product' ? 'สินค้า' : kind == 'service' ? 'บริการ' : remark ? 'หมายเหตุ' : 'พิมพ์เอง')}',
               style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700, color: kind == 'text' ? null : kindColor),
             ),
           ),
@@ -1399,7 +1453,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
               alignment: Alignment.centerRight,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text('฿${formatMoney(amounts.afterDisc)}', key: ValueKey('qline-$i-amount'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900)),
+                child: remark ? const SizedBox.shrink() : Text('฿${formatMoney(amounts.afterDisc)}', key: ValueKey('qline-$i-amount'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900)),
               ),
             ),
           ),
@@ -1448,8 +1502,8 @@ class QuotationStepFormState extends State<QuotationStepForm> {
             _anchors.wrap(
               'qline-$i-desc',
               NxFormField(
-                uiType: FieldUiType.text,
-                label: 'ชื่อรายการ',
+                uiType: remark ? FieldUiType.longText : FieldUiType.text,
+                label: remark ? 'ข้อความหมายเหตุ' : 'ชื่อรายการ',
                 name: 'qline-$i-desc',
                 value: l['description'],
                 required: true,
@@ -1463,6 +1517,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
                 padding: const EdgeInsets.only(top: 6, left: 4),
                 child: Text(meta, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ),
+            if (!remark) ...[
             const SizedBox(height: 12),
             Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
               Expanded(
@@ -1528,6 +1583,20 @@ class QuotationStepFormState extends State<QuotationStepForm> {
                   '${docQtyText(l['quantity'])} × ฿${formatMoney(qNum(l['unit_price']))} = ฿${formatMoney(amounts.gross)} · ${tr('ลด')} ฿${formatMoney(amounts.gross - amounts.afterDisc)}',
                   key: ValueKey('qline-$i-math'),
                   style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+            ],
+            if (l['_sec_break'] == true && _isT2)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Chip(
+                    key: ValueKey('qline-$i-section'),
+                    avatar: const Icon(NxI.listNumbers, size: 16),
+                    label: Text('${tr('สรุปยอดชุดหลังแถวนี้')}${'${l['_sec_label'] ?? ''}'.isEmpty ? '' : ' · ${l['_sec_label']}'}'),
+                    visualDensity: VisualDensity.compact,
+                  ),
                 ),
               ),
           ]),
@@ -1617,7 +1686,6 @@ class QuotationStepFormState extends State<QuotationStepForm> {
     final cs = theme.colorScheme;
     final quote = parseYmd(_values['quote_date']) ?? thaiNow();
     final until = parseYmd(_values['valid_until']);
-    final templates = templatesOf(_ctx);
     final layouts = layoutChoices(allowedLayoutsOf(_ctx), _values['template_key'], _mode);
     final layout = normLayout(_values['template_key']);
     final tplHidden = _schema.hides('template_key') || _schema.hides('template_id');
@@ -1706,9 +1774,9 @@ class QuotationStepFormState extends State<QuotationStepForm> {
               for (final k in layouts)
                 ChoiceChip(
                   key: ValueKey('qt-layout-$k'),
-                  label: Text(quotationLayoutLabel(k, th: !L10n.isEn)),
+                  label: Text(layoutTitle(_ctx, 'quotation', k, en: L10n.isEn)),
                   selected: layout == k,
-                  onSelected: _locked || layouts.length < 2 ? null : (_) => _patch({'template_key': k, 'template_id': defaultTemplateOfLayout(templates, k)}),
+                  onSelected: _locked || layouts.length < 2 ? null : (_) => _applyLayout(k),
                 ),
             ]),
             const SizedBox(height: 12),
@@ -1722,15 +1790,299 @@ class QuotationStepFormState extends State<QuotationStepForm> {
             ),
           ]),
         ),
+      if (!tplHidden) _templateParts(miss),
       DocSectionCard(
         title: 'เงื่อนไขและท้ายเอกสาร',
         subtitle: 'แสดงบนใบเสนอราคา — จัดตัวหนา / รายการได้',
         icon: NxI.note,
         color: const Color(0xFFF59E0B),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _field('delivery_terms', FieldUiType.text, 'กำหนดส่งของ', hint: 'เช่น 30 วันหลังได้รับ PO', miss: miss, fixedLabel: true),
+          _field('warranty_months', FieldUiType.number, 'รับประกัน (เดือน)', miss: miss, fixedLabel: true),
+          _field('payment_details', FieldUiType.longText, 'การชำระเงิน', hint: 'เช่น เครดิต 30 วัน', miss: miss, fixedLabel: true),
           _field('terms_conditions', FieldUiType.richText, 'เงื่อนไข', hint: 'เช่น ยืนราคา 30 วัน · ชำระภายใน 30 วันหลังส่งของ', miss: miss, fixedLabel: true),
           _field('quote_termcondition', FieldUiType.richText, 'ท้ายเอกสาร', hint: 'ข้อความท้ายใบเสนอราคา เช่น ขอบคุณที่ไว้วางใจ', miss: miss, fixedLabel: true, gap: 0),
         ]),
+      ),
+    ];
+  }
+
+  // ───────────────────────────────────────── layout picker + template parts
+
+  /// The "which document?" sheet on create (skipped with a single layout).
+  Future<void> _askLayout() async {
+    final choices = pickerLayouts(_ctx, docType: 'quotation');
+    if (choices.length <= 1) {
+      // One layout → use it without asking.
+      if (choices.length == 1 && normLayout(_values['template_key']) != choices.first) {
+        _applyLayout(choices.first);
+        _baseline = _snapshot();
+      }
+      return;
+    }
+    final en = L10n.isEn;
+    final v = await showDocOptionPicker(
+      context,
+      title: 'เลือกรูปแบบเอกสาร',
+      keyPrefix: 'qtlayout',
+      selected: normLayout(_values['template_key']),
+      options: [for (final k in choices) DocOption(k, layoutTitle(_ctx, 'quotation', k, en: en), subtitle: layoutHint(_ctx, 'quotation', k, en: en), icon: NxI.fileText)],
+    );
+    if (v == null || !mounted) return;
+    _applyLayout(v);
+    _baseline = _snapshot();
+  }
+
+  void _applyLayout(String k) {
+    final layout = normLayout(k);
+    _patch({'template_key': layout, 'template_id': defaultTemplateOfLayout(templatesOf(_ctx), layout)});
+  }
+
+  Future<String?> _askSectionLabel() {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('ชื่อชุดสรุป (ไม่บังคับ)')),
+        content: TextField(
+          key: const ValueKey('qt-section-label'),
+          controller: c,
+          autofocus: true,
+          decoration: InputDecoration(hintText: tr('เช่น งานระบบไฟฟ้า')),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ยกเลิก'))),
+          FilledButton(key: const ValueKey('qt-section-ok'), onPressed: () => Navigator.pop(ctx, c.text), child: Text(tr('ตกลง'))),
+        ],
+      ),
+    );
+  }
+
+  Map<String, dynamic> get _docOpts => documentOptionsOf(_values['document_options']);
+
+  void _setDocOpt(String key, Object? value, {bool rebuild = false}) {
+    final o = _docOpts;
+    if (value == null) {
+      o.remove(key);
+    } else {
+      o[key] = value;
+    }
+    setState(() {
+      _values['document_options'] = o;
+      if (rebuild) _partsRev++;
+    });
+    _touched();
+  }
+
+  /// A small text box that keeps its own text (rebuilt only when [_partsRev] moves).
+  Widget _miniText(String key, String label, Object? value, ValueChanged<String> onChanged, {int maxLines = 1, String? hint}) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TextFormField(
+          key: ValueKey('$key#$_partsRev'),
+          initialValue: '${value ?? ''}',
+          readOnly: _locked,
+          minLines: 1,
+          maxLines: maxLines,
+          decoration: InputDecoration(labelText: tr(label), hintText: hint == null ? null : tr(hint), isDense: true, border: const OutlineInputBorder()),
+          onChanged: onChanged,
+        ),
+      );
+
+  List<Map<String, dynamic>> get _userOptions => [
+        if (_ctx['users'] is List)
+          for (final u in _ctx['users'] as List)
+            if (u is Map && '${u['id'] ?? ''}'.isNotEmpty) {'id': '${u['id']}', 'label': '${u['label'] ?? u['name'] ?? u['user_name'] ?? u['id']}'},
+      ];
+
+  /// Per-template parts: T1 intro / notes before the items; T2 project, installation,
+  /// signers, customer signature, conditions + payment, calc table, header.
+  Widget _templateParts(Map<String, String> miss) {
+    final layout = normLayout(_values['template_key']);
+    final t2 = layout == 'template2';
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return DocSectionCard(
+      key: ValueKey('qt-template-parts-$layout'),
+      title: t2 ? 'ส่วนของ Template-2' : 'ส่วนของ Template-1',
+      subtitle: layoutHint(_ctx, 'quotation', layout, en: L10n.isEn),
+      icon: NxI.fileText,
+      color: const Color(0xFF0EA5E9),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: t2 ? _t2Parts(miss, theme, cs) : _t1Parts(miss)),
+    );
+  }
+
+  List<Widget> _t1Parts(Map<String, String> miss) => [
+        _field('sample_text', FieldUiType.richText, 'คำนำ (ก่อนตารางรายการ)', hint: 'เช่น บริษัทฯ ยินดีเสนอราคาสินค้าดังนี้', miss: miss, fixedLabel: true),
+        _field('qline_remark_before', FieldUiType.richText, 'หมายเหตุก่อนรายการ', miss: miss, fixedLabel: true),
+        _field('qline_remark_after', FieldUiType.richText, 'หมายเหตุหลังรายการ', miss: miss, fixedLabel: true, gap: 0),
+      ];
+
+  List<Widget> _t2Parts(Map<String, String> miss, ThemeData theme, ColorScheme cs) {
+    final opts = _docOpts;
+    final conds = conditionsOf(opts);
+    final items = [for (final x in conds['items'] as List) Map<String, dynamic>.from(x as Map)];
+    final pay = [for (final x in conds['payment'] as List) Map<String, dynamic>.from(x as Map)];
+    final tpls = conditionTemplatesOf(_ctx);
+    final signers = opts['signers'] is Map ? Map<String, dynamic>.from(opts['signers']) : <String, dynamic>{};
+    Map<String, dynamic> signer(String k) => signers[k] is Map ? Map<String, dynamic>.from(signers[k]) : <String, dynamic>{};
+    void setSigner(String k, String f, String v) {
+      final s = {...signers, k: {...signer(k), f: v}};
+      _setDocOpt('signers', s);
+    }
+
+    final cust = opts['customer_signer'] is Map ? Map<String, dynamic>.from(opts['customer_signer']) : <String, dynamic>{};
+    final customMode = cust['mode'] == 'custom';
+    final showCust = opts['show_customer_signature'] != false;
+    final header = headerJsonOf(_values['header_json']) ?? <String, dynamic>{};
+    final hLines = header['lines'] is Map ? Map<String, dynamic>.from(header['lines']) : <String, dynamic>{};
+    void setHeaderLine(String k, String v) {
+      final h = {...header, 'lines': {...hLines, k: v}};
+      setState(() => _values['header_json'] = h);
+      _touched();
+    }
+
+    void setConds({List<Map<String, dynamic>>? newItems, List<Map<String, dynamic>>? newPay, Object? templateId, bool rebuild = false}) {
+      _setDocOpt('conditions', {'template_id': templateId ?? conds['template_id'], 'items': newItems ?? items, 'payment': newPay ?? pay}, rebuild: rebuild);
+    }
+
+    Widget condList(String prefix, String title, List<Map<String, dynamic>> list, void Function(List<Map<String, dynamic>> l, {bool rebuild}) save) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(padding: const EdgeInsets.only(bottom: 6, top: 4), child: Text(tr(title), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
+            for (var i = 0; i < list.length; i++)
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Checkbox(
+                  key: ValueKey('$prefix-$i-on'),
+                  value: list[i]['on'] != false,
+                  onChanged: _locked ? null : (v) => save([for (var j = 0; j < list.length; j++) j == i ? {...list[j], 'on': v == true} : list[j]]),
+                ),
+                Expanded(
+                  child: _miniText('$prefix-$i-th', 'ข้อ ${i + 1}', list[i]['th'], (v) => save([for (var j = 0; j < list.length; j++) j == i ? {...list[j], 'th': v} : list[j]]), maxLines: 3),
+                ),
+                if (!_locked)
+                  IconButton(
+                    key: ValueKey('$prefix-$i-remove'),
+                    tooltip: tr('ลบข้อนี้'),
+                    icon: Icon(NxI.x, size: 18, color: cs.onSurfaceVariant),
+                    onPressed: () => save([for (var j = 0; j < list.length; j++) if (j != i) list[j]], rebuild: true),
+                  ),
+              ]),
+            if (!_locked && list.length < 12)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: ValueKey('$prefix-add'),
+                  onPressed: () => save([...list, {'th': '', 'en': '', 'on': true, '_new': true}], rebuild: true),
+                  icon: const Icon(NxI.plus, size: 18),
+                  label: Text(tr('เพิ่มข้อ')),
+                ),
+              ),
+          ],
+        );
+
+    return [
+      _field('project_name', FieldUiType.text, 'ชื่อโครงการ / เลขที่ PR', miss: miss, fixedLabel: true),
+      if (!_schema.hides('include_installation'))
+        SwitchListTile(
+          key: const ValueKey('qt-include-installation'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(tr('ราคารวมการติดตั้งและทดสอบ')),
+          value: '${unwrapFieldValue(_values['include_installation']) ?? 0}' == '1' || _values['include_installation'] == true,
+          onChanged: _locked || _schema.locks('include_installation') ? null : (v) => _set('include_installation', v ? 1 : 0),
+        ),
+      const Divider(height: 16),
+      if (tpls.length > 1 && !_locked)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final t in tpls)
+              ChoiceChip(
+                key: ValueKey('qt-cond-tpl-${t['id']}'),
+                label: Text('${t['name'] ?? t['id']}'),
+                selected: '${conds['template_id'] ?? ''}' == '${t['id']}',
+                onSelected: (_) => _setDocOpt('conditions', conditionsFromTemplate(t), rebuild: true),
+              ),
+          ]),
+        ),
+      condList('qt-cond', 'เงื่อนไข', items, (l, {bool rebuild = false}) => setConds(newItems: l, rebuild: rebuild)),
+      condList('qt-pay', 'การชำระเงิน (บรรทัดบนเอกสาร)', pay, (l, {bool rebuild = false}) => setConds(newPay: l, rebuild: rebuild)),
+      Text(tr('ใช้ตัวแปรได้: {validity_days} {delivery_terms} {warranty_months} {payment_details}'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      const Divider(height: 24),
+      Text(tr('ผู้ลงนาม'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 8),
+      _miniText('qt-signer-proposer-position', 'ตำแหน่งผู้เสนอราคา', signer('proposer')['position'], (v) => setSigner('proposer', 'position', v), hint: 'พนักงานขาย / Sales Representative'),
+      _field(
+        'authorized_user_id',
+        FieldUiType.picklist,
+        'ผู้มีอำนาจลงนาม',
+        options: [for (final u in _userOptions) NxPickOption(value: u['id'], label: u['label'])],
+        miss: miss,
+        fixedLabel: true,
+        gap: 10,
+      ),
+      _miniText('qt-signer-authorizer-position', 'ตำแหน่งผู้มีอำนาจลงนาม', signer('authorizer')['position'], (v) => setSigner('authorizer', 'position', v), hint: 'ผู้มีอำนาจลงนาม / Authorized Signatory'),
+      SwitchListTile(
+        key: const ValueKey('qt-show-customer-signature'),
+        contentPadding: EdgeInsets.zero,
+        title: Text(tr('แสดงช่องลายเซ็นลูกค้า')),
+        value: showCust,
+        onChanged: _locked ? null : (v) => _setDocOpt('show_customer_signature', v),
+      ),
+      if (showCust) ...[
+        SegmentedButton<String>(
+          key: const ValueKey('qt-customer-signer-mode'),
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(value: 'contact', label: Text(tr('ชื่อผู้ติดต่อ'))),
+            ButtonSegment(value: 'custom', label: Text(tr('พิมพ์ชื่อเอง'))),
+          ],
+          selected: {customMode ? 'custom' : 'contact'},
+          onSelectionChanged: _locked ? null : (s) => _setDocOpt('customer_signer', {...cust, 'mode': s.first, 'name': cust['name'] ?? ''}),
+        ),
+        const SizedBox(height: 10),
+        if (customMode) _miniText('qt-customer-signer-name', 'ชื่อผู้ลงนามฝั่งลูกค้า', cust['name'], (v) => _setDocOpt('customer_signer', {...cust, 'mode': 'custom', 'name': v}), hint: 'ว่าง = เว้นให้เขียนมือ'),
+      ],
+      const Divider(height: 24),
+      Text(tr('ตารางคำนวณบนเอกสาร'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 8),
+      SegmentedButton<String>(
+        key: const ValueKey('qt-calc-view'),
+        showSelectedIcon: false,
+        segments: [
+          ButtonSegment(value: 'document', label: Text(tr('แบบเอกสาร'), textAlign: TextAlign.center)),
+          ButtonSegment(value: 'full', label: Text(tr('ตารางเต็ม'), textAlign: TextAlign.center)),
+          ButtonSegment(value: 'section', label: Text(tr('แบบสัดส่วน'), textAlign: TextAlign.center)),
+        ],
+        selected: {_calcMode},
+        onSelectionChanged: _locked ? null : (s) => _setDocOpt('calc_view', {...?(opts['calc_view'] is Map ? Map<String, dynamic>.from(opts['calc_view']) : null), 'mode': s.first}),
+      ),
+      if (_calcMode == 'section')
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(tr('กดค้างที่รายการในขั้น "รายการ" เพื่อสรุปยอดเป็นชุด'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        ),
+      const Divider(height: 24),
+      Theme(
+        data: theme.copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: const ValueKey('qt-header-json'),
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: EdgeInsets.zero,
+          title: Text(tr('หัวเอกสารเฉพาะใบนี้'), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+          subtitle: Text(tr('ว่าง = ใช้ข้อมูลบริษัทจากเทมเพลต'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          children: [
+            for (final (k, label) in const [
+              ('name_th', 'ชื่อบริษัท (ไทย)'),
+              ('name_en', 'ชื่อบริษัท (อังกฤษ)'),
+              ('address', 'ที่อยู่'),
+              ('tel', 'โทรศัพท์'),
+              ('email', 'อีเมล'),
+              ('tax_id', 'เลขประจำตัวผู้เสียภาษี'),
+            ])
+              _miniText('qt-header-$k', label, hLines[k], (v) => setHeaderLine(k, v), maxLines: k == 'address' ? 3 : 1),
+          ],
+        ),
       ),
     ];
   }

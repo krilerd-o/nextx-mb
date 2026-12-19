@@ -308,13 +308,30 @@ void main() {
 
   testWidgets('call buttons appear only when calls are available', (tester) async {
     await _pump(tester, const ChatRoomScreen(room: {'id': 1, 'room_type': 'dm', 'display_name': '[QA] Second'}), _roomApi());
-    expect(find.byKey(const ValueKey('chat-call-voice')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('chat-room-more')));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.byKey(const ValueKey('chat-more-voiceCall')), findsNothing);
+    expect(find.byKey(const ValueKey('chat-more-info')), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const ValueKey('chat-more-info')))).pop();
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
     var called = '';
     ChatCallHooks.start = (ctx, room, {required video, userIds}) async => called = 'video=$video room=${room['id']}';
     addTearDown(() => ChatCallHooks.start = null);
     await _pump(tester, const ChatRoomScreen(room: {'id': 1, 'room_type': 'dm', 'display_name': '[QA] Second'}), _roomApi());
-    await tester.tap(find.byKey(const ValueKey('chat-call-video')));
-    await tester.pump();
+    expect(find.byKey(const ValueKey('chat-call-video')), findsNothing, reason: 'header keeps only search + more');
+    await tester.tap(find.byKey(const ValueKey('chat-room-more')));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.byKey(const ValueKey('chat-more-voiceCall')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('chat-more-videoCall')));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
     expect(called, 'video=true room=1');
   });
 }

@@ -31,7 +31,8 @@ void main() {
     List<String> ids(NxListQuery query) => [for (final e in all) if (calMatches(e, query, me: '1', now: now)) e.id];
 
     test('quick filters (all must match)', () {
-      expect(ids(q({CalF.quick: {'mine'}})), ['1', '4']);
+      // ของฉัน = responsible + participant (2: invited by user 2)
+      expect(ids(q({CalF.quick: {'mine'}})), ['1', '2', '4']);
       expect(ids(q({CalF.quick: {'invited'}})), ['2']);
       expect(ids(q({CalF.quick: {'today'}})), ['3']);
       expect(ids(q({CalF.quick: {'overdue'}})), ['1'], reason: 'Held counts as done, so not overdue');
@@ -90,8 +91,16 @@ void main() {
     });
     final config = AppConfig();
     config.debugOverrideSession(const SessionState(accessToken: 't', userId: '1', businessId: '1', menusLoaded: true, menuKeys: ['calendar']));
-    // Saved "no filters" → see everyone's events (first open defaults to "ของฉัน").
-    await (await SharedPreferences.getInstance()).setString('nx_cal_filter_${config.prefsScope}', '{}');
+    // Saved "ยังไม่เสร็จ" only (no "ของฉัน") for this business → everyone's open events.
+    await (await SharedPreferences.getInstance()).setString('nx_cal_filter_${config.businessScope}', '{"quick":["open"]}');
+    // Like the server: mine=1 → only what user 1 is responsible for / takes part in.
+    final everyone = List<Object?>.from((adapter.replies['GET /api/entity/activity'] as Map)['list'] as List);
+    adapter.onRequest = (o) {
+      if (o.path != '/api/entity/activity') return;
+      final mine = '${o.queryParameters['mine'] ?? ''}' == '1';
+      final list = mine ? everyone.where((r) => '${(r as Map)['smownerid']}' == '1').toList() : everyone;
+      adapter.replies['GET /api/entity/activity'] = {'list': list, 'total': list.length};
+    };
     config.apiClient.debugSetHttpAdapter(adapter);
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
@@ -102,7 +111,7 @@ void main() {
     }
     expect(find.text('[QA] ของคนอื่น'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('ตัวกรอง'));
+    await tester.tap(find.byTooltip('ตัวกรอง (1)'));
     await tester.pumpAndSettle();
     expect(find.text('แสดง 3 นัดหมาย'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('calf-quick-mine')));
@@ -126,11 +135,13 @@ void main() {
     expect(find.text('[QA] ของฉัน Meeting'), findsOneWidget);
     expect(find.text('[QA] ของฉัน Call'), findsNothing);
     expect(find.text('[QA] ของคนอื่น'), findsNothing);
-    expect(find.byTooltip('ตัวกรอง (2)'), findsOneWidget);
+    expect(find.byTooltip('ตัวกรอง (3)'), findsOneWidget);
 
     final prefs = await SharedPreferences.getInstance();
     final saved = calFilterFromJson(prefs.getString(prefs.getKeys().firstWhere((k) => k.startsWith('nx_cal_filter_'))));
-    expect(saved.values(CalF.quick), {'mine'});
+    expect(saved.values(CalF.quick), {'mine', 'open'});
+    // "ของฉัน" on → the server filtered (mine=1)
+    expect(adapter.calls.any((c) => c.path == '/api/entity/activity' && '${c.queryParameters['mine']}' == '1'), isTrue);
     expect(saved.has(CalF.not, CalF.type), isTrue);
   });
 }

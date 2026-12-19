@@ -6,11 +6,14 @@ import '../core/i18n.dart';
 /// Pill switch with a thumb that slides (and bounces a little) to the chosen
 /// option — theme, language and other small choices.
 class NxSlidingSegmented<T> extends StatelessWidget {
-  const NxSlidingSegmented({super.key, required this.value, required this.options, required this.onChanged, this.translate = true});
+  const NxSlidingSegmented({super.key, required this.value, required this.options, required this.onChanged, this.translate = true, this.iconOnlyBelow = 0});
   final T value;
   /// Off for language names, which always show in their own language.
   final bool translate;
   final List<(T, String, IconData?)> options;
+  /// When each option gets less than this width and every option has an
+  /// icon, show icons only (label becomes the tooltip). 0 = never.
+  final double iconOnlyBelow;
   final ValueChanged<T> onChanged;
 
   @override
@@ -29,6 +32,10 @@ class NxSlidingSegmented<T> extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, c) {
           final w = c.maxWidth / options.length;
+          // Narrow (e.g. the list pane of a tablet split view): labels would
+          // be cut to "หน้า…", so options with an icon show the icon alone
+          // and keep the label as a tooltip / screen-reader name.
+          final compact = w < iconOnlyBelow && options.every((o) => o.$3 != null);
           return Stack(
             children: [
               AnimatedPositioned(
@@ -62,7 +69,24 @@ class NxSlidingSegmented<T> extends StatelessWidget {
                           HapticFeedback.selectionClick();
                           onChanged(options[i].$1);
                         },
-                        child: Center(
+                        child: compact
+                            ? Tooltip(
+                                message: translate ? tr(options[i].$2) : options[i].$2,
+                                child: Semantics(
+                                  selected: i == index,
+                                  button: true,
+                                  label: translate ? tr(options[i].$2) : options[i].$2,
+                                  child: Center(
+                                    child: AnimatedScale(
+                                      scale: i == index ? 1.15 : 1,
+                                      duration: const Duration(milliseconds: 360),
+                                      curve: Curves.easeOutBack,
+                                      child: Icon(options[i].$3, size: 20, color: i == index ? cs.onPrimary : cs.onSurfaceVariant),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : Center(
                           child: AnimatedDefaultTextStyle(
                             duration: const Duration(milliseconds: 200),
                             style: (theme.textTheme.labelLarge ?? const TextStyle()).copyWith(

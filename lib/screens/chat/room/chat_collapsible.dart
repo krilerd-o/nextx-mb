@@ -4,10 +4,13 @@ import 'package:flutter/rendering.dart';
 import '../../../core/i18n.dart';
 import '../../../widgets/nx_icons.dart';
 
-/// Lines a long message shows before "Show more" (same as the web).
-const chatCollapseLines = 6;
+/// Messages up to this many lines always show in full (same as the web).
+const chatCollapseMaxLines = 12;
 
-/// A long message, Slack style: the first [lines] lines, faded out, then "แสดงเพิ่มเติม";
+/// A longer message folds to this many lines before "Show more" (same as the web).
+const chatCollapseLines = 8;
+
+/// A long message, Slack style: more than [maxLines] lines → the first [lines] lines, faded out, then "แสดงเพิ่มเติม";
 /// open, "แสดงน้อยลง" folds it back. Short messages render as they are (no button).
 ///
 /// The open / folded choice is kept in the page's [PageStorage] under [storageId], so
@@ -19,6 +22,7 @@ class ChatCollapsible extends StatefulWidget {
     required this.lineHeight,
     this.storageId,
     this.lines = chatCollapseLines,
+    this.maxLines = chatCollapseMaxLines,
     this.forceOpen = false,
     this.linkColor,
   });
@@ -29,6 +33,9 @@ class ChatCollapsible extends StatefulWidget {
   final double lineHeight;
   final String? storageId;
   final int lines;
+
+  /// Taller than this many lines → folded (12 lines or fewer show in full).
+  final int maxLines;
 
   /// The message someone jumped to shows in full.
   final bool forceOpen;
@@ -79,8 +86,8 @@ class _ChatCollapsibleState extends State<ChatCollapsible> {
     final folded = _long && !_open;
     Widget body = _FoldBox(
       maxHeight: maxH,
-      // one extra short line never gets a button for nothing
-      slack: widget.lineHeight * 0.5,
+      // ≤ maxLines show in full; half a line of slack so rounding never adds a button
+      threshold: widget.lineHeight * widget.maxLines + widget.lineHeight * 0.5,
       folded: !_open,
       onMeasured: _onMeasured,
       child: widget.child,
@@ -118,32 +125,32 @@ class _ChatCollapsibleState extends State<ChatCollapsible> {
   }
 }
 
-/// Lays its child out at full height, tells whether it is taller than [maxHeight] + [slack],
+/// Lays its child out at full height, tells whether it is taller than [threshold],
 /// and when [folded] takes only [maxHeight] (the rest clipped).
 class _FoldBox extends SingleChildRenderObjectWidget {
-  const _FoldBox({required this.maxHeight, required this.slack, required this.folded, required this.onMeasured, required super.child});
+  const _FoldBox({required this.maxHeight, required this.threshold, required this.folded, required this.onMeasured, required super.child});
   final double maxHeight;
-  final double slack;
+  final double threshold;
   final bool folded;
   final ValueChanged<bool> onMeasured;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderFold(maxHeight, slack, folded, onMeasured);
+  RenderObject createRenderObject(BuildContext context) => _RenderFold(maxHeight, threshold, folded, onMeasured);
 
   @override
   void updateRenderObject(BuildContext context, _RenderFold r) {
     r
       ..maxH = maxHeight
-      ..slack = slack
+      ..threshold = threshold
       ..folded = folded
       ..onMeasured = onMeasured;
   }
 }
 
 class _RenderFold extends RenderProxyBox {
-  _RenderFold(this._maxH, this._slack, this._folded, this.onMeasured);
+  _RenderFold(this._maxH, this._threshold, this._folded, this.onMeasured);
   double _maxH;
-  double _slack;
+  double _threshold;
   bool _folded;
   ValueChanged<bool> onMeasured;
   bool _over = false;
@@ -154,9 +161,9 @@ class _RenderFold extends RenderProxyBox {
     markNeedsLayout();
   }
 
-  set slack(double v) {
-    if (v == _slack) return;
-    _slack = v;
+  set threshold(double v) {
+    if (v == _threshold) return;
+    _threshold = v;
     markNeedsLayout();
   }
 
@@ -175,7 +182,7 @@ class _RenderFold extends RenderProxyBox {
     }
     c.layout(constraints.copyWith(minHeight: 0, maxHeight: double.infinity), parentUsesSize: true);
     final full = c.size.height;
-    _over = full > _maxH + _slack;
+    _over = full > _threshold;
     onMeasured(_over);
     size = constraints.constrain(Size(c.size.width, _over && _folded ? _maxH : full));
   }

@@ -29,7 +29,8 @@ import 'chat_rich.dart' show ChatComposerLinkPreview;
 import 'chat_v4.dart';
 import '../../../widgets/nx_icon_button_style.dart';
 
-typedef ChatPickedFile = ({Uint8List bytes, String name});
+export '../../../core/chat_picked_file.dart';
+import '../../../core/chat_picked_file.dart';
 
 /// Extra tile in the "+" panel (e.g. Omni Chat: File Manager, coupons).
 class ChatAttachExtra {
@@ -643,16 +644,23 @@ class _ChatComposerState extends State<ChatComposer> {
       switch (choice) {
         case 'camera':
           final f = await picker.pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 2560);
-          if (f != null) await widget.onFiles([(bytes: await f.readAsBytes(), name: f.name)]);
+          if (f != null) await widget.onFiles([await _xfile(f)]);
         case 'video':
           final f = await picker.pickVideo(source: ImageSource.camera, maxDuration: const Duration(minutes: 5));
-          if (f != null) await widget.onFiles([(bytes: await f.readAsBytes(), name: f.name)]);
+          if (f != null) await widget.onFiles([await _xfile(f)]);
         case 'gallery':
           final list = await picker.pickMultipleMedia(imageQuality: 85, maxWidth: 2560, limit: 10);
-          if (list.isNotEmpty) await widget.onFiles([for (final f in list) (bytes: await f.readAsBytes(), name: f.name)]);
+          if (list.isNotEmpty) await widget.onFiles([for (final f in list) await _xfile(f)]);
         case 'file':
-          final r = await FilePicker.platform.pickFiles(withData: true, allowMultiple: true);
-          final files = [for (final f in r?.files ?? const <PlatformFile>[]) if (f.bytes != null) (bytes: f.bytes!, name: f.name)];
+          // the phone keeps the files on disk (big videos are not loaded into memory); web needs the bytes
+          final r = await FilePicker.platform.pickFiles(withData: kIsWeb, allowMultiple: true);
+          final files = [
+            for (final f in r?.files ?? const <PlatformFile>[])
+              if (f.bytes != null)
+                ChatPickedFile(bytes: f.bytes!, name: f.name)
+              else if (f.path != null)
+                ChatPickedFile(path: f.path!, name: f.name, size: f.size),
+          ];
           if (files.isNotEmpty) await widget.onFiles(files);
         case 'location':
           final fix = await LocationService().currentFix();
@@ -730,7 +738,7 @@ class _ChatComposerState extends State<ChatComposer> {
     if (!send || path == null || dur < const Duration(milliseconds: 700)) return;
     final bytes = await File(path).readAsBytes();
     final stamp = DateTime.now().toIso8601String().substring(0, 19).replaceAll(RegExp(r'[-:T]'), '');
-    await widget.onVoice((bytes: bytes, name: 'voice-$stamp.m4a'), dur);
+    await widget.onVoice(ChatPickedFile(bytes: bytes, name: 'voice-$stamp.m4a'), dur);
     try {
       await File(path).delete();
     } catch (_) {}
@@ -1269,3 +1277,8 @@ class CampMentionItem {
   final bool member;
   final bool broadcast;
 }
+
+/// Camera / gallery pick → a disk-backed file (web: in memory).
+Future<ChatPickedFile> _xfile(XFile f) async => kIsWeb || f.path.isEmpty
+    ? ChatPickedFile(bytes: await f.readAsBytes(), name: f.name)
+    : ChatPickedFile(path: f.path, name: f.name, size: await f.length());

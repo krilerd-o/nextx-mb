@@ -48,6 +48,15 @@ class CalStore extends ChangeNotifier {
   /// Applied to every view (search / mine / type / status).
   bool Function(CalEvent e)? filter;
 
+  /// Ask the server for "ของฉัน" only (`mine=1`: responsible + participant in
+  /// this business). Change it, then [reload].
+  bool mine = true;
+
+  /// Bumped by [reload]: a month request from before it is dropped.
+  int _gen = 0;
+
+  bool hasEvent(String id) => _months.values.any((l) => l.any((e) => e.id == id));
+
   static const cols = 'id,subject,date_start,date_end,status,activitytype,location,checkindate,checkoutdate,'
       'smownerid,account_name,contact_name,related_module,related_id,all_day,due_date,attendees,external_source,is_private,label_id';
 
@@ -83,29 +92,69 @@ class CalStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<List<CalEvent>> _fetchMonth(DateTime m) async {
+    final page = await _api.getEntityList('activity', limit: 500, extra: {
+      'cols': cols,
+      'sort': 'date_start',
+      'order': 'asc',
+      'calendar_from': calKey(DateTime(m.year, m.month, 1)),
+      'calendar_to': calKey(DateTime(m.year, m.month + 1, 0)),
+      if (mine) 'mine': '1',
+    });
+    return [for (final r in page.items) ?CalEvent.from(r)];
+  }
+
   Future<void> _loadMonth(DateTime m) async {
     final k = _mk(m);
+    final gen = _gen;
     try {
-      final page = await _api.getEntityList('activity', limit: 500, extra: {
-        'cols': cols,
-        'sort': 'date_start',
-        'order': 'asc',
-        'calendar_from': calKey(DateTime(m.year, m.month, 1)),
-        'calendar_to': calKey(DateTime(m.year, m.month + 1, 0)),
-      });
-      _months[k] = [for (final r in page.items) ?CalEvent.from(r)];
+      final list = await _fetchMonth(m);
+      if (gen != _gen) return; // reloaded meanwhile (filter / business changed)
+      _months[k] = list;
       error = null;
     } catch (e) {
-      error = e;
+      if (gen == _gen) error = e;
     } finally {
-      _loading.remove(k);
+      if (gen == _gen) _loading.remove(k);
     }
   }
 
-  /// Drops the cache (realtime change / pull to refresh) and reloads [from]…[to].
+  /// Realtime change / pull to refresh / "ของฉัน" toggled: fetches [from]…[to]
+  /// again and swaps the months in when they arrive — what is on screen stays
+  /// until then (no empty flash), and a failed fetch keeps the old copy.
   Future<void> reload(DateTime from, DateTime to) async {
-    _months.clear();
-    await Future.wait([ensure(from, to), if (birthdays.enabled) birthdays.load(force: true)]);
+    final gen = ++_gen;
+    _loading.clear();
+    final months = <DateTime>[
+      for (var m = DateTime(from.year, from.month); !m.isAfter(DateTime(to.year, to.month)); m = DateTime(m.year, m.month + 1)) m,
+    ];
+    for (final m in months) {
+      _loading.add(_mk(m));
+    }
+    _syncBusy();
+    final fresh = <String, List<CalEvent>>{};
+    Object? failed;
+    await Future.wait([
+      for (final m in months)
+        _fetchMonth(m).then((l) => fresh[_mk(m)] = l).catchError((Object e) {
+          failed = e;
+          return const <CalEvent>[];
+        }),
+      if (birthdays.enabled) birthdays.load(force: true),
+    ]);
+    if (gen != _gen || _disposed) return;
+    _loading.clear();
+    if (failed == null) {
+      // Months outside the range belong to the old filter → fetched again when shown.
+      _months
+        ..clear()
+        ..addAll(fresh);
+    } else {
+      _months.addAll(fresh);
+    }
+    error = failed;
+    _syncBusy();
+    notifyListeners();
   }
 
   Iterable<CalEvent> get _all sync* {

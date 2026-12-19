@@ -304,6 +304,15 @@ extension JourneyApi on ApiClient {
   Future<Map<String, dynamic>> addCaseWorklog(String caseId, Map<String, dynamic> body) async =>
       _dataMap(await _send('POST', '/api/entity/case/$caseId/worklogs', data: body));
 
+  /// Edit a case time log (log owner, case owner or admin). Returns
+  /// `{changed, time_spent_total, manday_adjust: [{hours, ...}]}`.
+  Future<Map<String, dynamic>> updateCaseWorklog(String caseId, String worklogId, Map<String, dynamic> body) async =>
+      _dataMap(await _send('PUT', '/api/entity/case/$caseId/worklogs/$worklogId', data: body));
+
+  /// Delete a case time log; the case total and contract manday release follow.
+  Future<Map<String, dynamic>> deleteCaseWorklog(String caseId, String worklogId) async =>
+      _dataMap(await _send('DELETE', '/api/entity/case/$caseId/worklogs/$worklogId'));
+
   /// Sum the board worklogs of the case's work into `actual_workday`.
   Future<Map<String, dynamic>> recomputeCaseActualWorkday(String caseId) async =>
       _dataMap(await _send('POST', '/api/entity/case/$caseId/recompute-actual-workday'));

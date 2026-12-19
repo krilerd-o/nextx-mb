@@ -216,6 +216,7 @@ class NxI {
   static const calendarClock = LucideIcons300.calendarClock;
   static const panelBottom = LucideIcons300.panelBottom;
   static const globe = LucideIcons300.globe;
+  static const rocket = LucideIcons300.rocket;
   static const arrowClockwise = LucideIcons300.rotateCw;
   static const arrowClockwiseFill = LucideIcons500.rotateCw;
   static const arrowsClockwise = LucideIcons300.refreshCw;

@@ -52,7 +52,13 @@ Future<OmniCreatedCase?> openOmniCaseCreate(
   } catch (_) {}
   if (!context.mounted) return null;
   final pre = omniCasePrefill(c, suggestion: suggestion, extra: extra, receivedOnOptions: received);
+  // ลูกค้าที่ผูกกับแชทนี้แล้ว (หรือผู้ส่งข้อความที่เลือกในแชทกลุ่ม) → ค่าเริ่มต้นเสมอ
+  try {
+    omniCaseApplyCustomer(pre.values, await api.getOmniCaseCustomer(c.id, messageIds: evidenceIds ?? suggestion?.evidence ?? const []));
+  } catch (_) {}
+  if (!context.mounted) return null;
   String? newId;
+  Map<String, dynamic> saved = const {};
   final ok = await nxPush<bool>(
     context,
     EntityCreateScreen(
@@ -67,7 +73,10 @@ Future<OmniCreatedCase?> openOmniCaseCreate(
               missing: [for (final m in suggestion?.missingRequired ?? const <({String field, String label})>[]) {'field': m.field, 'label': m.label}],
             ),
       extraPayload: const {'source_system': 'omni_chat'},
-      onCreated: (id, _) => newId = id,
+      onCreated: (id, values) {
+        newId = id;
+        saved = values;
+      },
     ),
   );
   if (ok != true || newId == null) return null;
@@ -84,8 +93,16 @@ Future<OmniCreatedCase?> openOmniCaseCreate(
     await api.linkOmniConversationCase(c.id, id,
         messageIds: evidenceIds ?? suggestion?.evidence ?? const [], suggestionKey: suggestion?.raw['key']?.toString(), title: '${pre.values['case_name'] ?? ''}'.trim().isEmpty ? null : '${pre.values['case_name']}');
   } catch (_) {}
+  // No contact picked → the customer's Contact (+ Account) is found or created and linked (never replaces a picked one).
+  String? party;
+  if (!omniCaseHasContact(saved)) {
+    try {
+      final r = await api.ensureOmniCaseContact(c.id, id, messageIds: evidenceIds ?? suggestion?.evidence ?? const []);
+      party = omniCaseContactNote(r);
+    } catch (_) {}
+  }
   messenger.showSnackBar(SnackBar(
-    content: Text('${tr('สร้างเคสแล้ว')}${caseNo == null ? '' : ' · $caseNo'}'),
+    content: Text('${tr('สร้างเคสแล้ว')}${caseNo == null ? '' : ' · $caseNo'}${party == null ? '' : ' · ${tr(party)}'}'),
     action: router == null ? null : SnackBarAction(label: tr('ดูเคส'), onPressed: () => router.push(AppRoutes.crmRecord('case', id))),
   ));
   HapticFeedback.mediumImpact();

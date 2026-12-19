@@ -174,8 +174,8 @@ String? omniReceivedOnFor(String platformId, List<Map<String, dynamic>> options)
 }
 
 /// Values for the new-case form opened from a chat (the web's SocialCaseCreateModal rules):
-/// the suggestion's fields, title → case_name, owner = the chat's assignee, received-on = the
-/// platform, and the chat's CRM link. Returns the values and the fields the AI filled.
+/// the suggestion's fields, title → case_name, received-on = the platform, and the chat's CRM link.
+/// No owner here: the form defaults it to whoever creates the case (manual or AI suggestion). Returns the values and the fields the AI filled.
 ({Map<String, dynamic> values, List<String> aiFilled}) omniCasePrefill(
   OmniConversation c, {
   OmniCaseSuggestion? suggestion,
@@ -191,7 +191,8 @@ String? omniReceivedOnFor(String platformId, List<Map<String, dynamic>> options)
     if (!f.fromContext) ai.add(k);
   });
   if (suggestion != null && _s(values['case_name']) == null) values['case_name'] = suggestion.title;
-  if (c.assignedUserId != null) values['smownerid'] = {'id': c.assignedUserId, 'label': c.assignedUserName ?? '#${c.assignedUserId}'};
+  values.remove('smownerid');
+  ai.remove('smownerid');
   final received = omniReceivedOnFor(c.platformId, receivedOnOptions);
   if (received != null) values['case_received_on'] = received;
   final m = c.crmModule, id = c.crmId;
@@ -469,4 +470,42 @@ String? omniStoreLink(String webOrigin, Map<String, dynamic>? business, String c
 String omniAvatarLabel(String name) {
   final s = name.replaceAll(RegExp(r'[(（\[][^)）\]]*[)）\]]'), '').replaceFirst(RegExp(r'^\s*คุณ\s*'), '').trim();
   return s.isEmpty ? name : s;
+}
+
+/// True when the saved case form has a contact chosen (value may be an id or `{id, label}`).
+bool omniCaseHasContact(Map<String, dynamic> values) {
+  final c = values['related_contact_id'];
+  final id = c is Map ? c['id'] : c;
+  return (int.tryParse('${id ?? ''}') ?? 0) > 0;
+}
+
+/// Snackbar text for the contact / account the server found or created (`null` when skipped).
+String? omniCaseContactNote(Map<String, dynamic> r) {
+  final c = '${r['contact_name'] ?? ''}'.trim();
+  if (c.isEmpty) return null;
+  final a = '${r['account_name'] ?? ''}'.trim();
+  final contact = '${r['contact_created'] == true ? 'สร้างผู้ติดต่อ' : 'ผู้ติดต่อ'} $c';
+  if (a.isEmpty) return contact;
+  return '$contact · ${r['account_created'] == true ? 'สร้างบัญชี' : 'บัญชี'} $a';
+}
+
+/// Puts the customer already bound to the chat (GET …/case-customer: `{account, contact}` with
+/// `{id, label}`) into the new-case form, without replacing what is already chosen.
+void omniCaseApplyCustomer(Map<String, dynamic> values, Map<String, dynamic>? customer) {
+  if (customer == null) return;
+  bool has(String k) {
+    final v = values[k];
+    final id = v is Map ? v['id'] : v;
+    return (int.tryParse('${id ?? ''}') ?? 0) > 0;
+  }
+
+  final acc = customer['account'], con = customer['contact'];
+  if (acc is Map && acc['id'] != null && !has('related_account_id')) {
+    values['related_account_id'] = {'id': '${acc['id']}', 'label': '${acc['label'] ?? '#${acc['id']}'}'};
+    if (acc['label'] != null) values.putIfAbsent('account_name', () => '${acc['label']}');
+  }
+  if (con is Map && con['id'] != null && !has('related_contact_id')) {
+    values['related_contact_id'] = {'id': '${con['id']}', 'label': '${con['label'] ?? '#${con['id']}'}'};
+    if (con['label'] != null) values.putIfAbsent('customer_name', () => '${con['label']}');
+  }
 }

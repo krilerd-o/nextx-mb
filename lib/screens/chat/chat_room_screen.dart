@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +8,7 @@ import '../../core/app_config.dart';
 import '../../core/camp_doc.dart';
 import '../../core/chat_format.dart';
 import '../../core/chat_merge.dart';
+import '../../core/chat_upload_plan.dart';
 import '../../core/entity_display.dart';
 import '../../core/error_reporting.dart';
 import '../../core/i18n.dart';
@@ -17,6 +17,7 @@ import '../../core/nx_page_route.dart';
 import '../../core/thai_time.dart';
 import '../../services/api_client.dart';
 import '../../services/chat_outbox.dart';
+import '../../services/chat_upload_manager.dart';
 import '../../services/chat_presence.dart';
 import '../../services/realtime_service.dart';
 import '../../services/unread_service.dart';
@@ -30,7 +31,9 @@ import 'room/chat_message_actions.dart';
 import '../comm_ai/call_summary_bubble.dart';
 import '../comm_ai/chat_summary_sheet.dart';
 import 'room/chat_message_bubble.dart';
+import 'room/chat_upload_tray.dart';
 import 'room/chat_room_info_screen.dart';
+import 'room/chat_room_more_sheet.dart';
 import 'room/chat_task_sheet.dart';
 import 'room/chat_v4.dart';
 import 'chat_search_screen.dart';
@@ -117,8 +120,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _dividerKey = GlobalKey();
   final _listAreaKey = GlobalKey();
 
-  /// Upload progress text ("ส่งไฟล์ 1/3").
-  String? _uploading;
 
   String get _id => strId(widget.room['id']);
   String? get _me => context.read<AppConfig>().session.userId;
@@ -208,6 +209,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     ChatOutbox.instance.attach(_api, _scope);
     _outboxSub = ChatOutbox.instance.sent.listen(_onOutboxSent);
     unawaited(_restoreOutbox());
+    // Files go up app-wide (they carry on after leaving the room / in the background); a job that
+    // finishes while the room is open is sent here, with its "sending" bubble.
+    unawaited(ChatUploadManager.instance.attach(_api, _scope));
+    ChatUploadManager.instance.attachRoom(_id, _threadId, _deliverUpload);
     _scroll.addListener(_onScroll);
     _controller.addListener(_onTextChanged);
     _load();
@@ -251,6 +256,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void dispose() {
     _sub?.cancel();
     _outboxSub?.cancel();
+    ChatUploadManager.instance.detachRoom(_id, _threadId, _deliverUpload);
     _typingDebounce?.cancel();
     // A pending draft sync goes out now (the composer saves on dispose, before this).
     _draftSync?.cancel();
@@ -743,9 +749,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _onOutboxSent(({String clientMsgId, String roomId, Map<String, dynamic> message}) s) {
     if (!mounted || s.roomId != _id) return;
     final i = _pending.indexWhere((p) => p['client_msg_id'] == s.clientMsgId);
-    if (i < 0) return;
+    // not shown here (files sent from the background while the room was closed): add it anyway
+    if (i < 0 && (s.message['id'] == null || !_belongsHere(s.message))) return;
     setState(() {
-      _pending.removeAt(i);
+      if (i >= 0) _pending.removeAt(i);
       if (s.message['id'] != null && _belongsHere(s.message)) {
         _messages = upsertChatMessage(_messages, fillChatSender({'user_id': _me, ...s.message}, _messages));
       }
@@ -766,32 +773,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await _sendFiles(r.files, text: r.caption);
   }
 
+  /// Files go to the app-wide [ChatUploadManager]: one at a time (each retried on network / server
+  /// errors, big ones in resumable chunks from disk), shown as chips above the composer with pause /
+  /// resume / retry / remove, carrying on after leaving the room, in the background and after the app
+  /// is closed. When all are up, one message with [text] and every file goes out ([_deliverUpload]).
   Future<void> _sendFiles(List<ChatPickedFile> files, {String text = ''}) async {
-    setState(() => _sending = true);
-    final uploaded = <Map<String, dynamic>>[];
-    try {
-      for (var i = 0; i < files.length; i++) {
-        final f = files[i];
-        if (mounted) setState(() => _uploading = files.length == 1 ? 'กำลังส่ง ${f.name}' : 'กำลังส่งไฟล์ ${i + 1}/${files.length}');
-        uploaded.add(await _api.uploadChatFile(_id, MultipartFile.fromBytes(f.bytes, filename: f.name)));
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _sending = false;
-          _uploading = null;
-        });
-      }
-      _snack(formatApiError(e));
+    final plan = planChatUploads(files);
+    if (plan.empty.isNotEmpty) _snack('${tr('ข้ามไฟล์ว่าง (0 ไบต์)')}: ${plan.empty.join(', ')}');
+    if (plan.files.isEmpty) return;
+    final enc = _encodeMentions(text, const {});
+    if (enc.ids.isNotEmpty) await _addMentionedToRoom(enc.ids);
+    final reply = _replyTo;
+    await ChatUploadManager.instance.enqueue(
+      roomId: _id,
+      threadId: _threadId,
+      roomName: chatRoomTitle(_room),
+      files: plan.files,
+      text: text,
+      body: enc.body,
+      mentionIds: enc.ids,
+      replyToId: reply?['id']?.toString(),
+      alsoToChannel: _isThread && _alsoToChannel,
+      sourceUi: widget.sourceUi,
+    );
+    if (mounted && reply != null) setState(() => _replyTo = null);
+    if (mounted) _scrollToBottom();
+  }
+
+  /// A file job of this room finished while it is open: its message shows here and goes out.
+  Future<void> _deliverUpload(Map<String, dynamic> item) async {
+    if (!mounted) {
+      try {
+        await ChatOutbox.instance.send(_api, item);
+      } catch (_) {}
       return;
     }
-    if (mounted) {
-      setState(() {
-        _sending = false;
-        _uploading = null;
-      });
-    }
-    await _send(text, const {}, attachments: uploaded);
+    final local = <String, dynamic>{...item, '_local_id': 'l${++_localSeq}', '_status': 'sending'};
+    setState(() => _pending.add(local));
+    _scrollToBottom();
+    await _deliver(local);
   }
 
   // ---- chat_v4: schedule, slash commands, synced drafts ---------------------
@@ -1370,6 +1390,51 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return '${d.day}/${d.month}/${uiYear(d.year)}';
   }
 
+  ChatRoomMoreOptions _moreOptions() => ChatRoomMoreOptions(
+        canCall: !_isThread && ChatCallHooks.available && !chatRoomIsSelfDm(_room, _me),
+        canAiSummary: !_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi),
+        canCustomer: _canCase && !chatRoomIsDm(_room),
+        pinCount: _isThread ? 0 : _pins.length,
+        canMute: !_isThread,
+        muted: _room['muted'] == true,
+        canInfo: !_isThread,
+        isDm: chatRoomIsDm(_room),
+      );
+
+  /// Header ⋮: calls, ISAAC summary, customer/case, pins, mute, room info.
+  Future<void> _openMore(ChatRoomMoreOptions options) async {
+    final picked = await showChatRoomMoreSheet(context, options);
+    if (picked == null || !mounted) return;
+    switch (picked) {
+      case ChatRoomMoreAction.voiceCall:
+        await _call(false);
+      case ChatRoomMoreAction.videoCall:
+        await _call(true);
+      case ChatRoomMoreAction.aiSummary:
+        await showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(_room));
+      case ChatRoomMoreAction.customer:
+        await _openCustomer();
+      case ChatRoomMoreAction.pins:
+        await _showPins();
+      case ChatRoomMoreAction.mute:
+        await _toggleMuted();
+      case ChatRoomMoreAction.info:
+        await _openInfo();
+    }
+  }
+
+  Future<void> _toggleMuted() async {
+    final next = _room['muted'] != true;
+    try {
+      await _api.setChatRoomMuted(_id, next);
+      if (!mounted) return;
+      setState(() => _room = {..._room, 'muted': next});
+      _snack(next ? 'ปิดเสียงแจ้งเตือนแล้ว (ยกเว้นเมื่อมีคน @ถึงคุณ)' : 'เปิดเสียงแจ้งเตือนแล้ว');
+    } catch (e) {
+      _snack(formatApiError(e));
+    }
+  }
+
   PreferredSizeWidget _header() {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -1384,6 +1449,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 : chatRoomIsDm(_room)
                     ? _dmStatus()
                     : tr('${_members.isNotEmpty ? _members.length : (_room['member_count'] ?? '')} สมาชิก');
+    final more = _moreOptions();
     return AppBar(
       automaticallyImplyLeading: !widget.embedded,
       titleSpacing: widget.embedded ? 16 : 0,
@@ -1417,19 +1483,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             }),
           ),
         ),
-        if (_canCase && !chatRoomIsDm(_room))
-          IconButton(key: const ValueKey('chat-customer'), tooltip: tr('ลูกค้าและเคส'), icon: const Icon(NxI.briefcase), onPressed: _openCustomer),
-        if (!_isThread && MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.commAi))
+        if (!more.isEmpty)
           IconButton(
-            key: const ValueKey('chat-ai-summary'),
-            tooltip: tr('ไอแซคสรุปแชท'),
-            icon: const Icon(NxI.sparkle, color: Color(0xFF7C3AED)),
-            onPressed: () => showChatSummarySheet(context, roomId: _id, roomName: chatRoomTitle(_room)),
+            key: const ValueKey('chat-room-more'),
+            tooltip: tr('เพิ่มเติม'),
+            icon: const Icon(NxI.dotsThreeVertical),
+            onPressed: () => _openMore(more),
           ),
-        if (!_isThread && ChatCallHooks.available && !chatRoomIsSelfDm(_room, _me)) ...[
-          IconButton(key: const ValueKey('chat-call-voice'), tooltip: tr('โทรด้วยเสียง'), icon: const Icon(NxI.phone), onPressed: () => _call(false)),
-          IconButton(key: const ValueKey('chat-call-video'), tooltip: tr('วิดีโอคอล'), icon: const Icon(NxI.videoCamera), onPressed: () => _call(true)),
-        ],
       ],
     );
   }
@@ -1522,9 +1582,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         rows.add(const _ChatRow.unread());
         prevUser = null;
       }
-      final uid = m['user_id']?.toString();
+      final uid = chatSenderKey(m);
       final next = i + 1 < _messages.length ? _messages[i + 1] : null;
-      final lastOfRun = next == null || next['user_id']?.toString() != uid || _day(next['created_at']) != day || next['kind'] == 'call';
+      final lastOfRun = next == null || chatSenderKey(next) != uid || _day(next['created_at']) != day || next['kind'] == 'call';
       // Flat rows start a new header after 5 quiet minutes too (Slack).
       final prevAt = i > 0 ? DateTime.tryParse('${_messages[i - 1]['created_at']}') : null;
       final at = DateTime.tryParse('${m['created_at']}');
@@ -1815,16 +1875,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ]),
         ),
         if (_scheduledCount > 0) ChatScheduledStrip(count: _scheduledCount, onTap: _openScheduled),
-        if (_uploading != null)
-          Padding(
-            key: const ValueKey('chat-uploading'),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Row(children: [
-              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-              const SizedBox(width: 8),
-              Expanded(child: Text(tr(_uploading!), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium)),
-            ]),
-          ),
+        ChatUploadTray(roomId: _id, threadId: _threadId),
         if (_selecting)
           CampSelectionBar(count: _sel.length, onClose: _exitSelect, onCreate: _caseFromSelection, onCopy: _copySelection)
         else if (_overseen && !_isThread && _room['archived_at'] == null)

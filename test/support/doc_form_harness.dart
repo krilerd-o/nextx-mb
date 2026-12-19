@@ -19,10 +19,24 @@ class DocFormHarness {
   late FakeNextxAdapter adapter;
   late AppConfig config;
 
+  /// Older quotation tests: answer the create-time "which document?" sheet
+  /// with the default layout (r202 turns this off to test the sheet itself).
+  bool autoPickQuotationLayout = true;
+
   Future<void> settle([int n = 10]) async {
     for (var i = 0; i < n; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
       await tester.pump(const Duration(milliseconds: 120));
+    }
+    if (autoPickQuotationLayout) {
+      final sheet = find.byKey(const ValueKey('qtlayout-template1'));
+      if (sheet.evaluate().isNotEmpty) {
+        await tester.tap(sheet.first);
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await tester.pump(const Duration(milliseconds: 120));
+        }
+      }
     }
   }
 

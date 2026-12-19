@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_config.dart';
+import '../../../core/camp_emoji_shortcodes.g.dart';
 import '../../../core/chat_format.dart';
 import '../../../core/chat_merge.dart';
 import '../../../core/i18n.dart';
@@ -19,7 +20,21 @@ import 'chat_rich.dart';
 import 'chat_ws_card.dart';
 import 'chat_v4.dart' show chatRecordLinksToHtml, chatRecordLinkTarget;
 
+/// Bot / webhook / API message: `{kind, name, icon_emoji, icon_url}`.
+/// It is saved under its creator's user id but is not "from" that person.
+Map<String, dynamic>? chatAppOf(Map<String, dynamic> m) => m['app'] is Map ? Map<String, dynamic>.from(m['app'] as Map) : null;
+
+/// Groups consecutive messages: a bot never merges with its owner's lines.
+String? chatSenderKey(Map<String, dynamic> m) {
+  final app = chatAppOf(m);
+  if (app != null) return 'app:${app['hook_id'] ?? app['key_id'] ?? app['name'] ?? ''}';
+  return m['user_id']?.toString();
+}
+
 String chatSenderName(Map<String, dynamic> m) {
+  final app = chatAppOf(m);
+  final appName = app?['name']?.toString().trim() ?? '';
+  if (appName.isNotEmpty) return appName;
   final who = [m['first_name'], m['last_name']].where((e) => e != null && e.toString().isNotEmpty).join(' ');
   if (who.isNotEmpty) return who;
   final ext = m['external_display_name']?.toString() ?? m['sender_name']?.toString() ?? m['email1']?.toString() ?? '';
@@ -269,7 +284,7 @@ class ChatMessageBubble extends StatelessWidget {
     final fwd = m['forwarded_from'] is Map ? Map<String, dynamic>.from(m['forwarded_from'] as Map) : null;
     final reply = m['reply_to'] is Map ? Map<String, dynamic>.from(m['reply_to'] as Map) : replyFallback;
     final html = body.isNotEmpty && chatBodyIsHtml(body);
-    // long messages: 6 lines + "แสดงเพิ่มเติม" (web: CampCollapsibleText)
+    // long messages: ≤ 12 lines in full, longer fold to 8 + "แสดงเพิ่มเติม" (web: CampCollapsibleText)
     final bodyStyle = theme.textTheme.bodyMedium;
     final lineH = (bodyStyle?.fontSize ?? 14) * (bodyStyle?.height ?? 1.43);
     Widget fold(Widget w, Color? link) => ChatCollapsible(
@@ -421,7 +436,10 @@ class ChatMessageBubble extends StatelessWidget {
         if (showName && !mine)
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 2),
-            child: Text(chatSenderName(m), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(chatSenderName(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600))),
+              if (chatAppOf(m) != null) ...[const SizedBox(width: 4), ChatAppTag(key: ValueKey('chat-app-tag-${m['id']}'))],
+            ]),
           ),
         GestureDetector(onLongPress: () {
           HapticFeedback.mediumImpact();
@@ -451,7 +469,7 @@ class ChatMessageBubble extends StatelessWidget {
           if (!mine)
             SizedBox(
               width: 38,
-              child: showAvatar ? NxAvatar(label: chatSenderName(m), size: 30, imageUrl: nxPhotoOf(m)) : null,
+              child: showAvatar ? ChatSenderAvatar(m: m, size: 30) : null,
             ),
           Flexible(child: content),
         ],
@@ -485,6 +503,10 @@ class ChatMessageBubble extends StatelessWidget {
               Flexible(
                 child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, fontSize: 15)),
               ),
+              if (chatAppOf(m) != null) ...[
+                const SizedBox(width: 6),
+                ChatAppTag(key: ValueKey('chat-app-tag-${m['id']}')),
+              ],
               const SizedBox(width: 6),
               Text(chatClock(m['created_at']), style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
             ]),
@@ -541,7 +563,7 @@ class ChatMessageBubble extends StatelessWidget {
           child: head
               ? Align(
                   alignment: Alignment.topLeft,
-                  child: Padding(padding: const EdgeInsets.only(top: 2), child: ClipRRect(borderRadius: BorderRadius.circular(9), child: NxAvatar(label: name, size: 36, imageUrl: nxPhotoOf(m)))),
+                  child: Padding(padding: const EdgeInsets.only(top: 2), child: ClipRRect(borderRadius: BorderRadius.circular(9), child: ChatSenderAvatar(m: m, size: 36))),
                 )
               : null,
         ),
@@ -753,4 +775,55 @@ String chatPhotoWhen(dynamic raw) {
   const mo = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
   String two(int n) => n.toString().padLeft(2, '0');
   return '${t.day} ${tr(mo[t.month - 1])} ${two(t.hour)}:${two(t.minute)}';
+}
+
+
+/// Sender picture: the bot's emoji / icon for app messages, else the person.
+class ChatSenderAvatar extends StatelessWidget {
+  const ChatSenderAvatar({super.key, required this.m, this.size = 36});
+  final Map<String, dynamic> m;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = chatAppOf(m);
+    if (app == null) return NxAvatar(label: chatSenderName(m), size: size, imageUrl: nxPhotoOf(m));
+    final cs = Theme.of(context).colorScheme;
+    // Slack-style `:rotating_light:` → 🚨; unknown codes fall back to the bot icon.
+    var emoji = app['icon_emoji']?.toString().trim() ?? '';
+    final code = RegExp(r'^:([\w+\-]+):$').firstMatch(emoji);
+    if (code != null) emoji = campEmojiShortcodes[code.group(1)!.toLowerCase()] ?? '';
+    if (emoji.length > 8) emoji = '';
+    final url = app['icon_url']?.toString().trim() ?? '';
+    final Widget inner = url.startsWith('http')
+        ? Image.network(url, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, _, _) => Icon(NxI.robot, size: size * 0.55, color: cs.primary))
+        : emoji.isNotEmpty
+            ? Text(emoji, style: TextStyle(fontSize: size * 0.55, height: 1))
+            : Icon(NxI.robot, size: size * 0.55, color: cs.primary);
+    return Container(
+      key: ValueKey('chat-app-avatar-${m['id']}'),
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: cs.primaryContainer.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(size * 0.25)),
+      child: inner,
+    );
+  }
+}
+
+/// Small "แอป" label next to a bot's name (Slack's APP tag).
+class ChatAppTag extends StatelessWidget {
+  const ChatAppTag({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(4)),
+      child: Text(tr('แอป'), style: theme.textTheme.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w700, color: cs.onSurfaceVariant)),
+    );
+  }
 }

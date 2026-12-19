@@ -124,6 +124,9 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
   Map<String, dynamic>? _attendance;
   Map<String, dynamic>? _summary;
   Map<String, dynamic>? _work;
+
+  /// เลยกำหนด / วันนี้ / กำลังมา of MY activities (not Workspace work).
+  Map<String, dynamic>? _actCounts;
   int _whatsNew = 0;
   bool _loading = true;
   bool _refreshing = false;
@@ -397,6 +400,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
         limit: 10,
         extra: const {
           'overdue': '1',
+          'mine': '1',
           'sort': 'date_start',
           'order': 'asc',
           'cols':
@@ -461,7 +465,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
 
   /// Saved last Home per Space (stale-while-revalidate: shown at once on a cold start,
   /// then refreshed).
-  static const _cacheVersion = 1;
+  static const _cacheVersion = 2; // 2: activity_counts (my activities, not Workspace work)
   String _cacheKey(AppConfig c) => 'nx_home_cache_v$_cacheVersion|${c.businessScope}';
 
   Future<void> _restoreCache() async {
@@ -478,6 +482,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
         _attendance = map(m['attendance']);
         _summary = map(m['summary']);
         _work = map(m['work']);
+        _actCounts = map(m['activity_counts']);
         _overdueWork = extractMapList(m['overdue_work']);
         _overdue = extractMapList(m['overdue']);
         _overdueTotal = (m['overdue_total'] as num?)?.toInt() ?? _overdue.length;
@@ -510,6 +515,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
       'attendance': _attendance,
       'summary': _summary,
       'work': _work,
+      'activity_counts': _actCounts,
       'overdue_work': _overdueWork,
       'overdue': _overdue,
       'overdue_total': _overdueTotal,
@@ -578,6 +584,9 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
       guard(UnreadNotifications.instance.refresh(api).then((_) => null)),
       activities ? _fetchOverdueActivities(api) : Future<Object?>.value(),
       api.getWhatsNewUnread().then<Object?>((n) => n).catchError((_) => 0),
+      MenuAccess.allow(session, MenuAccess.calendar)
+          ? guard(api.getMyActivityCounts())
+          : Future<Object?>.value(),
     ]);
     if (!mounted) return;
     _live = true;
@@ -587,6 +596,7 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
       _attendance = results[0] as Map<String, dynamic>?;
       _summary = _trimSummary(results[1] as Map<String, dynamic>?);
       _work = work == null ? null : {'counts': work['counts']};
+      _actCounts = results[6] as Map<String, dynamic>?;
       if (work != null) {
         _overdueWork = extractMapList(work['items'] ?? work['work'])
             .where((e) => e['status_is_done'] != true && isWorkType(e))
@@ -939,10 +949,12 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
                   clockOut: clockOut,
                   onPunch: (_) => _punch(clockIn),
                   next: next,
-                  overdue: _count(counts, 'overdue'),
-                  today: _count(counts, 'today'),
-                  upcoming: _count(counts, 'upcoming'),
-                  hasWork: counts != null,
+                  overdue: _count(_actCounts, 'overdue'),
+                  today: _count(_actCounts, 'today'),
+                  upcoming: _count(_actCounts, 'upcoming'),
+                  hasWork: _actCounts != null,
+                  // Card → calendar list of MY activities in that bucket (same numbers).
+                  onDue: (due) => context.push('/calendar?view=list&due=$due'),
                 ),
               ],
             ],
@@ -1339,7 +1351,11 @@ class _TodayCard extends StatelessWidget {
     required this.upcoming,
     required this.hasWork,
     this.onPunch,
+    this.onDue,
   });
+
+  /// Tapped a count (`overdue` / `today` / `upcoming`).
+  final void Function(String due)? onDue;
 
   /// Opens the clock in / out window (true = clock in).
   final void Function(bool clockIn)? onPunch;
@@ -1471,13 +1487,13 @@ class _TodayCard extends StatelessWidget {
       rows.add(
         Row(
           children: [
-            Expanded(child: _CountPill('เลยกำหนด', overdue, cs.error)),
+            Expanded(child: _CountPill('เลยกำหนด', overdue, cs.error, onTap: onDue == null ? null : () => onDue!('overdue'))),
             const SizedBox(width: 8),
             Expanded(
-              child: _CountPill('วันนี้', today, const Color(0xFFF59E0B)),
+              child: _CountPill('วันนี้', today, const Color(0xFFF59E0B), onTap: onDue == null ? null : () => onDue!('today')),
             ),
             const SizedBox(width: 8),
-            Expanded(child: _CountPill('กำลังมา', upcoming, cs.primary)),
+            Expanded(child: _CountPill('กำลังมา', upcoming, cs.primary, onTap: onDue == null ? null : () => onDue!('upcoming'))),
           ],
         ),
       );
@@ -1651,15 +1667,16 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _CountPill extends StatelessWidget {
-  const _CountPill(this.label, this.value, this.color);
+  const _CountPill(this.label, this.value, this.color, {this.onTap});
   final String label;
   final int value;
   final Color color;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
@@ -1678,6 +1695,12 @@ class _CountPill extends StatelessWidget {
           Text(tr(label), style: theme.textTheme.labelMedium),
         ],
       ),
+    );
+    if (onTap == null) return pill;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(borderRadius: BorderRadius.circular(16), onTap: onTap, child: pill),
     );
   }
 }

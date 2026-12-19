@@ -301,6 +301,11 @@ jobs:
           flutter build apk --release $ARGS --dart-define=NX_STORE=google --dart-define=NX_MAPS=${{ secrets.MAPS_API_KEY != '' && '1' || '0' }}
           ls -la build/app/outputs/flutter-apk/app-release.apk
 
+      # firebase-tools รันบน Node — pin ให้ตรงกับ backend (26.15.1) แทน Node ที่ติดมากับ runner
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+
       - name: Upload to Firebase App Distribution
         timeout-minutes: 10
         env:
