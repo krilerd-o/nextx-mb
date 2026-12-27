@@ -13,6 +13,7 @@ import '../core/i18n.dart';
 import 'nx_icons.dart';
 import 'nx_mermaid_view.dart';
 import '../core/ui_font.dart';
+import 'nx_net_image.dart';
 
 /// Markdown (GFM) like the web AI answer view (`AiAnswerView.jsx`): tables in
 /// a rounded box that scrolls sideways, code blocks with a language label +
@@ -84,7 +85,7 @@ class NxMarkdown extends StatelessWidget {
       },
       imageBuilder: (uri, title, alt) => ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: Image.network(
+        child: NxNetImage(
           uri.toString(),
           fit: BoxFit.contain,
           errorBuilder: (_, _, _) => Text(alt ?? '', style: TextStyle(color: cs.onSurfaceVariant)),

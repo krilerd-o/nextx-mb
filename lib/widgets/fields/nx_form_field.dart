@@ -18,6 +18,7 @@ import 'nx_picker_sheet.dart';
 import '../nx_icons.dart';
 import '../../core/thai_time.dart';
 import '../../core/i18n.dart';
+import '../nx_net_image.dart';
 
 const kFieldLocale = Locale('th', 'TH');
 
@@ -1652,7 +1653,7 @@ class _MediaBox extends StatelessWidget {
                 if (showThumb)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
+                    child: NxNetImage(
                       url,
                       width: 56,
                       height: 56,

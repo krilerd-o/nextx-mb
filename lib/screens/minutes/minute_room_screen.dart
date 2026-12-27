@@ -13,6 +13,7 @@ import '../../core/minutes/minutes.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../services/api_client.dart';
 import '../../services/minutes/minute_room_session.dart';
+import '../../widgets/nx_ticking.dart';
 import '../../widgets/nx_icons.dart';
 import 'minute_workspace.dart';
 import 'minutes_widgets.dart';
@@ -93,7 +94,6 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
   StreamSubscription<(String, String)>? _rx;
   int _rxId = 0;
   DateTime get _started => s.startedAt ?? DateTime.now();
-  Timer? _tick;
 
   @override
   void initState() {
@@ -104,16 +104,17 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
       setState(() => _reactions.add((r.$1, r.$2, id)));
       Timer(const Duration(seconds: 3), () => mounted ? setState(() => _reactions.removeWhere((x) => x.$3 == id)) : null);
     });
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+    // Raised hands arrive on their own; the rest of the room reports through [s].
+    s.hands.addListener(_changed);
     s.screenShown();
     if (!s.started) unawaited(s.start(url: widget.url, token: widget.token, micOn: widget.micOn, camOn: widget.camOn));
   }
 
   @override
   void dispose() {
-    _tick?.cancel();
     _rx?.cancel();
     s.removeListener(_changed);
+    s.hands.removeListener(_changed);
     // Closing the screen only minimises: the room keeps going in the floating bubble.
     if (!s.disposed) s.screenHidden();
     if (s.closed && s.screens == 0) s.dispose();
@@ -194,7 +195,6 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
   @override
   Widget build(BuildContext context) {
     final parts = s.media.participants;
-    final elapsed = DateTime.now().difference(_started);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -205,7 +205,7 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
             children: [
               Column(
                 children: [
-                  _topBar(elapsed),
+                  _topBar(),
                   if (s.error != null)
                     Padding(
                       padding: const EdgeInsets.all(16),
@@ -241,7 +241,7 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
     );
   }
 
-  Widget _topBar(Duration elapsed) => Padding(
+  Widget _topBar() => Padding(
     padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
     child: Row(
       children: [
@@ -265,11 +265,13 @@ class _MinuteRoomScreenState extends State<MinuteRoomScreen> {
                 children: [
                   if (s.transcribing || s.captionsOn) ...[const Icon(NxI.sparkle, size: 12, color: Color(0xFFA5B4FC)), const SizedBox(width: 4)],
                   Flexible(
-                    child: Text(
-                      '${minuteClock(elapsed.inMilliseconds)} · ${s.media.participants.length} ${tr('คน')} · ${s.roomCode}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white54, fontSize: 12),
+                    child: NxTicking(
+                      builder: (_) => Text(
+                        '${minuteClock(DateTime.now().difference(_started).inMilliseconds)} · ${s.media.participants.length} ${tr('คน')} · ${s.roomCode}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white54, fontSize: 12),
+                      ),
                     ),
                   ),
                 ],

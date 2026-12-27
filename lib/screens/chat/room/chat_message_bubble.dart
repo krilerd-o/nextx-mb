@@ -19,6 +19,7 @@ import 'chat_blocks_view.dart';
 import 'chat_rich.dart';
 import 'chat_ws_card.dart';
 import 'chat_v4.dart' show chatRecordLinksToHtml, chatRecordLinkTarget;
+import '../../../widgets/nx_net_image.dart';
 
 /// Bot / webhook / API message: `{kind, name, icon_emoji, icon_url}`.
 /// It is saved under its creator's user id but is not "from" that person.
@@ -796,7 +797,7 @@ class ChatSenderAvatar extends StatelessWidget {
     if (emoji.length > 8) emoji = '';
     final url = app['icon_url']?.toString().trim() ?? '';
     final Widget inner = url.startsWith('http')
-        ? Image.network(url, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, _, _) => Icon(NxI.robot, size: size * 0.55, color: cs.primary))
+        ? NxNetImage(url, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, _, _) => Icon(NxI.robot, size: size * 0.55, color: cs.primary))
         : emoji.isNotEmpty
             ? Text(emoji, style: TextStyle(fontSize: size * 0.55, height: 1))
             : Icon(NxI.robot, size: size * 0.55, color: cs.primary);

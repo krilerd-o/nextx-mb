@@ -16,6 +16,7 @@ import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_surface_card.dart';
 import '../../widgets/review/onsite_review_page.dart' show offerOnsiteReviewAfterSign;
+import '../../widgets/nx_net_image.dart';
 
 /// The app's own orientation outside the signing page: the app does not lock
 /// it (empty list = whatever the platform / Info.plist allows).
@@ -315,7 +316,7 @@ class _SignBox extends StatelessWidget {
       image = bytes == null ? Icon(NxI.checkCircle, color: cs.primary) : Image.memory(bytes, fit: BoxFit.contain);
     } else {
       final url = path.startsWith('http') || path.startsWith('/') ? path : '/uploads/$path';
-      image = Image.network(
+      image = NxNetImage(
         api.absoluteUrl(url),
         fit: BoxFit.contain,
         errorBuilder: (_, _, _) => Center(child: Icon(NxI.checkCircle, color: cs.primary)),

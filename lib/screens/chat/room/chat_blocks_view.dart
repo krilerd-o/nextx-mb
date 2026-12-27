@@ -5,6 +5,7 @@ import '../../../core/chat_blocks.dart';
 import 'camp_mrkdwn_view.dart';
 import 'chat_press_menus.dart';
 import '../../../core/ui_font.dart';
+import '../../../widgets/nx_net_image.dart';
 
 /// Block Kit content of an integration message (header, sections, fields, context, images, buttons).
 class ChatBlocks extends StatelessWidget {
@@ -42,7 +43,7 @@ class ChatBlocks extends StatelessWidget {
             'header' => Text('${b['text']}', style: theme.textTheme.titleSmall?.copyWith(color: fg, fontWeight: FontWeight.w700)),
             'divider' => Divider(height: 8, color: fg.withValues(alpha: 0.25)),
             'context' => md('${b['text']}', style: theme.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.75))),
-            'image' => ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network('${b['url']}', fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
+            'image' => ClipRRect(borderRadius: BorderRadius.circular(8), child: NxNetImage('${b['url']}', fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
             'actions' => Wrap(children: [for (final x in (b['buttons'] as List).whereType<Map>()) button(x)]),
             'rich_text' => ChatRichTextView(paragraphs: (b['paragraphs'] as List).cast<ChatRichParagraph>(), fg: fg, onOpenUrl: onOpenUrl),
             _ => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

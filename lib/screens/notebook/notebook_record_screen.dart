@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../core/i18n.dart';
 import '../../core/notebook/notebook_recording.dart';
 import '../../services/notebook/notebook_recorder.dart';
+import '../../widgets/nx_ticking.dart';
 import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import '../comm_ai/comm_ai_isaac.dart';
@@ -25,7 +26,6 @@ class NotebookRecordScreen extends StatefulWidget {
 
 class _NotebookRecordScreenState extends State<NotebookRecordScreen> {
   NotebookRecorder get r => widget.recorder;
-  Timer? _tick;
   bool _closing = false;
 
   /// Own messenger: "คั่นเวลาที่ …" stays on this screen (it does not follow the user back to the notebook).
@@ -36,14 +36,10 @@ class _NotebookRecordScreenState extends State<NotebookRecordScreen> {
     super.initState();
     r.screenShown();
     r.addListener(_onChange);
-    _tick = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (mounted) setState(() {});
-    });
   }
 
   @override
   void dispose() {
-    _tick?.cancel();
     r.removeListener(_onChange);
     _hide();
     super.dispose();
@@ -202,7 +198,10 @@ class _NotebookRecordScreenState extends State<NotebookRecordScreen> {
                     children: [
                       _topBar(context),
                       const SizedBox(height: 6),
-                      _Timer(ms: r.elapsed.inMilliseconds, paused: paused),
+                      NxTicking(
+                        every: const Duration(milliseconds: 500),
+                        builder: (_) => _Timer(ms: r.elapsed.inMilliseconds, paused: paused),
+                      ),
                       const SizedBox(height: 8),
                       Center(
                         child: _StatusLine(paused: paused, live: r.live, recording: live),
