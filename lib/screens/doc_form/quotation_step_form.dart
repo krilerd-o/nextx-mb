@@ -1453,7 +1453,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
               alignment: Alignment.centerRight,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: remark ? const SizedBox.shrink() : Text('฿${formatMoney(amounts.afterDisc)}', key: ValueKey('qline-$i-amount'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900)),
+                child: remark ? const SizedBox.shrink() : Text('฿${formatMoney(amounts.afterDisc)}', key: ValueKey('qline-$i-amount'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
               ),
             ),
           ),
@@ -1487,7 +1487,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
                           _lineName(l),
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.3),
+                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
                       Padding(
@@ -2324,7 +2324,7 @@ class QuotationStepFormState extends State<QuotationStepForm> {
         Text(
           '฿${formatMoney(t.grandTotal)}',
           key: const ValueKey('docform-bar-total'),
-          style: (count == 0 ? theme.textTheme.titleMedium : theme.textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w900, color: count == 0 ? cs.onSurfaceVariant : cs.primary),
+          style: (count == 0 ? theme.textTheme.titleMedium : theme.textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w700, color: count == 0 ? cs.onSurfaceVariant : cs.primary),
         ),
       ]),
     ]);

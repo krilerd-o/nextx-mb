@@ -620,7 +620,7 @@ class JobActivityTile extends StatelessWidget {
                       _s(a['subject']).isNotEmpty ? _s(a['subject']) : (_s(a['title']).isNotEmpty ? _s(a['title']) : tr('กิจกรรม')),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700, height: 1.3),
+                      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
                   const SizedBox(width: 6),

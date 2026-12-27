@@ -353,7 +353,7 @@ class _Item extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           withBadge,
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           Text(
             tr(dest.label),
             maxLines: 1,
@@ -361,7 +361,7 @@ class _Item extends StatelessWidget {
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               fontSize: 11,
-              height: 1.2,
+              height: 1.42,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected ? cs.onSurface : cs.onSurfaceVariant,
             ),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'core/detail_fields_pref.dart';
 import 'package:provider/provider.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'core/app_alice.dart';
 import 'core/app_config.dart';
 import 'core/effects.dart';
@@ -24,7 +25,11 @@ void main() {
     if (!kIsWeb) Effects.setCoreCounter(() => Platform.numberOfProcessors);
     // Independent startup reads side by side (each was awaited in turn before).
     final device = _readDevice();
-    await Future.wait([
+    // The saved font / scale / colours: read before the first frame, so the app does not
+    // open in the default look and switch a moment later.
+    final prefs = _readPrefs();
+    await Future.wait<void>([
+      prefs,
       AppVersion.load(),
       DetailFieldsPref.load(),
       device.then((d) => Effects.init(specs: d.specs)),
@@ -32,6 +37,7 @@ void main() {
       NxMapsRuntime.init(),
     ]);
     _applyDeviceHeaders(await device);
+    final saved = await prefs;
     initAppAlice();
     // Voice / video calls (WebRTC + CallKit / full-screen incoming call).
     initCalls();
@@ -39,7 +45,7 @@ void main() {
     NxTapTracker.ensure();
     runApp(
       ChangeNotifierProvider(
-        create: (_) => AppConfig(),
+        create: (_) => AppConfig(prefs: saved),
         child: const NextXMobileApp(),
       ),
     );
@@ -52,6 +58,15 @@ void main() {
       unawaited(HmsPush.init());
     });
   });
+}
+
+/// Null when storage can't be read: the app starts on the default look.
+Future<SharedPreferences?> _readPrefs() async {
+  try {
+    return await SharedPreferences.getInstance();
+  } catch (_) {
+    return null;
+  }
 }
 
 class _Device {

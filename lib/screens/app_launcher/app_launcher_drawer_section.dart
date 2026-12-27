@@ -83,7 +83,7 @@ class _AppLauncherDrawerSectionState extends State<AppLauncherDrawerSection> {
                             child: Icon(LucideIcons300.grip, color: cs.onSurfaceVariant),
                           ),
                           const SizedBox(height: 6),
-                          Text(tr('ทั้งหมด / แก้ไข'), maxLines: 2, textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(height: 1.2)),
+                          Text(tr('ทั้งหมด / แก้ไข'), maxLines: 2, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
                         ]),
                       ),
                     ),

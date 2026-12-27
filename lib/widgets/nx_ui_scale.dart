@@ -1,5 +1,42 @@
 import 'package:flutter/material.dart';
 
+/// The phone's own text scaler times the app's screen scale.
+///
+/// Wraps the system scaler instead of reading one factor from it: Android 14+ enlarges
+/// small text more than headings, which a single number loses. When the app scale shrinks
+/// text, what was readable stays at [floor] px or more (captions are 10–11 px already).
+@immutable
+class NxTextScaler extends TextScaler {
+  const NxTextScaler(this.system, this.factor);
+
+  final TextScaler system;
+  final double factor;
+
+  static const double floor = 10;
+
+  @override
+  double scale(double fontSize) {
+    final base = system.scale(fontSize);
+    final v = base * factor;
+    // Below 8 it is not text but code asking for the ratio (`scale(1)`).
+    if (factor >= 1 || v >= floor || fontSize < 8) return v;
+    return base < floor ? base : floor;
+  }
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => system.textScaleFactor * factor;
+
+  @override
+  bool operator ==(Object other) => other is NxTextScaler && other.system == system && other.factor == factor;
+
+  @override
+  int get hashCode => Object.hash(system, factor);
+
+  @override
+  String toString() => '$system × $factor';
+}
+
 /// Whole-app screen scale (Settings → ขนาดหน้าจอ): text, control density and
 /// icons follow one value, on top of the phone's own text-size setting.
 ///
@@ -53,7 +90,7 @@ class _NxUiScaleState extends State<NxUiScale> {
     // Only the text scaler changes; everything else is passed through as is.
     final mq = MediaQuery.of(context);
     return MediaQuery(
-      data: mq.copyWith(textScaler: TextScaler.linear(mq.textScaler.scale(1) * scale)),
+      data: mq.copyWith(textScaler: NxTextScaler(mq.textScaler, scale)),
       child: Theme(data: theme, child: widget.child),
     );
   }

@@ -414,7 +414,7 @@ class _Summary extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(icon, size: 18, color: c),
               const SizedBox(height: 6),
-              Text('$n', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900, color: c)),
+              Text('$n', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: c)),
               Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelSmall),
             ]),
           ),
@@ -528,7 +528,7 @@ class _JobCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     color: color.withValues(alpha: 0.08),
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Text(hasTime ? '${two(d.hour)}:${two(d.minute)}' : '—', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900, color: color)),
+                      Text(hasTime ? '${two(d.hour)}:${two(d.minute)}' : '—', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: color)),
                       const SizedBox(height: 2),
                       Text(dayLabel, style: theme.textTheme.labelSmall?.copyWith(color: overdue ? cs.error : cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
                     ]),
@@ -551,7 +551,7 @@ class _JobCard extends StatelessWidget {
                           ],
                         ]),
                         const SizedBox(height: 4),
-                        Text(entityTitle(row, module: 'job'), maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.3)),
+                        Text(entityTitle(row, module: 'job'), maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
                         if (customer.isNotEmpty || contact.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Row(children: [

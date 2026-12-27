@@ -450,24 +450,32 @@ class AppTheme {
   }
 
   static TextTheme _uiText(ColorScheme scheme, String family) {
-    const base = TextTheme(
+    // Every style names its line height: Material's own (1.12–1.33 for titles) are made for
+    // Latin and cut Thai tone marks off (see UiFont.lineHeight).
+    final lh = uiLineHeight(family);
+    double atLeast(double h) => h > lh ? h : lh;
+    final base = TextTheme(
       displayLarge: TextStyle(
         fontSize: 44,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.8,
-        fontFeatures: [FontFeature.tabularFigures()],
+        height: lh,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
-      displayMedium: TextStyle(fontSize: 32, fontWeight: FontWeight.w600, letterSpacing: -0.5),
-      headlineLarge: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, letterSpacing: -0.5),
-      headlineMedium: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.4),
-      titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-      titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      bodyLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w400, height: 1.35),
-      bodyMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w400, height: 1.35),
-      bodySmall: TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
-      labelLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      labelMedium: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-      labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+      displayMedium: TextStyle(fontSize: 32, fontWeight: FontWeight.w600, letterSpacing: -0.5, height: lh),
+      displaySmall: TextStyle(height: lh),
+      headlineLarge: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, letterSpacing: -0.5, height: lh),
+      headlineMedium: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.4, height: lh),
+      headlineSmall: TextStyle(height: lh),
+      titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: lh),
+      titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: atLeast(1.5)),
+      titleSmall: TextStyle(height: atLeast(1.43)),
+      bodyLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w400, height: lh),
+      bodyMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w400, height: lh),
+      bodySmall: TextStyle(fontSize: 13, fontWeight: FontWeight.w400, height: lh),
+      labelLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: atLeast(1.43)),
+      labelMedium: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, height: lh),
+      labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, height: atLeast(1.45)),
     );
     // The chosen font everywhere (bundled in assets/fonts — no network, no flicker).
     return base.apply(

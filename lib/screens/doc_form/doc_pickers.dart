@@ -1106,7 +1106,7 @@ class _CatalogPickerPageState extends State<CatalogPickerPage> with _Debounced<C
                     Expanded(
                       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(tr('เลือก $count รายการ · ${_fmtQty(totalQty)} ชิ้น'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-                        Text('฿${formatMoney(totalPrice)}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900)),
+                        Text('฿${formatMoney(totalPrice)}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                       ]),
                     ),
                     const SizedBox(width: 8),
@@ -1172,7 +1172,7 @@ class _CatalogRow extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(view.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.25)),
+                  Text(view.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 3),
                   Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     _Badge(text: _kindNames[module] ?? module, color: tint),

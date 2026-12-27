@@ -129,7 +129,11 @@ const List<String> _spaceBundleKeys = [
 const int _maxAvatarBytes = 400000;
 
 class AppConfig extends ChangeNotifier {
-  AppConfig() {
+  /// [prefs] (main reads it before `runApp`): the saved look — theme mode, accent, font,
+  /// scale, language — is in place for the very first frame. Without it the app starts on
+  /// the defaults and switches font / size / colour once the saved values are read.
+  AppConfig({SharedPreferences? prefs}) {
+    if (prefs != null) _readAppearance(prefs);
     // A new app state starts with no screen data from an earlier one.
     NxSwrCache.instance.reset();
     _api.setOnUnauthorized(_handleUnauthorized);
@@ -606,24 +610,12 @@ class AppConfig extends ChangeNotifier {
         u.contains('10.0.2.2:4000');
   }
 
-  Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    // Screens that must read a saved choice before their first frame.
-    MenuHubPrefs.attach(prefs);
-    IsaacAccessCache.attach(prefs);
-    final savedUrl = prefs.getString(_keyApiBaseUrl);
-    // Old builds stored a local dev URL by default; a server the user picked
-    // (confirmed) is kept as it is, local or not.
-    final confirmedServer = prefs.getBool(_keyServerConfirmed) ?? false;
-    final loaded = (savedUrl == null || savedUrl.isEmpty || (!confirmedServer && _isLegacyLocalUrl(savedUrl)))
-        ? kDefaultApiBaseUrl
-        : savedUrl;
-    _apiBaseUrl = resolveApiBaseUrl(loaded);
+  /// How the app looks on this device (no session data).
+  void _readAppearance(SharedPreferences prefs) {
     final modeIndex = prefs.getInt(_keyThemeMode);
     if (modeIndex != null && modeIndex >= 0 && modeIndex <= 2) {
       _themeMode = ThemeMode.values[modeIndex];
     }
-    _gettingStartedDone = prefs.getBool(_keyGettingStartedDone) ?? false;
     // Saved by web key; older installs saved an index into the 9-colour palette.
     var accentKey = prefs.getString(_keyAccentKey);
     if (accentKey == null) {
@@ -643,6 +635,23 @@ class AppConfig extends ChangeNotifier {
     _uiScale = resolveUiScale(prefs.getDouble(_keyUiScale));
     _navDock = resolveNavDock(prefs.getString(_keyNavDock));
     L10n.set(_uiLocaleCode);
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Screens that must read a saved choice before their first frame.
+    MenuHubPrefs.attach(prefs);
+    IsaacAccessCache.attach(prefs);
+    final savedUrl = prefs.getString(_keyApiBaseUrl);
+    // Old builds stored a local dev URL by default; a server the user picked
+    // (confirmed) is kept as it is, local or not.
+    final confirmedServer = prefs.getBool(_keyServerConfirmed) ?? false;
+    final loaded = (savedUrl == null || savedUrl.isEmpty || (!confirmedServer && _isLegacyLocalUrl(savedUrl)))
+        ? kDefaultApiBaseUrl
+        : savedUrl;
+    _apiBaseUrl = resolveApiBaseUrl(loaded);
+    _readAppearance(prefs);
+    _gettingStartedDone = prefs.getBool(_keyGettingStartedDone) ?? false;
     _dateFormatPattern = prefs.getString(_keyDateFormat) ?? 'dd/MM/yyyy HH:mm';
     _recentServers = prefs.getStringList(_keyRecentServers) ?? const [];
     _recentAccounts = decodeRecentAccounts(prefs.getString(_keyRecentAccounts));

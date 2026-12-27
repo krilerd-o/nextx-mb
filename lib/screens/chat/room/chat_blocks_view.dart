@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/chat_blocks.dart';
 import 'camp_mrkdwn_view.dart';
 import 'chat_press_menus.dart';
+import '../../../core/ui_font.dart';
 
 /// Block Kit content of an integration message (header, sections, fields, context, images, buttons).
 class ChatBlocks extends StatelessWidget {
@@ -108,7 +109,7 @@ class _ChatRichTextViewState extends State<ChatRichTextView> {
         fontStyle: r.italic ? FontStyle.italic : null,
         decoration: r.strike ? TextDecoration.lineThrough : null,
       );
-      if (r.code) st = st.copyWith(fontFamily: 'monospace', fontSize: (base.fontSize ?? 15) - 1.5, backgroundColor: fg.withValues(alpha: 0.10));
+      if (r.code) st = st.copyWith(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: (base.fontSize ?? 15) - 1.5, backgroundColor: fg.withValues(alpha: 0.10));
       if (r.mention) st = st.copyWith(color: accent, fontWeight: FontWeight.w600, backgroundColor: accent.withValues(alpha: onAccent ? 0.18 : 0.10));
       TapGestureRecognizer? tap;
       if (r.url != null) {
@@ -148,7 +149,7 @@ class _ChatRichTextViewState extends State<ChatRichTextView> {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: fg.withValues(alpha: 0.12)),
               ),
-              child: Text(p.text, style: base.copyWith(fontFamily: 'monospace', fontSize: (base.fontSize ?? 15) - 1.5, height: 1.4)),
+              child: Text(p.text, style: base.copyWith(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: (base.fontSize ?? 15) - 1.5, height: 1.4)),
             ),
           _ => Padding(padding: const EdgeInsets.only(bottom: 2), child: rich(p.runs)),
         },
