@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/nx_swr_cache.dart';
+import '../core/nx_transitions.dart';
 import '../services/api_client.dart';
 import 'nx_refresh_bar.dart';
 import 'nx_skeleton.dart';
@@ -104,6 +105,8 @@ class NxCachedFutureState<T> extends State<NxCachedFuture<T>> {
     setState(apply);
     try {
       final next = await widget.load();
+      // Not in the middle of the page sliding in: a full list built there drops frames.
+      if (nxAfterTransition() case final moving?) await moving;
       if (!mounted) return;
       if (key != null) NxSwrCache.instance.put<T>(key, next, persist: widget.persist);
       setState(() {
@@ -114,6 +117,7 @@ class NxCachedFutureState<T> extends State<NxCachedFuture<T>> {
         debugFromCache = false;
       });
     } catch (e) {
+      if (nxAfterTransition() case final moving?) await moving;
       if (!mounted) return;
       setState(() {
         _error = e;

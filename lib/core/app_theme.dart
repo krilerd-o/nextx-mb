@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 import '../widgets/fields/nx_field_chrome.dart';
@@ -183,6 +184,12 @@ class AppTheme {
       scaffoldBackgroundColor: scaffold,
       fontFamily: family,
       fontFamilyFallback: uiFontFallback(family),
+      // Pages opened by the router move like the ones [nxPush] opens (both used to be seen
+      // side by side on Android, each with its own movement and timing).
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      }),
       dialogTheme: DialogThemeData(
         backgroundColor: card,
         elevation: 0,

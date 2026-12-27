@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_config.dart';
 import '../../core/effects.dart';
+import '../../core/nx_motion.dart';
 import '../../core/ui_font.dart' show kUiScales;
 import '../../core/account_servers.dart';
 import '../../core/app_version.dart';
@@ -253,19 +254,28 @@ class ProfileDrawer extends StatefulWidget {
   State<ProfileDrawer> createState() => _ProfileDrawerState();
 }
 
-class _ProfileDrawerState extends State<ProfileDrawer> {
+class _ProfileDrawerState extends State<ProfileDrawer> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _presence;
   int? _deviceCount;
   final Map<String, int> _unread = {};
 
   /// Spaces whose sign-in ended (token gone or refused): tap signs in again.
   final Set<String> _expired = {};
-  double _drag = 0;
+
+  /// How far the drawer is dragged off (px, ≤ 0). Only the drawer's position follows it:
+  /// the content is not rebuilt while the finger moves.
+  late final AnimationController _drag = AnimationController.unbounded(vsync: this, value: 0);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _drag.dispose();
+    super.dispose();
   }
 
   AppConfig get _config => context.read<AppConfig>();
@@ -416,17 +426,19 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
     return Align(
       alignment: Alignment.centerLeft,
       child: GestureDetector(
-        onHorizontalDragUpdate: (d) => setState(() => _drag = (_drag + d.delta.dx).clamp(-width, 0)),
+        onHorizontalDragUpdate: (d) => _drag.value = (_drag.value + d.delta.dx).clamp(-width, 0.0),
         onHorizontalDragEnd: (d) {
-          if (_drag < -width * 0.3 || (d.primaryVelocity ?? 0) < -500) {
+          if (_drag.value < -width * 0.3 || (d.primaryVelocity ?? 0) < -500) {
             Navigator.of(context).pop();
           } else {
-            setState(() => _drag = 0);
+            _drag.animateTo(0, duration: NxMotion.duration(context, NxMotion.springBackMs), curve: NxMotion.settleCurve);
           }
         },
-        child: Transform.translate(
-          offset: Offset(_drag, 0),
-          child: Material(
+        child: AnimatedBuilder(
+          animation: _drag,
+          builder: (context, child) => Transform.translate(offset: Offset(_drag.value, 0), child: child),
+          child: RepaintBoundary(
+            child: Material(
             key: const ValueKey('profile-drawer'),
             color: cs.surface,
             elevation: 12,
@@ -446,6 +458,7 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
                 ),
                 Expanded(child: _panel(context)),
               ]),
+            ),
             ),
           ),
         ),
