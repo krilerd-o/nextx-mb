@@ -910,7 +910,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   String _labelFor(String key) {
     for (final f in _fields) {
       if (f['name']?.toString() == key) {
-        return f['label_th']?.toString() ?? f['label']?.toString() ?? key;
+        return firstText([f['label_th'], f['label'], f['label_en'], key]);
       }
     }
     return key;

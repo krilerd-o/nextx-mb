@@ -122,7 +122,7 @@ class _EntityCreateScreenState extends State<EntityCreateScreen> {
   Future<void> _scanCard() async {
     final formFields = <String, String>{
       for (final f in _fields)
-        if (!fieldIsReadonly(f) && fieldName(f).isNotEmpty) fieldName(f): (f['label_th'] ?? f['label'] ?? fieldName(f)).toString(),
+        if (!fieldIsReadonly(f) && fieldName(f).isNotEmpty) fieldName(f): firstText([f['label_th'], f['label'], f['label_en'], fieldName(f)]),
     };
     final r = await CardScanFlow.run(context, module: widget.module, formFields: formFields, currentValues: Map.of(_values));
     if (r == null || !mounted) return;
@@ -164,13 +164,13 @@ class _EntityCreateScreenState extends State<EntityCreateScreen> {
     final opts = _picklists[field];
     if (opts == null || v == null) return v;
     final hit = opts.where((o) => '${o['value']}' == '$v').firstOrNull;
-    final label = hit == null ? null : (hit['label_th'] ?? hit['label'] ?? hit['label_en']);
-    return label == null ? v : {'id': '$v', 'label': '$label'};
+    final label = hit == null ? '' : firstText([hit['label_th'], hit['label'], hit['label_en']]);
+    return label.isEmpty ? v : {'id': '$v', 'label': label};
   }
 
   String _labelOf(String name) {
     final f = _fields.where((x) => fieldName(x) == name).firstOrNull;
-    return f == null ? name : (f['label_th'] ?? f['label'] ?? name).toString();
+    return f == null ? name : firstText([f['label_th'], f['label'], f['label_en'], name]);
   }
 
   /// "เฉพาะช่องจำเป็น": a short form with just what must be filled.

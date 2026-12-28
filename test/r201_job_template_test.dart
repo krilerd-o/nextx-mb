@@ -3,6 +3,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:nextx_mobile/widgets/fields/nx_pick_option.dart';
+import 'package:nextx_mobile/widgets/fields/field_ui_type.dart';
+import 'package:nextx_mobile/screens/crm/custom_views.dart';
+import 'package:nextx_mobile/core/workspace_models.dart';
+import 'package:nextx_mobile/core/doc_form/job_form_rules.dart';
+import 'package:nextx_mobile/core/doc_form/doc_template_fields.dart';
 import 'package:nextx_mobile/core/doc_form/doc_form_rules.dart';
 import 'package:nextx_mobile/screens/doc_form/doc_form_launcher.dart';
 
@@ -107,6 +113,47 @@ void main() {
     expect(b['job_template_id'], 2);
     expect(jsonDecode(b['work_types'] as String), ['install', 'other']);
     expect([b['work_type_other'], jsonDecode(b['system_types'] as String), b['system_status']], ['ย้ายตู้', ['cctv'], 'abnormal']);
+  });
+
+  // The BA form: system names have only an English label (`label_th` is "", not null).
+  const systems = [
+    {'key': 'fm200', 'label_th': '', 'label_en': 'FM200 Fire Suppression System'},
+    {'key': 'hssd', 'label_th': ' ', 'label_en': 'HSSD'},
+    {'key': 'co2', 'label_th': '', 'label_en': ''},
+  ];
+
+  test('tick labels: the language asked for, else the other one, else the key', () {
+    for (final g in ['work_types', 'system_types', 'service_results', 'service_types', 'acknowledgement']) {
+      final ctx = {
+        'document': {'options': {g: [...systems, {'key': 'th', 'label_th': 'ไทย', 'label_en': ''}]}},
+        'template_fields': {'acknowledgement_options': [...systems, {'key': 'th', 'label_th': 'ไทย', 'label_en': ''}]},
+      };
+      for (final en in [false, true]) {
+        expect([for (final o in docTickOptions(ctx, g, en: en)) o.label], ['FM200 Fire Suppression System', 'HSSD', 'co2', 'ไทย'], reason: '$g en=$en');
+      }
+    }
+    final both = {'document': {'options': {'work_types': [{'key': 'a', 'label_th': 'ติดตั้ง', 'label_en': 'Install'}]}}};
+    expect(docTickOptions(both, 'work_types').single.label, 'ติดตั้ง');
+    expect(docTickOptions(both, 'work_types', en: true).single.label, 'Install');
+  });
+
+  test('an empty Thai label never hides the name elsewhere', () {
+    expect(fieldLabel({'name': 'x', 'label_th': '', 'label': 'Site'}), 'Site');
+    expect(NxPickOption.fromMap({'value': 'v', 'label_th': '', 'label': 'Label'}).label, 'Label');
+    expect(WsStatus({'id': 1, 'label_th': '', 'name': 'Open'}).label, 'Open');
+    expect(nxLabel({'value': 'v', 'label_th': '', 'label_en': 'English'}), 'English');
+    expect(jobChoices('job_type', {'job_type': [{'value': 'v', 'value_th': '', 'label': 'ป้าย'}]}, const []).single.label, 'ป้าย');
+  });
+
+  testWidgets('create: Template-2 system chips show the English name when Thai is empty', (tester) async {
+    final doc = (ctxAll['document'] as Map).cast<String, Object>();
+    final h = await openJob(tester, ctx: {'document': {...doc, 'options': {...(doc['options'] as Map), 'system_types': systems}}});
+    await h.tap(const ValueKey('joblayout-template2'));
+    await toDetails(h);
+    expect(find.descendant(of: find.byKey(const ValueKey('job-tick-system_types-fm200')), matching: find.text('FM200 Fire Suppression System')), findsOneWidget);
+    await h.tap(const ValueKey('job-tick-system_types-fm200'));
+    await h.tap(const ValueKey('docform-save'), settleFrames: 12);
+    expect(jsonDecode(h.body('POST', '/api/entity/job')['system_types'] as String), ['fm200']);
   });
 
   testWidgets('create: Template-1 service types + manday', (tester) async {

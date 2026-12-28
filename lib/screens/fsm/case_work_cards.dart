@@ -21,8 +21,8 @@ Map<String, dynamic> _withStatus(Map<String, dynamic> it, WsStatus s) => {
       'status_id': int.tryParse(s.id) ?? s.id,
       'status_is_done': s.isDone ? 1 : 0,
       'status_color': s.raw['color'],
-      'status_label_th': s.raw['label_th'] ?? s.raw['name'],
-      'status_label_en': s.raw['label_en'] ?? s.raw['name'],
+      'status_label_th': firstText([s.raw['label_th'], s.raw['name']]),
+      'status_label_en': firstText([s.raw['label_en'], s.raw['name']]),
       'status_name': s.name,
     };
 

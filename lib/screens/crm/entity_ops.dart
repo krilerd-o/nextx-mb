@@ -1759,7 +1759,7 @@ class _RelatedHubPanelState extends State<_RelatedHubPanel> {
           // Relations with no rows are hidden entirely (header too).
           for (final g in _groups.where((g) => extractMapList(g['items']).isNotEmpty)) ...[
             _RelatedCard(
-              title: g['label_th']?.toString() ?? g['label']?.toString() ?? g['key']?.toString() ?? 'ที่เกี่ยวข้อง',
+              title: firstText([g['label_th'], g['label'], g['label_en'], g['key'], 'ที่เกี่ยวข้อง']),
               module: _moduleOf(g, extractMapList(g['items']).first),
               count: extractMapList(g['items']).length,
               loading: false,

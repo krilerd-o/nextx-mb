@@ -210,8 +210,8 @@ class CardFieldContext {
   String label(String name) {
     final f = fields[name];
     if (f != null) {
-      final v = L10n.isEn ? (f['label_en'] ?? f['label']) : (f['label_th'] ?? f['label']);
-      if (v != null && '$v'.isNotEmpty) return '$v';
+      final v = L10n.isEn ? firstText([f['label_en'], f['label']]) : firstText([f['label_th'], f['label']]);
+      if (v.isNotEmpty) return v;
     }
     final m = metaLabels[name];
     if (m != null) return L10n.isEn ? m.$2 : m.$1;

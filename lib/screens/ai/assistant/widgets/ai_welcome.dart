@@ -153,8 +153,8 @@ class AiWelcome extends StatelessWidget {
           _Section(title: tr('แนะนำสำหรับคุณ')),
           for (final p in suggestions.take(3))
             _SuggestionTile(
-              label: '${(L10n.isEn ? p['name_en'] : p['name_th']) ?? p['name_th'] ?? ''}',
-              onTap: () => onSuggestion('${(L10n.isEn ? p['prompt_en'] : p['prompt_th']) ?? p['prompt_th'] ?? ''}'),
+              label: trPair(p['name_th'], p['name_en']),
+              onTap: () => onSuggestion(trPair(p['prompt_th'], p['prompt_en'])),
             ),
         ],
         if (recents.isNotEmpty && folderName == null) ...[

@@ -1,3 +1,5 @@
+import '../../core/i18n.dart';
+
 /// Canonical CRM UI types — mirrors NEXTX `UITYPE_OPTIONS` plus gallery extras.
 enum FieldUiType {
   text,
@@ -587,11 +589,7 @@ bool fieldIsReadonly(Map<String, dynamic> field) {
 
 /// The field's label for people: a storage hint such as " (HTML)" (quotation
 /// text blocks: "เงื่อนไข (HTML)") is not shown.
-String fieldLabel(Map<String, dynamic> field) => (field['label_th']?.toString() ??
-        field['label']?.toString() ??
-        field['labelTh']?.toString() ??
-        field['name']?.toString() ??
-        '')
+String fieldLabel(Map<String, dynamic> field) => firstText([field['label_th'], field['label'], field['labelTh'], field['label_en'], field['name']])
     .replaceAll(RegExp(r'\s*\(\s*html\s*\)\s*$', caseSensitive: false), '');
 
 String fieldName(Map<String, dynamic> field) =>

@@ -102,14 +102,15 @@ String? trn(String? th) => th == null ? null : L10n.translate(th);
 int uiYear(int gregorianYear) => L10n.isEn ? gregorianYear : gregorianYear + 543;
 
 /// Server text that comes in both languages (`label_th` / `label_en`): the
-/// current language's one, else the other.
-String trPair(Object? th, Object? en) {
-  String clean(Object? v) {
-    final s = '${v ?? ''}'.trim();
-    return s == 'null' ? '' : s;
-  }
+/// current language's one, else the other. [english] = another language than the app's (a document's).
+String trPair(Object? th, Object? en, {bool? english}) => firstText((english ?? L10n.isEn) ? [en, th] : [th, en]);
 
-  final t = clean(th), e = clean(en);
-  if (L10n.isEn) return e.isNotEmpty ? e : t;
-  return t.isNotEmpty ? t : e;
+/// First value with text. Servers send a missing label as `null` or as `""`,
+/// so `??` alone shows an empty label.
+String firstText(Iterable<Object?> values) {
+  for (final v in values) {
+    final s = '${v ?? ''}'.trim();
+    if (s.isNotEmpty && s != 'null') return s;
+  }
+  return '';
 }
