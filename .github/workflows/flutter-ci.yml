@@ -330,8 +330,10 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
 
-  # iOS / iPadOS: always build without signing (catches Xcode / pod errors on every push).
-  # With the App Store secrets it also signs an .ipa and uploads it to TestFlight.
+  # iOS / iPadOS: only on a manual run (Actions → Flutter CI → Run workflow), never on a push,
+  # a merge to main or a pull request: GitHub's shared Macs are scarce, and our own automatic
+  # builds took the place of release builds in the queue.
+  # With the App Store secrets it also signs an .ipa and, with "testflight", uploads it.
   # Secrets (Settings → Secrets → Actions), all optional:
   # - IOS_GOOGLE_CLIENT_ID          iOS OAuth client of the server's Google project (Google Sign-In)
   # - GOOGLE_SERVICE_INFO_PLIST_BASE64  base64 of GoogleService-Info.plist (push)
@@ -341,7 +343,7 @@ jobs:
   #                                 (both profiles need App Group group.com.moai.nextt.mobile — docs/IOS_WIDGETS_SETUP.md)
   # - ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8_BASE64  App Store Connect API key (upload)
   build-ios:
-    if: ${{ !inputs.firebase_only }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.firebase_only }}
     needs: analyze-test
     runs-on: macos-latest
     # extra time: TestFlight External waits for Apple to process the build before submitting it for review
