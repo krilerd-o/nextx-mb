@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'i18n.dart';
 
 /// Slash commands for the ISAAC composer: built-in ones, the business's quick
 /// prompts (`/api/ai/quick-prompts`) and the user's own (`/api/ai/my-prompts`).
@@ -52,8 +53,8 @@ class AiCommand {
   bool get isCreate => create != null;
 
   factory AiCommand.fromQuickPrompt(Map<String, dynamic> m, {bool en = false}) {
-    final name = '${(en ? m['name_en'] : m['name_th']) ?? m['name_th'] ?? m['name'] ?? ''}';
-    final prompt = '${(en ? m['prompt_en'] : m['prompt_th']) ?? m['prompt_th'] ?? m['prompt'] ?? ''}';
+    final name = firstText([if (en) m['name_en'], m['name_th'], m['name']]);
+    final prompt = firstText([if (en) m['prompt_en'], m['prompt_th'], m['prompt']]);
     return AiCommand(
       command: aiCommandSlug('${m['code'] ?? ''}'.isNotEmpty ? '${m['code']}' : name),
       title: name,

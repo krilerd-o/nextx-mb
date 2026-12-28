@@ -19,10 +19,9 @@ import '../../widgets/nx_icon_button_style.dart';
 
 /// Label of a NEXTX field/option map in the current UI language.
 String nxLabel(Map m, {String fallback = ''}) {
-  final en = m['label_en'] ?? m['labelEn'] ?? m['value_en'];
-  final th = m['label_th'] ?? m['labelTh'] ?? m['value_th'];
-  final v = (L10n.isEn ? (en ?? m['label'] ?? th) : (th ?? m['label'] ?? en)) ?? m['name'] ?? m['value'] ?? fallback;
-  return v.toString();
+  final en = [m['label_en'], m['labelEn'], m['value_en']];
+  final th = [m['label_th'], m['labelTh'], m['value_th']];
+  return firstText([...(L10n.isEn ? en : th), m['label'], ...(L10n.isEn ? th : en), m['name'], m['value'], fallback]);
 }
 
 /// A NEXTX Custom View (มุมมอง) as returned by `/api/customviews`.
@@ -634,7 +633,7 @@ class _CustomViewEditorScreenState extends State<CustomViewEditorScreen> {
   String _opLabel(String op) {
     final o = _list('operators').where((e) => e['value'] == op).firstOrNull;
     if (o == null) return op;
-    return (L10n.isEn ? o['label_en'] : o['label_th'])?.toString() ?? op;
+    return firstText([trPair(o['label_th'], o['label_en']), op]);
   }
 
   bool _noValue(String op) => op == 'is_empty' || op == 'is_not_empty';

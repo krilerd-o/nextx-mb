@@ -11,7 +11,7 @@ class WsStatus {
 
   String get id => '${raw['id']}';
   String get name => '${raw['name'] ?? ''}';
-  String get label => '${(L10n.isEn ? raw['label_en'] : raw['label_th']) ?? raw['label_th'] ?? raw['name'] ?? ''}';
+  String get label => firstText([if (L10n.isEn) raw['label_en'], raw['label_th'], raw['name']]);
   int get sequence => int.tryParse('${raw['sequence'] ?? 0}') ?? 0;
   bool get isInitial => '${raw['is_initial']}' == '1' || raw['is_initial'] == true;
   bool get isDone => '${raw['is_done']}' == '1' || raw['is_done'] == true;

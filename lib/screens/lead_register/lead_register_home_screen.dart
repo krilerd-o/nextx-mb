@@ -69,7 +69,7 @@ class _LeadRegisterHomeScreenState extends State<LeadRegisterHomeScreen> {
                 child: ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                   leading: CircleAvatar(backgroundColor: leadAccent({'accent': t['accent']}), child: Icon(NxI.clipboardText, color: AppTheme.onColor(leadAccent({'accent': t['accent']})), size: 20)),
-                  title: Text(t['name_th']?.toString() ?? t['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
+                  title: Text(firstText([t['name_th'], t['name']]), style: const TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text('${t['question_count']} ${tr('คำถาม')} · ${t['description'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
                   trailing: i == 0 ? Chip(label: Text(tr('แนะนำ')), visualDensity: VisualDensity.compact) : null,
                   onTap: () => Navigator.pop(ctx, t['key'].toString()),
