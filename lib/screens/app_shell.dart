@@ -23,6 +23,8 @@ import '../widgets/nx_tab_nav.dart';
 import '../widgets/nx_shell_bar_override.dart';
 import '../core/shell_tabs.dart';
 import '../core/nx_page_route.dart';
+import '../core/nx_transitions.dart';
+import '../widgets/nx_hidden_tab.dart';
 import 'ai/assistant/ai_assistant_screen.dart';
 import 'auth/qr_login_scan_screen.dart';
 import 'approvals/approvals_screen.dart';
@@ -125,6 +127,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _annSub?.cancel();
+    _prewarmTimer?.cancel();
     super.dispose();
   }
 
@@ -133,21 +136,43 @@ class _AppShellState extends State<AppShell> {
   final Set<String> _built = {};
   bool _prewarmStarted = false;
 
-  /// After the first tab is on screen and idle, build the other tabs one at a
-  /// time so the first tap on them doesn't build + fetch in the same frame.
-  void _prewarm(List<String> ids) {
+  Timer? _prewarmTimer;
+  DateTime _lastScroll = DateTime(0);
+
+  /// The shell itself is on screen (no page or sheet over it).
+  bool _onTop = true;
+
+  /// Nothing is moving and nobody is typing: a long frame now goes unseen.
+  bool get _idle =>
+      _onTop &&
+      !NxTransitions.busy &&
+      View.of(context).viewInsets.bottom == 0 &&
+      DateTime.now().difference(_lastScroll) > const Duration(milliseconds: 300);
+
+  bool _onScroll(ScrollNotification n) {
+    if (n is ScrollUpdateNotification) _lastScroll = DateTime.now();
+    return false;
+  }
+
+  /// After the first tab is on screen, build the other tabs one at a time while the app is
+  /// idle, so the first tap on them doesn't build + fetch in the same frame — and so that
+  /// building them doesn't land in the middle of a scroll or a page opening.
+  void _prewarm() {
     if (_prewarmStarted) return;
     _prewarmStarted = true;
-    Future<void>(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
-      for (final id in ids) {
-        if (!mounted) return;
-        if (_built.contains(id)) continue;
-        setState(() => _built.add(id));
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-      }
-    });
+    _prewarmTimer = Timer(const Duration(milliseconds: 1500), _prewarmNext);
   }
+
+  void _prewarmNext() {
+    if (!mounted) return;
+    final next = _ids.where((id) => !_built.contains(id)).firstOrNull;
+    if (next == null) return;
+    final idle = _idle;
+    if (idle) setState(() => _built.add(next));
+    _prewarmTimer = Timer(Duration(milliseconds: idle ? 400 : 300), _prewarmNext);
+  }
+
+  List<String> _ids = const [];
 
   @override
   Widget build(BuildContext context) {
@@ -191,7 +216,8 @@ class _AppShellState extends State<AppShell> {
     _built
       ..removeWhere((id) => !ids.contains(id))
       ..add(_current);
-    _prewarm(ids);
+    _ids = ids;
+    _prewarm();
     final notifIndex = ids.indexOf('notifications');
     final omniIndex = ids.indexOf('omni');
     final campIndex = ids.indexOf('camp');
@@ -205,6 +231,7 @@ class _AppShellState extends State<AppShell> {
     // The dock moves only while this page is on screen, so coming back from
     // settings shows the menu gliding to its new place.
     final routeVisible = ModalRoute.of(context)?.isCurrent ?? true;
+    _onTop = routeVisible;
     if (routeVisible || _shownDock == null) _shownDock = config.navDock;
     final dock = _shownDock!;
     final nav = ListenableBuilder(
@@ -239,15 +266,21 @@ class _AppShellState extends State<AppShell> {
       children: [
         const _PendingSyncBanner(),
         Expanded(
-          child: IndexedStack(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: IndexedStack(
             index: selected,
             children: [
               for (final id in ids)
                 KeyedSubtree(
                   key: ValueKey('tab-$id'),
-                  child: NxShellTabScope(tabId: id, child: _built.contains(id) ? shellTabScreen(id) : const SizedBox.shrink()),
+                  child: NxHiddenTab(
+                    hidden: id != _current,
+                    child: NxShellTabScope(tabId: id, child: _built.contains(id) ? shellTabScreen(id) : const SizedBox.shrink()),
+                  ),
                 ),
             ],
+          ),
           ),
         ),
       ],

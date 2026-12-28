@@ -248,7 +248,7 @@ class _InspectionSummaryState extends State<InspectionSummary> {
                   painter: _RingPainter(value: v, color: vColor, track: cs.onSurface.withValues(alpha: 0.08), fail: c.total == 0 ? 0 : c.fail / c.total, failColor: cs.error),
                   child: Center(
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text('${(v * 100).round()}%', key: const ValueKey('insp-sum-pct'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
+                      Text('${(v * 100).round()}%', key: const ValueKey('insp-sum-pct'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                       Text('${c.checked}/${c.total}', style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                     ]),
                   ),
@@ -260,7 +260,7 @@ class _InspectionSummaryState extends State<InspectionSummary> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(_s('inspection_no').isEmpty ? '#$_id' : _s('inspection_no'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
                 const SizedBox(height: 2),
-                Text(_s('inspection_name').isEmpty ? tr('ใบตรวจรับ') : _s('inspection_name'), maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.3)),
+                Text(_s('inspection_name').isEmpty ? tr('ใบตรวจรับ') : _s('inspection_name'), maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   _Pill(key: const ValueKey('insp-sum-verdict'), icon: vIcon, text: vText, color: vColor, solid: true),
@@ -294,7 +294,7 @@ class _InspectionSummaryState extends State<InspectionSummary> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Column(children: [
-                        Text('$n', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900, color: color)),
+                        Text('$n', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: color)),
                         Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall),
                       ]),
                     ),

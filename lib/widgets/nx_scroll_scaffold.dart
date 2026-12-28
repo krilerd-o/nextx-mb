@@ -35,7 +35,7 @@ class NxScrollScaffold extends StatefulWidget {
     required this.body,
     this.floatingActionButton,
     this.bottomNavigationBar,
-    this.motionBlur = true,
+    this.motionBlur = false,
     this.bottomBlur = false,
     this.insetBody = true,
     this.resizeToAvoidBottomInset,
@@ -58,7 +58,8 @@ class NxScrollScaffold extends StatefulWidget {
   final Widget? floatingActionButton;
   final Widget? bottomNavigationBar;
 
-  /// Blur the content in the scroll direction while flinging fast.
+  /// Blur the content in the scroll direction while flinging fast. Off: it filters the
+  /// whole page again on exactly the frames that have the least time to spare.
   final bool motionBlur;
 
   /// Also fade/blur content toward the bottom edge (pages with a floating CTA).

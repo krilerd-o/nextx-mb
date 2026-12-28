@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:go_router/go_router.dart';
 
 import 'nx_breakpoint.dart';
+import 'nx_transitions.dart';
 
 Future<T?> nxPush<T>(BuildContext context, Widget page, {bool? root}) {
   final useRoot = root ?? !NxBreakpoint.of(context).twoPane;
@@ -58,7 +59,7 @@ class NxSidePanelRoute<T> extends PopupRoute<T> {
         child: ClipRRect(
           borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
           child: HeroControllerScope.none(
-            child: Navigator(onGenerateRoute: (s) => CupertinoPageRoute<void>(settings: s, builder: (_) => child)),
+            child: Navigator(observers: [NxTransitionObserver()], onGenerateRoute: (s) => CupertinoPageRoute<void>(settings: s, builder: (_) => child)),
           ),
         ),
       ),

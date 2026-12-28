@@ -16,6 +16,7 @@ import 'package:highlight/highlight.dart' show highlight, Node;
 import '../../../core/camp_mrkdwn.dart';
 import '../../../core/i18n.dart';
 import '../../../widgets/nx_icons.dart';
+import '../../../core/ui_font.dart';
 
 /// Colours of the web's Camp message text, for light / dark and for text on my own coloured bubble.
 class CampMdLook {
@@ -181,8 +182,7 @@ class _CampMrkdwnViewState extends State<CampMrkdwnView> {
             'i' => style.copyWith(fontStyle: FontStyle.italic),
             's' => style.copyWith(decoration: TextDecoration.lineThrough, decorationColor: style.color, color: style.color?.withValues(alpha: 0.9)),
             _ => style.copyWith(
-                fontFamily: 'monospace',
-                fontFamilyFallback: const ['Menlo', 'Courier'],
+                fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback,
                 fontSize: (style.fontSize ?? 14) * 0.86,
                 color: look.codeFg,
                 backgroundColor: look.codeBg,
@@ -604,8 +604,7 @@ class _CampCodeBlockViewState extends State<CampCodeBlockView> {
     final surface = dark ? const Color(0xFF1E293B).withValues(alpha: 0.9) : const Color(0xFFF1F5F9);
     final border = dark ? const Color(0xFF475569).withValues(alpha: 0.8) : const Color(0xFFCBD5E1).withValues(alpha: 0.8);
     final codeStyle = TextStyle(
-      fontFamily: 'monospace',
-      fontFamilyFallback: const ['Menlo', 'Courier'],
+      fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback,
       fontSize: 13,
       height: _lineH / 13,
       color: dark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B),

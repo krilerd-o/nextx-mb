@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'nx_back_handler.dart';
 
 import '../core/nx_breakpoint.dart';
+import '../core/nx_transitions.dart';
 import '../core/i18n.dart';
 
 class NxSplitView extends StatelessWidget {
@@ -156,6 +157,7 @@ class NxPaneHost extends StatelessWidget {
         child: NavigatorPopHandler(
           onPopWithResult: (_) => onPopRoot?.call(),
           child: Navigator(
+            observers: [NxTransitionObserver()],
             onGenerateRoute: (s) => MaterialPageRoute<void>(settings: s, builder: (_) => child),
           ),
         ),

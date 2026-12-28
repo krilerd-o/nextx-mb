@@ -18,6 +18,7 @@ import '../../../core/camp_doc.dart';
 import '../../../core/camp_quill.dart';
 import '../../../core/i18n.dart';
 import '../../../widgets/nx_icons.dart';
+import '../../../core/ui_font.dart';
 
 /// What the caret is typing: @person, #channel, :emoji or a /command at the start.
 @immutable
@@ -450,7 +451,7 @@ class CampEditor extends StatelessWidget {
       strikeThrough: const TextStyle(decoration: TextDecoration.lineThrough),
       link: TextStyle(color: dark ? const Color(0xFF7DD3FC) : Color.lerp(cs.onSurface, cs.primary, 0.85), decoration: TextDecoration.underline),
       inlineCode: InlineCodeStyle(
-        style: TextStyle(fontFamily: 'monospace', fontFamilyFallback: const ['Menlo', 'Courier'], fontSize: 13.5, color: codeFg),
+        style: TextStyle(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: 13.5, color: codeFg),
         backgroundColor: dark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFF4F4F5),
         radius: const Radius.circular(4),
       ),
@@ -462,7 +463,7 @@ class CampEditor extends StatelessWidget {
         BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant, width: 4))),
       ),
       code: DefaultTextBlockStyle(
-        base.copyWith(fontFamily: 'monospace', fontFamilyFallback: const ['Menlo', 'Courier'], fontSize: 13.5, height: 1.45),
+        base.copyWith(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: 13.5, height: 1.45),
         const HorizontalSpacing(0, 0),
         const VerticalSpacing(4, 4),
         vs,

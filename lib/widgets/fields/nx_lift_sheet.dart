@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/nx_breakpoint.dart';
+import '../nx_pop_transition.dart';
 import '../nx_surface_card.dart';
 
 /// Compact: lift sheet. Two-pane: anchored popover near the field.
@@ -70,6 +71,11 @@ Future<T?> _showAnchoredPopover<T>({
     area = field.center.dx < hinge.left ? Rect.fromLTRB(0, 0, hinge.left, screen.height) : Rect.fromLTRB(hinge.right, 0, screen.width, screen.height);
   }
   final reduced = NxMotion.reduced(context);
+  // The page of the dialog is what scales: grow from the field, wherever it is on it.
+  final grow = Alignment(
+    ((field.center.dx - area.left) / area.width * 2 - 1).clamp(-1.0, 1.0),
+    ((field.bottom - area.top) / area.height * 2 - 1).clamp(-1.0, 1.0),
+  );
   return showGeneralDialog<T>(
     context: context,
     useRootNavigator: true,
@@ -78,15 +84,10 @@ Future<T?> _showAnchoredPopover<T>({
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.black.withValues(alpha: 0.18),
-    transitionDuration: NxMotion.duration(context, 400),
+    transitionDuration: NxMotion.duration(context, NxMotion.popMs),
     pageBuilder: (ctx, _, _) => _PopoverBody(field: field, area: area, reduced: reduced, builder: builder),
-    transitionBuilder: (ctx, anim, _, child) {
-      final t = reduced ? 1.0 : NxMotion.settleCurve.transform(anim.value);
-      return Opacity(
-        opacity: t,
-        child: Transform.scale(scale: 0.96 + (0.04 * t), alignment: Alignment.topLeft, child: child),
-      );
-    },
+    transitionBuilder: (ctx, anim, _, child) =>
+        reduced ? child : NxPopTransition(animation: anim, alignment: grow, child: child),
   );
 }
 

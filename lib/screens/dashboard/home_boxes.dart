@@ -581,7 +581,7 @@ class RecentStrip extends StatelessWidget {
                               r['title'] ?? '',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(height: 1.25),
+                              style: theme.textTheme.titleSmall,
                             ),
                           ),
                           if ((r['at'] ?? '').isNotEmpty)

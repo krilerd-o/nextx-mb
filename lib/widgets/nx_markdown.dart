@@ -12,6 +12,8 @@ import '../core/effects.dart';
 import '../core/i18n.dart';
 import 'nx_icons.dart';
 import 'nx_mermaid_view.dart';
+import '../core/ui_font.dart';
+import 'nx_net_image.dart';
 
 /// Markdown (GFM) like the web AI answer view (`AiAnswerView.jsx`): tables in
 /// a rounded box that scrolls sideways, code blocks with a language label +
@@ -47,7 +49,7 @@ class NxMarkdown extends StatelessWidget {
       listIndent: 22,
       blockSpacing: 10,
       code: base.copyWith(
-        fontFamily: 'monospace',
+        fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback,
         fontSize: 13.5,
         backgroundColor: cs.surfaceContainerHighest,
         color: cs.onSurface,
@@ -83,7 +85,7 @@ class NxMarkdown extends StatelessWidget {
       },
       imageBuilder: (uri, title, alt) => ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: Image.network(
+        child: NxNetImage(
           uri.toString(),
           fit: BoxFit.contain,
           errorBuilder: (_, _, _) => Text(alt ?? '', style: TextStyle(color: cs.onSurfaceVariant)),
@@ -159,7 +161,7 @@ class _NxCodeBlockState extends State<NxCodeBlock> {
         'root': TextStyle(backgroundColor: Colors.transparent, color: dark ? const Color(0xFFE5E7EB) : const Color(0xFF1F2937)),
       },
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      textStyle: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.5),
+      textStyle: const TextStyle(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: 13, height: 1.5),
     );
     return Container(
       key: const ValueKey('nx-code-block'),

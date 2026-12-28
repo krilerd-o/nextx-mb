@@ -83,6 +83,7 @@ import '../../screens/settings/diagnostics_screen.dart';
 import 'notification_deep_link.dart';
 import '../qr_login.dart';
 import 'route_access.dart';
+import '../nx_transitions.dart';
 import '../../widgets/ai_consent_gate.dart';
 import '../../widgets/business_switch_guard.dart';
 import '../i18n.dart';
@@ -111,6 +112,7 @@ GoRouter createAppRouter(AppConfig config) {
   );
   return router = GoRouter(
     navigatorKey: navKey,
+    observers: [NxTransitionObserver()],
     refreshListenable: Listenable.merge([config, PushNavigation.instance]),
     initialLocation: AppRoutes.splash,
     redirect: (context, state) {

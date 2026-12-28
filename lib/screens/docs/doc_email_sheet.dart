@@ -565,7 +565,7 @@ class _DocEmailSheetState extends State<DocEmailSheet> {
                   tr('ส่งอีเมล'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.2),
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                 ),
                 // Only the document number: the customer name made the header too long.
                 if (no.isNotEmpty)

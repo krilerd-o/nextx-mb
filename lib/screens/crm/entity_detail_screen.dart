@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import '../omni/omni_record_chats_section.dart';
 import '../../core/ai_switch.dart';
+import '../../core/nx_transitions.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_confirm_sheet.dart';
@@ -155,6 +156,32 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   /// Comments tab: composer state (sticky at the bottom while the tab is open).
   late final NxCommentsController _commentsCtl;
 
+  /// Answers that came while the page was still sliding in, shown together once it stops —
+  /// each one rebuilds the whole record, so one by one they made the opening stutter.
+  List<VoidCallback>? _arrived;
+
+  Future<void> _show(VoidCallback change) async {
+    final waiting = _arrived;
+    if (waiting != null) {
+      waiting.add(change);
+      return;
+    }
+    final moving = nxAfterTransition();
+    if (moving == null) {
+      if (mounted) setState(change);
+      return;
+    }
+    final batch = _arrived = [change];
+    await moving;
+    _arrived = null;
+    if (!mounted) return;
+    setState(() {
+      for (final c in batch) {
+        c();
+      }
+    });
+  }
+
   /// After posting / editing / deleting a comment: only the comments are fetched again.
   Future<void> _reloadComments() async {
     try {
@@ -216,7 +243,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
           .apiClient
           .getUsersCached()
           .then((u) {
-            if (mounted) setState(() => _users = u);
+            _show(() => _users = u);
           })
           .catchError((_) {});
     }
@@ -242,12 +269,12 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
 
   void _onCaseWork() {
     final n = _caseWork?.openCount ?? 0;
-    if (n != _caseOpenWork && mounted) setState(() => _caseOpenWork = n);
+    if (n != _caseOpenWork) _show(() => _caseOpenWork = n);
   }
 
   Future<void> _loadRelatedCount() async {
     final n = await caseRelationsTotal(context.read<AppConfig>().apiClient, _id);
-    if (n != null && mounted) setState(() => _relatedCount = n);
+    if (n != null) await _show(() => _relatedCount = n);
   }
 
   void _openCaseWork(String filter) {
@@ -329,7 +356,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   }
 
   void _onJourney() {
-    if (mounted) setState(() {});
+    _show(() {});
   }
 
   void _goTab(String id) {
@@ -434,14 +461,14 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
   Future<void> _loadReviewGate() async {
     try {
       final d = await context.read<AppConfig>().apiClient.getRecordReview(widget.module, _id);
-      if (mounted) setState(() => _reviewGate = d);
+      await _show(() => _reviewGate = d);
     } catch (_) {}
   }
 
   Future<void> _loadFollow() async {
     try {
       final w = await context.read<AppConfig>().apiClient.getCaseWatchers(_id);
-      if (mounted) setState(() => _following = w['following'] == true);
+      await _show(() => _following = w['following'] == true);
     } catch (_) {}
   }
 
@@ -533,10 +560,14 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     final tagsF = soft(api.getEntityTags(widget.module, _id));
     final catalogF = soft(api.getTags(module: widget.module), report: true);
     final schemaF = soft(api.getFieldSchema(widget.module), report: true);
+    var restIn = false;
+    unawaited(Future.wait<Object?>([commentsF, tagsF, catalogF, schemaF]).then((_) => restIn = true));
     final Map<String, dynamic> record;
     try {
       record = await api.getEntity(widget.module, _id);
+      if (nxAfterTransition() case final moving?) await moving;
     } catch (e) {
+      if (nxAfterTransition() case final moving?) await moving;
       if (!mounted) return;
       setState(() {
         _error = e;
@@ -550,11 +581,15 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     if (_reloadedOnce) _jc?.load();
     _reloadedOnce = true;
     final schemaReady = _fields.isNotEmpty;
-    setState(() {
+    void showRecord() {
       if (record.isNotEmpty) _row = {..._row, ...record};
       // Fields already known (reload / cached schema): no need to wait for the rest.
       if (schemaReady) _loading = false;
-    });
+    }
+
+    // Everything already here (the page was still sliding in): one rebuild for all of it.
+    final together = restIn;
+    if (!together) setState(showRecord);
     _rememberRecent();
     final comments = await commentsF;
     final tags = await tagsF;
@@ -562,6 +597,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
     final schema = await schemaF;
     if (!mounted) return;
     setState(() {
+      if (together) showRecord();
       if (comments != null) _comments = comments;
       if (tags != null) _tags = tags;
       if (catalog != null) _catalog = catalog;

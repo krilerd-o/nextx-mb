@@ -20,6 +20,7 @@ import '../../core/app_theme.dart';
 import '../../services/api_exceptions.dart';
 import '../../widgets/nx_cached_future.dart' show NxErrorRetry;
 import '../../widgets/nx_confirm_sheet.dart' show showDeleteConfirm;
+import '../../core/ui_font.dart';
 
 String leadFlowStatusLabel(String s) => switch (s) {
       'done' => 'สำเร็จ',
@@ -535,7 +536,7 @@ class _ShareTab extends StatelessWidget {
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: theme.colorScheme.outlineVariant)),
         child: ListTile(
-          title: Text(url, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+          title: Text(url, style: const TextStyle(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: 13)),
           trailing: IconButton(tooltip: tr('คัดลอก'), 
             icon: const Icon(NxI.copySimple),
             onPressed: () {

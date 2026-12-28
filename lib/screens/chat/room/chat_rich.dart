@@ -553,7 +553,7 @@ class _ChatRecordCardState extends State<ChatRecordCard> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${tr(look.label)} · #${r.id}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.2, color: tint)),
                         const SizedBox(height: 2),
-                        Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.25)),
+                        Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface)),
                       ]),
                     ),
                   ]),
@@ -817,7 +817,7 @@ class ChatGoogleFileCard extends StatelessWidget {
                 realTitle.isNotEmpty ? realTitle : chatGoogleFallbackTitle(provider, url),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.25),
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface),
               ),
               const SizedBox(height: 2),
               Text.rich(TextSpan(children: sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
@@ -937,11 +937,11 @@ class _ChatLinkCardState extends State<ChatLinkCard> {
           title.isNotEmpty ? title : (waiting ? host : (path.isEmpty ? host : '$host$path')),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.25),
+          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface),
         );
         final descText = desc.isEmpty
             ? null
-            : Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.3));
+            : Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant));
 
         Widget body;
         if (img.isNotEmpty && title.isNotEmpty || (img.isNotEmpty && yt != null)) {
