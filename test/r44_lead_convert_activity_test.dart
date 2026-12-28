@@ -183,14 +183,14 @@ void main() {
           'POST /api/activity/7/rsvp': {'response': 'accepted'},
         };
 
-    test('check-in / check-out stamps are Bangkok wall clock (like the web)', () {
-      expect(isWallClockField('checkindate'), isTrue);
-      expect(isWallClockField('checkoutdate'), isTrue);
+    test('check-in / check-out stamps are UTC instants shown in Thai time (like the web)', () {
+      expect(isWallClockField('checkindate'), isFalse);
+      expect(isWallClockField('checkoutdate'), isFalse);
       final d = parseThaiField('2026-11-09T23:55:00.000Z', 'checkindate')!;
-      expect((d.day, d.hour, d.minute), (9, 23, 55));
+      expect((d.day, d.hour, d.minute), (10, 6, 55));
     });
 
-    testWidgets('check-in time shows 23:55 (not 06:55) and tapping it opens the place panel', (tester) async {
+    testWidgets('check-in time shows 06:55 Thai time (not 23:55 UTC) and tapping it opens the place panel', (tester) async {
       GeoAddress.debugLookup = (lat, lng) async => 'Lumpini Tower\nThung Maha Mek';
       addTearDown(() => GeoAddress.debugLookup = null);
       await _pump(tester, const ActivityDetailScreen(row: {'id': 7}), replies(visit: {
@@ -200,8 +200,8 @@ void main() {
         'checkin_lng': 100.7407911,
       }));
       final step = find.byKey(const ValueKey('visit-step-in'));
-      expect(find.descendant(of: step, matching: find.textContaining('23:55')), findsOneWidget);
-      expect(find.descendant(of: step, matching: find.textContaining('06:55')), findsNothing);
+      expect(find.descendant(of: step, matching: find.textContaining('06:55')), findsOneWidget);
+      expect(find.descendant(of: step, matching: find.textContaining('23:55')), findsNothing);
       await tester.tap(step);
       await _frames(tester, 16);
       expect(find.text('13.713385, 100.740791'), findsWidgets);

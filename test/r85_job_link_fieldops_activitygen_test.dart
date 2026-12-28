@@ -101,7 +101,7 @@ const _job = {
   'job_status': 'In Progress',
   'smownerid': 2,
   'customer_name': 'บริษัท ลูกค้า QA',
-  'plan_start': '2026-11-20T02:00:00Z', // 09:00 Bangkok, Friday
+  'plan_start': '2026-11-20T09:00:00Z', // Thai digits: 09:00, Friday
 };
 final _overview = {
   'job_id': 9,
