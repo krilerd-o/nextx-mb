@@ -235,7 +235,7 @@ void main() {
     expect(find.descendant(of: list, matching: find.text('ปฏิบัติงาน (2)')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('job-act-status-31')), matching: find.text('เสร็จสิ้น')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('job-act-status-32')), matching: find.text('กำลังดำเนินการ')), findsOneWidget);
-    expect(find.text('เข้า 09:05 · ออก 10:20 · 1 ชม. 15 นาที'), findsOneWidget);
+    expect(find.text('เข้า 16:05 · ออก 17:20 · 1 ชม. 15 นาที'), findsOneWidget);
     expect(find.textContaining('QA Tech'), findsOneWidget, reason: 'assignee name from the users list');
     expect(find.textContaining('12/11/2569 09:00–11:00'), findsOneWidget);
     expect(find.textContaining('Completed'), findsNothing, reason: 'no raw English status');

@@ -238,7 +238,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   }
 
   Future<void> _check({required bool inn}) async {
-    final checkedAt = parseWall(_visit?['checkindate']);
+    final checkedAt = parseThai(_visit?['checkindate']);
     final r = await showVisitCheckSheet(
       context,
       activityId: _id,
@@ -641,7 +641,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                           ? () => showNxPlacePanel(
                                 context,
                                 title: 'เช็คอิน',
-                                at: parseWall(_visit?['checkindate']),
+                                at: parseThai(_visit?['checkindate']),
                                 lat: _visit?['checkin_lat'],
                                 lng: _visit?['checkin_lng'],
                               )
@@ -662,7 +662,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                               showNxPlacePanel(
                                 context,
                                 title: 'เช็คเอาท์',
-                                at: parseWall(_visit?['checkoutdate']),
+                                at: parseThai(_visit?['checkoutdate']),
                                 lat: p?.$1,
                                 lng: p?.$2,
                               );

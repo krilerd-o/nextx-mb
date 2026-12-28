@@ -45,8 +45,11 @@ bool isWallClockField(String? field, {String? module}) {
   // (`crmPartyDateTime.js`), so must we.
   if (isPartyModule(module) && f.endsWith('_datetime')) return false;
   if (f == 'date_start' || f == 'date_end' || f.endsWith('_datetime')) return true;
-  // Activity visit stamps are written as Bangkok wall clock (same as the web visit panel).
-  if (f == 'checkindate' || f == 'checkoutdate') return true;
+  // Job plan: Thai digits as typed (web `isWallClockDateTimeField`).
+  if (f == 'plan_start' || f == 'plan_end') return true;
+  // Not here on purpose: activity checkindate / checkoutdate and job
+  // actual_start / actual_end are real UTC instants (the server writes them
+  // with `utcWallClockSqlString`), so they are shown +7.
   if (module == 'case' && const {'createdtime', 'modifiedtime', 'created_at', 'updated_at'}.contains(f)) return true;
   return false;
 }

@@ -409,7 +409,11 @@ class JobStepFormState extends State<JobStepForm> {
     _touched();
   }
 
+  /// plan_start / plan_end: Thai wall clock, digits as stored.
   DateTime? _dt(Object? v) => parseThaiField(unwrapFieldValue(v), 'plan_start', module: 'job');
+
+  /// due_datetime keeps its own reading, apart from the plan's rule.
+  DateTime? _dueDt(Object? v) => parseThai(unwrapFieldValue(v));
 
   String _str(String key) {
     final v = unwrapFieldValue(_values[key]);
@@ -1440,7 +1444,7 @@ class JobStepFormState extends State<JobStepForm> {
     final now = thaiNow();
     final start = _dt(_values['plan_start']);
     final end = _dt(_values['plan_end']);
-    final due = _dt(_values['due_datetime']);
+    final due = _dueDt(_values['due_datetime']);
     final len = start != null && end != null && end.isAfter(start) ? end.difference(start) : null;
     final canPlan = !_locked && _schema.editable('plan_start');
     final summary = jobWhenSummary(start, end, en: _en);
@@ -2115,8 +2119,8 @@ class JobStepFormState extends State<JobStepForm> {
         label: Text(tr('แก้ไข')),
       );
 
-  String _when(Object? v) {
-    final d = _dt(v);
+  String _dueWhen(Object? v) {
+    final d = _dueDt(v);
     if (d == null) return '';
     return '${jobDayLabel(d, en: _en)} ${jobClock(d)}';
   }
@@ -2166,7 +2170,7 @@ class JobStepFormState extends State<JobStepForm> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           DocKeyValue('เวลา', jobWhenSummary(start, end, en: _en), valueKey: const ValueKey('job-sum-start')),
           if (len != null) DocKeyValue('ใช้เวลา', jobDurationText(len, en: _en)),
-          if (!isBlankValue(_values['due_datetime'])) DocKeyValue('กำหนดเสร็จ', _when(_values['due_datetime']), valueKey: const ValueKey('job-sum-due')),
+          if (!isBlankValue(_values['due_datetime'])) DocKeyValue('กำหนดเสร็จ', _dueWhen(_values['due_datetime']), valueKey: const ValueKey('job-sum-due')),
           DocKeyValue('ช่าง', _label('smownerid'), valueKey: const ValueKey('job-sum-tech')),
           if (_label('engineer_user_id').isNotEmpty) DocKeyValue('วิศวกรบริการ', _label('engineer_user_id')),
           if (_str('assign_group').isNotEmpty) DocKeyValue('ทีม', _str('assign_group')),
