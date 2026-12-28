@@ -104,6 +104,26 @@ String notebookWebRedirect(String id, Map<String, String> q) {
   return out.isEmpty ? base : '$base?${Uri(queryParameters: out).query}';
 }
 
+const _campRoots = {'camp', 'community-chat', 'chat'};
+
+/// Camp links: a room (`/camp/<id>`, `?room=`), a Canvas (`?view=canvases&canvas=`), an invite
+/// (`?join=`); a link without any of them (removed from a room, the test push) opens Camp itself.
+String _campLink(Uri uri, List<String> segs, String? linkId) {
+  final q = uri.queryParameters;
+  String? s(String? v) => (v == null || v.trim().isEmpty) ? null : v.trim();
+  final mid = s(q['mid']) ?? s(q['message']);
+  if (segs.length >= 2 && int.tryParse(segs[1]) != null) return AppRoutes.campRoom(segs[1], mid: mid, thread: q['thread']);
+  // Paths of the app itself (`/camp/join/<token>`, `/camp/canvas/<id>`).
+  if (segs.length >= 3 && segs.first == 'camp' && (segs[1] == 'join' || segs[1] == 'canvas')) return uri.path;
+  final join = s(q['join']);
+  if (join != null) return AppRoutes.campJoin(join);
+  final canvas = s(q['canvas']);
+  if (canvas != null) return AppRoutes.campCanvas(canvas);
+  // The `room` of the url first (it is always the room), then the record id.
+  final room = s(q['room']) ?? (q['view'] == null ? s(linkId) : null);
+  return room == null ? AppRoutes.campHome : AppRoutes.campRoom(room, mid: mid, thread: q['thread']);
+}
+
 String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   final uri = _asUri(path);
   final segs = uri?.pathSegments.where((s) => s.isNotEmpty).toList() ?? [];
@@ -234,12 +254,8 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
   // The web's home / dashboard: the app's main screen.
   if (segs.length == 1 && (segs.first == 'home' || segs.first == 'dashboard')) return AppRoutes.mainShell;
 
-  // `/chat/<id>` and `/camp/<id>`: that room.
-  if (segs.length >= 2 && (segs.first == 'chat' || segs.first == 'camp') && int.tryParse(segs[1]) != null) {
-    final mid = uri?.queryParameters['mid'] ?? uri?.queryParameters['message'];
-    final thread = uri?.queryParameters['thread'];
-    return segs.first == 'camp' ? AppRoutes.campRoom(segs[1], mid: mid, thread: thread) : AppRoutes.chatRoom(segs[1], mid: mid, thread: thread);
-  }
+  // Team chat: Camp is its only screen in the app (`/chat`, `/community-chat` are older links to the same rooms).
+  if (segs.isNotEmpty && _campRoots.contains(segs.first)) return _campLink(uri!, segs, linkId);
 
   // Announcements (company / system broadcasts): the reader screen.
   if (segs.isNotEmpty && segs.first == 'announcements') {
@@ -286,32 +302,12 @@ String _notificationDeepLink(String path, {String? linkId, String? extra}) {
     return AppRoutes.notifications;
   }
 
-  // Camp invite link (`/camp?join=<token>`) → join screen.
-  final join = uri?.queryParameters['join'];
-  if (path.contains('camp') && join != null && join.isNotEmpty) return AppRoutes.campJoin(join);
-
-  // Chat: the `room` of the url first (it is always the room), then the record id.
-  final room = uri?.queryParameters['room'];
-  final chatId = (room != null && room.isNotEmpty) ? room : linkId;
-  // Camp links open in Camp (channel tools, threads in Camp) at the message.
-  if (path.contains('camp') && chatId != null && chatId.isNotEmpty) {
-    return AppRoutes.campRoom(chatId, mid: uri?.queryParameters['mid'] ?? uri?.queryParameters['message'], thread: uri?.queryParameters['thread']);
-  }
-  if ((path.contains('chat') || path.contains('community-chat')) &&
-      chatId != null &&
-      chatId.isNotEmpty) {
-    return AppRoutes.chatRoom(chatId, mid: uri?.queryParameters['mid'] ?? uri?.queryParameters['message'], thread: uri?.queryParameters['thread']);
-  }
   if (path.contains('hr')) return AppRoutes.attendance;
-  if (path.contains('chat') || path.contains('camp') || path.contains('community-chat')) {
-    return AppRoutes.chatHome;
-  }
   if (path.startsWith('/crm/') ||
       path.startsWith('/fsm/') ||
       path.startsWith('/calendar/') ||
       path.startsWith('/jobs/') ||
-      path.startsWith('/workspace/') ||
-      path.startsWith('/chat/')) {
+      path.startsWith('/workspace/')) {
     return uri == null ? path : '${uri.path}${uri.hasQuery ? '?${uri.query}' : ''}';
   }
   // Web-only pages with no screen in the app (user transfer → /business/<id>): the notification list.

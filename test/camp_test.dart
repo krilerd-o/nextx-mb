@@ -118,10 +118,10 @@ void main() {
       expect(MenuAccess.camp, 'camp');
       expect(shellTabById('camp')?.anyMenu, [MenuAccess.camp]);
       expect(requiredMenusFor('/camp'), [MenuAccess.camp]);
-      expect(requiredMenusFor('/camp/5'), [MenuAccess.camp, MenuAccess.chat]);
+      expect(requiredMenusFor('/camp/5'), [MenuAccess.camp]);
       expect(notificationDeepLink('/camp?room=5&mid=9'), '/camp/5?mid=9');
-      expect(notificationDeepLink('/camp'), '/chat', reason: 'no room: Team Chat home (Camp home needs the Camp menu)');
-      expect(notificationDeepLink('/community-chat?room=6'), '/chat/6');
+      expect(notificationDeepLink('/camp'), '/camp');
+      expect(notificationDeepLink('/community-chat?room=6'), '/camp/6');
     });
   });
 

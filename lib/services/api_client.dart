@@ -3083,7 +3083,7 @@ class ApiClient {
     String? replyToId,
     String? threadRootId,
     List<Map<String, dynamic>>? attachments,
-    String sourceUi = 'community-chat',
+    String sourceUi = 'camp',
   }) async =>
       _dataMap(await _send('POST', '/api/chat/rooms/$roomId/scheduled', data: {
         'body': body,
@@ -3190,7 +3190,7 @@ class ApiClient {
   Future<int> getChatUnreadCount() async {
     final d = _dataMap(await _send('GET', '/api/menu-counts'));
     final c = d['counts'] is Map ? d['counts'] as Map : d;
-    final v = c['community-chat'] ?? c['camp'];
+    final v = c['camp'] ?? c['community-chat'];
     return v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
   }
 
@@ -3468,7 +3468,7 @@ class ApiClient {
     String? replyToId,
     String? threadRootId,
     List<int>? mentionIds,
-    String sourceUi = 'community-chat',
+    String sourceUi = 'camp',
     bool alsoToChannel = false,
     String? clientMsgId,
   }) async {
@@ -3484,7 +3484,7 @@ class ApiClient {
         if (threadRootId != null) 'thread_root_id': int.tryParse(threadRootId) ?? threadRootId,
         if (mentionIds != null && mentionIds.isNotEmpty) 'mention_user_ids': mentionIds,
         if (alsoToChannel) 'also_broadcast_to_channel': true,
-        // Where notification links open on the web: /camp or /community-chat.
+        // Where notification links open: Camp (the app has no Team Chat).
         'source_ui': sourceUi,
       },
     ));

@@ -179,7 +179,6 @@ const kMenuGroups = <MenuGroupDef>[
       ]),
       MenuSectionDef(title: 'คุยในทีม', items: [
         MenuItemDef(id: 'camp', title: 'แคมป์', subtitle: 'ช่องทีม เธรด และ Canvas แบบ Slack', icon: NxI.hash, route: AppRoutes.campHome, menuKeys: [MenuAccess.camp]),
-        MenuItemDef(id: 'chat', title: 'แชททีม', subtitle: 'แชททีมแบบเรียลไทม์', icon: NxI.chatCircle, route: AppRoutes.chatHome, menuKeys: [MenuAccess.chat]),
         MenuItemDef(id: 'comm-ai', title: 'ประวัติ AI การสนทนา', subtitle: 'บทสนทนา เสียง และสรุปจากการโทรและแชท', icon: NxI.sparkle, route: AppRoutes.commAi, menuKeys: [MenuAccess.commAi]),
         MenuItemDef(id: 'comm-ai-insights', title: 'แดชบอร์ดไอแซค การสื่อสาร', subtitle: 'งานค้างจากการคุย ความรู้สึกลูกค้า และหัวข้อที่ถูกพูดถึงบ่อย', icon: NxI.chartBar, route: AppRoutes.commAiInsights, menuKeys: [MenuAccess.commAiInsights]),
       ]),

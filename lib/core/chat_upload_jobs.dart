@@ -90,7 +90,7 @@ class ChatUploadJob {
     this.mentionIds = const [],
     this.replyToId,
     this.alsoToChannel = false,
-    this.sourceUi = 'community-chat',
+    this.sourceUi = 'camp',
     required this.items,
     DateTime? createdAt,
   }) : body = body ?? text,
@@ -191,7 +191,7 @@ class ChatUploadJob {
       mentionIds: [for (final m in (raw['mention_ids'] as List? ?? const [])) if (int.tryParse('$m') != null) int.parse('$m')],
       replyToId: (raw['reply_to_id'] ?? '').toString().isEmpty ? null : '${raw['reply_to_id']}',
       alsoToChannel: raw['also_to_channel'] == true,
-      sourceUi: '${raw['source_ui'] ?? 'community-chat'}',
+      sourceUi: '${raw['source_ui'] ?? 'camp'}',
       items: items,
       createdAt: at,
     );

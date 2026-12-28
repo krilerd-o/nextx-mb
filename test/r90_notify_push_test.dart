@@ -299,7 +299,7 @@ void main() {
       'work_comment': ({'url': '/workspace/NSMO-250'}, '/workspace/NSMO-250'),
       'case_comment': ({'url': '/modules/case/view/31?section=comments'}, '/crm/case/31?tab=comments'),
       'chat_message': ({'url': '/camp?room=5&mid=9', 'id': '5', 'notification_id': '880'}, '/camp/5?mid=9'),
-      'chat_mention': ({'url': '/community-chat?room=6&mid=1', 'id': '6', 'notification_id': '881'}, '/chat/6?mid=1'),
+      'chat_mention': ({'url': '/community-chat?room=6&mid=1', 'id': '6', 'notification_id': '881'}, '/camp/6?mid=1'),
       'chat_invite': ({'url': '/camp?room=7', 'id': '7'}, '/camp/7'),
       'call_missed': ({'url': '/camp?room=5', 'id': '5'}, '/camp/5'),
       'ai_job': ({'url': '/ai?c=abc'}, '/ai?c=abc'),
@@ -526,10 +526,20 @@ void main() {
         expect(config.holdPushForSpace(), isFalse);
         expect(PushNavigation.instance.take(), '/crm/deal/3');
 
-        // Unknown business → open here too.
+        // A business this account cannot enter → the bell, never the record in the wrong business.
         PushNavigation.instance.remember('/crm/deal/4', businessId: '77');
+        expect(config.holdPushForSpace(), isTrue);
+        for (var i = 0; i < 50 && PushNavigation.instance.pendingBusinessId != null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(config.session.businessId, '10');
+        expect(PushNavigation.instance.take(), '/notifications');
+
+        // A page of the user (an announcement) opens in any business.
+        PushNavigation.instance.remember('/announcements/4', businessId: '77');
         expect(config.holdPushForSpace(), isFalse);
-        expect(PushNavigation.instance.take(), '/crm/deal/4');
+        expect(PushNavigation.instance.take(), '/announcements/4');
 
         // Business of Space b → hold, switch, then open.
         PushNavigation.instance.remember('/crm/deal/5', businessId: '20');

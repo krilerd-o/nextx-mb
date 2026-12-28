@@ -45,6 +45,9 @@ class AppRoutes {
   static String notificationsOf(String? id) =>
       (id == null || id.isEmpty) ? notifications : Uri(path: notifications, queryParameters: {'id': id}).toString();
 
+  /// The bell, for a tapped push that carried no link: opens the row with the same text ([PushTapText]).
+  static const String notificationsFromTap = '$notifications?tap=1';
+
   /// One announcement (`GET /api/announcements/:id`); [notificationId] = the
   /// bell row it came from (marked read when the screen opens).
   static const String announcementPattern = '/announcements/:id';
@@ -59,7 +62,6 @@ class AppRoutes {
   static const String fsmHome = '/fsm';
   static const String fieldGallery = '/debug/fields';
   static const String workspaceHome = '/workspace';
-  static const String chatHome = '/chat';
   static const String campHome = '/camp';
 
   /// Join a Camp room with an invite link (`/camp?join=<token>` on the web).
@@ -67,6 +69,9 @@ class AppRoutes {
 
   /// A Camp channel / DM, optionally at message [mid].
   static String campRoom(String id, {String? mid, String? thread}) => _roomLink('/camp/$id', mid, thread);
+
+  /// One Canvas page (web `/camp?view=canvases&canvas=<id>`).
+  static String campCanvas(String id) => '/camp/canvas/${Uri.encodeComponent(id)}';
 
   /// `?mid=` scrolls to that message, `&thread=` opens its thread.
   static String _roomLink(String path, String? mid, String? thread) {
@@ -153,7 +158,6 @@ class AppRoutes {
   static String job(String id) => '/jobs/$id';
   static String board(String id) => '/workspace/$id';
   static String task(String boardId, String taskId) => '/workspace/$boardId/$taskId';
-  static String chatRoom(String id, {String? mid, String? thread}) => _roomLink('/chat/$id', mid, thread);
 
   /// Omni Chat (customer chats): inbox, one conversation, channels.
   static const String omniChat = '/omni-chat';

@@ -11,7 +11,6 @@ import 'package:nextx_mobile/core/chat_list_filter.dart';
 import 'package:nextx_mobile/core/server_profile.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/screens/chat/chat_activity_screen.dart';
-import 'package:nextx_mobile/screens/chat/chat_home_screen.dart';
 import 'package:nextx_mobile/screens/chat/chat_room_screen.dart';
 import 'dart:convert';
 import 'package:nextx_mobile/screens/chat/chat_search_screen.dart';
@@ -112,90 +111,6 @@ void main() {
     });
   });
 
-  group('chat home', () {
-    FakeNextxAdapter adapter() => FakeNextxAdapter({
-          'GET /api/chat/rooms': _rooms,
-          'GET /api/chat/mentions': [
-            {'type': 'mention', 'message': {'id': 7, 'room_id': 1}},
-          ],
-          'GET /api/presence': {
-            'presence': {
-              '21': {'status': 'online'},
-              '22': {'status': 'away', 'status_type': 'vacation'},
-            },
-          },
-          'POST /api/chat/stars/3': {'ok': true},
-          'PATCH /api/chat/rooms/1/me': {'ok': true},
-        });
-
-    testWidgets('chips filter the list; counts on unread and @me; online dot and strip', (tester) async {
-      final a = adapter();
-      await _pump(tester, const ChatHomeScreen(), a);
-      for (final id in [1, 2, 3, 4]) {
-        expect(find.byKey(ValueKey('chat-room-$id')), findsOneWidget);
-      }
-      expect(find.byKey(const ValueKey('chat-mention-badge-1')), findsOneWidget);
-      expect(find.byKey(const ValueKey('chat-presence-1')), findsWidgets);
-      expect(find.byKey(const ValueKey('chat-online-strip')), findsOneWidget);
-      expect(find.text('ติดดาว (1)'), findsOneWidget);
-
-      await _tapVisible(tester, const ValueKey('chat-filter-mentions'));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('chat-room-1')), findsOneWidget);
-      expect(find.byKey(const ValueKey('chat-room-3')), findsNothing);
-      expect(find.byKey(const ValueKey('chat-online-strip')), findsNothing);
-
-      await _tapVisible(tester, const ValueKey('chat-filter-all'));
-      await _tapVisible(tester, const ValueKey('chat-filter-dm'));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('chat-room-2')), findsNothing);
-      expect(find.byKey(const ValueKey('chat-room-3')), findsOneWidget);
-    });
-
-    testWidgets('typing in the always-on search filters at once and offers a message search', (tester) async {
-      await _pump(tester, const ChatHomeScreen(), adapter());
-      await tester.enterText(find.byKey(const ValueKey('chat-search-input')), 'ทีม');
-      await tester.pump();
-      expect(find.byKey(const ValueKey('chat-room-2')), findsOneWidget);
-      expect(find.byKey(const ValueKey('chat-room-1')), findsNothing);
-      expect(find.byKey(const ValueKey('chat-search-everywhere')), findsOneWidget);
-      final field = tester.widget<TextField>(find.byKey(const ValueKey('chat-search-input')));
-      expect(field.focusNode!.hasFocus, isTrue);
-    });
-
-    testWidgets('filter sheet: sort by name and hide muted; badge counts them', (tester) async {
-      await _pump(tester, const ChatHomeScreen(), adapter());
-      await tester.tap(find.byKey(const ValueKey('chat-filter-sheet')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('chat-sort-name')));
-      await tester.tap(find.byKey(const ValueKey('chat-hide-muted')));
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('chat-filter-apply')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('chat-room-4')), findsNothing);
-      expect(find.descendant(of: find.byKey(const ValueKey('chat-filter-sheet')), matching: find.text('2')), findsOneWidget);
-    });
-
-    testWidgets('swipe right stars, swipe left mutes (server + row)', (tester) async {
-      final a = adapter();
-      await _pump(tester, const ChatHomeScreen(), a);
-      await tester.drag(find.byKey(const ValueKey('chat-room-3')), const Offset(260, 0));
-      await tester.pumpAndSettle();
-      expect(a.calls.any((c) => c.method == 'POST' && c.path == '/api/chat/stars/3'), isTrue);
-      expect(find.text('ติดดาว (2)'), findsOneWidget);
-      await tester.drag(find.byKey(const ValueKey('chat-room-1')), const Offset(-260, 0));
-      await tester.pumpAndSettle();
-      expect(a.calls.any((c) => c.method == 'PATCH' && c.path == '/api/chat/rooms/1/me'), isTrue);
-    });
-
-    testWidgets('older server: no @me chip, no mentions call', (tester) async {
-      final a = adapter();
-      await _pump(tester, const ChatHomeScreen(), a, v3: false);
-      expect(find.byKey(const ValueKey('chat-filter-mentions')), findsNothing);
-      expect(a.calls.any((c) => c.path == '/api/chat/mentions'), isFalse);
-    });
-  });
-
   group('search', () {
     testWidgets('one search: rooms, people and messages; filters go to the server', (tester) async {
       final a = FakeNextxAdapter({
@@ -272,7 +187,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       final post = a.calls.lastWhere((c) => c.method == 'POST' && c.path == '/api/chat/rooms/2/messages');
       final body = post.data is String ? jsonDecode(post.data as String) : post.data;
-      expect((body as Map)['source_ui'], 'community-chat');
+      expect((body as Map)['source_ui'], 'camp');
     });
 
     testWidgets('a failed send stays with retry; retry delivers it', (tester) async {

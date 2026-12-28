@@ -44,7 +44,6 @@ void main() {
       'service-contract': 'สัญญาบริการ', // nav.serviceContract
       'mail': 'กล่องจดหมาย', // nav.mailbox
       'call-log': 'บันทึกการโทร', // nav.callLog
-      'chat': 'แชททีม', // nav.communityChat
       'comm-ai': 'ประวัติ AI การสนทนา', // nav.commAiHistory
       'comm-ai-insights': 'แดชบอร์ดไอแซค การสื่อสาร', // nav.commAiInsights (ISAAC → ไอแซค in Thai)
       'hr': 'HR', // nav.hrDashboard

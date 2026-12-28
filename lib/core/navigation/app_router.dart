@@ -23,8 +23,8 @@ import '../../screens/calendar/calendar_home_screen.dart';
 import '../../screens/calendar/calendar_sync_admin_screen.dart';
 import '../../screens/calendar/calendar_sync_screen.dart';
 import '../../screens/camp/camp_home_screen.dart';
+import '../../screens/camp/camp_canvas.dart' show CampCanvasPageScreen;
 import '../../screens/camp/camp_join_screen.dart';
-import '../../screens/chat/chat_home_screen.dart';
 import '../../screens/omni/omni_channels_screen.dart';
 import '../../screens/omni/omni_conversation_screen.dart';
 import '../../screens/omni/omni_inbox_screen.dart';
@@ -62,7 +62,6 @@ import '../../screens/mail/mail_home_screen.dart';
 import '../../screens/search/global_search_screen.dart';
 import '../app_alice.dart';
 import '../app_config.dart';
-import '../menu_access.dart';
 import '../push_navigation.dart';
 import 'push_tap.dart';
 import 'app_routes.dart';
@@ -85,6 +84,7 @@ import 'notification_deep_link.dart';
 import '../qr_login.dart';
 import 'route_access.dart';
 import '../../widgets/ai_consent_gate.dart';
+import '../../widgets/business_switch_guard.dart';
 import '../i18n.dart';
 import '../../screens/profile/profile_hub_screen.dart';
 import '../../screens/doc_form/doc_form_launcher.dart';
@@ -97,8 +97,20 @@ GoRouter createAppRouter(AppConfig config) {
   // The redirect below pushes a tapped notification; GoRouter.of(context) throws inside a redirect
   // (go_router: "throws when it is called during redirects"), so keep our own reference.
   late final GoRouter router;
+  final navKey = appAliceNavigatorKey ?? GlobalKey<NavigatorState>();
+  config.pushSwitchUi = PushSwitchUi(
+    confirm: (name) => _confirmPushSwitch(navKey, name),
+    closePages: () {
+      navKey.currentState?.popUntil((r) => r.isFirst || r.settings.name != null);
+      router.go(AppRoutes.mainShell);
+    },
+    message: (text) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => appMessengerKey.currentState?.showSnackBar(SnackBar(content: Text(text))));
+      WidgetsBinding.instance.scheduleFrame();
+    },
+  );
   return router = GoRouter(
-    navigatorKey: appAliceNavigatorKey ?? GlobalKey<NavigatorState>(),
+    navigatorKey: navKey,
     refreshListenable: Listenable.merge([config, PushNavigation.instance]),
     initialLocation: AppRoutes.splash,
     redirect: (context, state) {
@@ -269,7 +281,10 @@ GoRouter createAppRouter(AppConfig config) {
       ),
       GoRoute(
         path: AppRoutes.notifications,
-        builder: (_, state) => NotificationCenterScreen(focusId: state.uri.queryParameters['id']),
+        builder: (_, state) => NotificationCenterScreen(
+          focusId: state.uri.queryParameters['id'],
+          tapText: state.uri.queryParameters['tap'] == '1' ? PushTapText.take() : null,
+        ),
       ),
       // A tapped announcement push / bell row (like the notification center: no menu gate).
       GoRoute(
@@ -404,10 +419,17 @@ GoRouter createAppRouter(AppConfig config) {
         path: AppRoutes.workspaceHome,
         builder: (_, _) => const WorkspaceHomeScreen(),
       ),
-      GoRoute(
-        path: AppRoutes.chatHome,
-        builder: (_, _) => const ChatHomeScreen(),
-      ),
+      // Team Chat is gone: its links (older notifications, widgets) open the same rooms in Camp.
+      GoRoute(path: '/chat', redirect: (_, state) => state.uri.path == '/chat' ? AppRoutes.campHome : null, routes: [
+        GoRoute(
+          path: ':roomId',
+          redirect: (_, state) => AppRoutes.campRoom(
+            state.pathParameters['roomId'] ?? '',
+            mid: state.uri.queryParameters['mid'],
+            thread: state.uri.queryParameters['thread'],
+          ),
+        ),
+      ]),
       GoRoute(
         path: AppRoutes.campHome,
         redirect: (_, state) {
@@ -605,28 +627,44 @@ GoRouter createAppRouter(AppConfig config) {
         builder: (_, state) => BoardByIdLoader(boardId: state.pathParameters['boardId'] ?? ''),
       ),
       GoRoute(
-        path: '/chat/:roomId',
+        path: '/camp/join/:token',
+        builder: (_, state) => CampJoinScreen(token: state.pathParameters['token'] ?? ''),
+      ),
+      GoRoute(
+        path: '/camp/canvas/:id',
+        builder: (_, state) => CampCanvasPageScreen(canvasId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: '/camp/:roomId',
         builder: (_, state) => ChatByIdLoader(
           roomId: state.pathParameters['roomId'] ?? '',
           focusMessageId: state.uri.queryParameters['mid'],
           threadRootId: state.uri.queryParameters['thread'],
         ),
       ),
-      GoRoute(
-        path: '/camp/join/:token',
-        builder: (_, state) => CampJoinScreen(token: state.pathParameters['token'] ?? ''),
-      ),
-      GoRoute(
-        path: '/camp/:roomId',
-        builder: (context, state) => ChatByIdLoader(
-          roomId: state.pathParameters['roomId'] ?? '',
-          camp: MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.camp),
-          focusMessageId: state.uri.queryParameters['mid'],
-          threadRootId: state.uri.queryParameters['thread'],
-        ),
-      ),
     ],
   );
+}
+
+/// At home with nothing running the switch just happens. With a page open it
+/// asks: the page belongs to the current business and closes (unsaved input too).
+Future<bool> _confirmPushSwitch(GlobalKey<NavigatorState> navKey, String name) async {
+  final nav = navKey.currentState;
+  if (nav == null || !nav.mounted) return true;
+  if (!nav.canPop()) return confirmBusinessSwitch(nav.context);
+  final ok = await showDialog<bool>(
+    context: nav.context,
+    builder: (ctx) => AlertDialog(
+      key: const ValueKey('push-switch-confirm'),
+      title: Text(tr('สลับไปธุรกิจ $name')),
+      content: Text(tr('แจ้งเตือนนี้อยู่ในอีกธุรกิจ หน้าที่เปิดอยู่จะถูกปิด ข้อมูลที่ยังไม่บันทึกจะหายไป')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('ยกเลิก'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('สลับธุรกิจ'))),
+      ],
+    ),
+  );
+  return ok == true && nav.mounted && await confirmBusinessSwitch(nav.context);
 }
 
 class _RouteNotFoundScreen extends StatelessWidget {

@@ -65,6 +65,8 @@ const _links = <List<String>>[
   ['/home', '', ''],
   ['/', '', ''],
   ['/community-chat?room=12', '', ''],
+  ['/community-chat', '', ''],
+  ['/chat', '', ''],
   ['/chat/5', '', ''],
 ];
 
@@ -99,8 +101,17 @@ void main() {
     expect(loc({'url': '/modules/case?id=54'}), '/crm/case/54');
     expect(loc({'url': '/modules/case?open=30', 'id': '30'}), '/crm/case/30');
     expect(loc({'url': '/modules/job/view/7', 'id': '7', 'extra': 'job_forward'}), '/fsm/job/7?tab=summary');
-    expect(loc({'url': '/chat/5'}), '/chat/5');
+    expect(loc({'url': '/chat/5'}), '/camp/5');
     expect(loc({'url': '/camp/8'}), '/camp/8');
+    // Every team chat link opens Camp: the room, the canvas, else Camp itself.
+    expect(loc({'url': '/camp'}), '/camp');
+    expect(loc({'url': '/community-chat'}), '/camp');
+    expect(loc({'url': '/chat'}), '/camp');
+    expect(loc({'url': '/community-chat?room=12&mid=3', 'id': '12'}), '/camp/12?mid=3');
+    expect(loc({'url': '/chat/5?mid=8&thread=2'}), '/camp/5?mid=8&thread=2');
+    expect(loc({'url': '/camp?view=canvases&canvas=4&m=1'}), '/camp/canvas/4');
+    expect(loc({'url': '/camp?view=canvases&canvas_link=tok&m=1'}), '/camp');
+    expect(loc({'url': '/camp?join=abc'}), '/camp/join/abc');
     expect(loc({'url': '/home'}), '/main');
     // Relay services: the data wrapped in `data` / `payload` (map or JSON text).
     expect(loc({'data': '{"url":"/modules/lead/view/7","id":"7"}'}), '/crm/lead/7');

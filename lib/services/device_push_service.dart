@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:ui' show Color;
@@ -204,7 +206,7 @@ Future<void> _showForegroundNotification(RemoteMessage message) async {
   final title = n?.title ?? message.data['title']?.toString() ?? 'MOAI NEXT';
   final body = n?.body ?? message.data['body']?.toString() ?? '';
   final data = Map<String, dynamic>.from(message.data);
-  final loc = encodePushPayload(data);
+  final loc = encodePushPayload(data, title: title, body: body);
   final slot = foregroundNotificationSlot(data, fallbackId: message.hashCode & 0x7fffffff);
   await _localNotifications.show(
     slot.id,
@@ -225,18 +227,82 @@ Future<void> _initFirebasePush() async {
   if (kIsWeb) return;
   // Each step on its own: one failing step (iOS timeout, local notifications) must not
   // stop taps from being handled — that left "tap does nothing" for the whole session.
+  if (!await _startFirebase()) {
+    // The app's own notifications still open on tap, and Firebase is tried again:
+    // giving up here left every tap of this run without an effect.
+    try {
+      await _ensureLocalNotifications();
+    } catch (e) {
+      debugPrint('[push] local notifications: $e');
+    }
+    await openLocalNotificationThatLaunchedApp();
+    unawaited(_retryFirebase());
+    return;
+  }
+  await _listenFirebase();
+  await openLocalNotificationThatLaunchedApp();
+  await _openLaunchPush();
+}
+
+Future<bool> _startFirebase() async {
   try {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp().timeout(const Duration(seconds: 15));
     }
+    return true;
   } catch (e) {
-    debugPrint('[push] Firebase init skipped: $e');
+    debugPrint('[push] Firebase init: $e');
+    return false;
+  }
+}
+
+Future<void> _retryFirebase() async {
+  for (final wait in const [5, 20, 60]) {
+    await Future<void>.delayed(Duration(seconds: wait));
+    if (!await _startFirebase()) continue;
+    await _listenFirebase();
+    await _openLaunchPush();
+    final config = DevicePushService.instance._boundConfig;
+    if (config != null && config.isLoggedIn) await DevicePushService.instance.sync(config);
     return;
   }
+}
+
+Future<void> _handleMessageTap(RemoteMessage m, String source) =>
+    handlePushTap(Map<String, dynamic>.from(m.data), source: source, title: m.notification?.title, body: m.notification?.body);
+
+/// The push that started the app.
+Future<void> _openLaunchPush() async {
+  try {
+    final initial = await launchPush(
+      FirebaseMessaging.instance.getInitialMessage,
+      retry: defaultTargetPlatform == TargetPlatform.iOS,
+    );
+    if (initial != null) await _handleMessageTap(initial, 'fcm-launch');
+  } catch (e) {
+    debugPrint('[push] initial message: $e');
+  }
+}
+
+/// [read] = getInitialMessage. iOS answers null when it is asked before the system has handed
+/// over the tap, and then never reports that tap again: ask a few more times ([retry]).
+@visibleForTesting
+Future<T?> launchPush<T>(Future<T?> Function() read, {required bool retry, List<int> waitsMs = const [300, 700, 1500]}) async {
+  var m = await read();
+  if (!retry) return m;
+  for (final ms in waitsMs) {
+    if (m != null) break;
+    await Future<void>.delayed(Duration(milliseconds: ms));
+    m = await read();
+  }
+  return m;
+}
+
+Future<void> _listenFirebase() async {
   // Tap listener first, so a tap made while the rest starts up is not lost.
   try {
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      handlePushTap(Map<String, dynamic>.from(message.data), source: 'fcm');
+      _handleMessageTap(message, 'fcm');
     });
     FirebaseMessaging.onMessage.listen((message) {
       onForegroundPush(
@@ -270,13 +336,6 @@ Future<void> _initFirebasePush() async {
     } catch (e) {
       debugPrint('[push] iOS presentation options: $e');
     }
-  }
-  await openLocalNotificationThatLaunchedApp();
-  try {
-    final initial = await FirebaseMessaging.instance.getInitialMessage();
-    if (initial != null) await handlePushTap(Map<String, dynamic>.from(initial.data), source: 'fcm-launch');
-  } catch (e) {
-    debugPrint('[push] initial message: $e');
   }
 }
 

@@ -1,3 +1,7 @@
+import 'package:flutter/widgets.dart' show BuildContext;
+import 'package:provider/provider.dart';
+
+import 'app_config.dart';
 import 'session_state.dart';
 
 class MenuAccess {
@@ -14,7 +18,6 @@ class MenuAccess {
   static const service = 'service';
   static const calendar = 'calendar';
   static const workspace = 'workspace';
-  static const chat = 'community-chat';
   /// แคมป์: Slack-style workspace over the same chat rooms (web `/camp`).
   static const camp = 'camp';
   /// Omni Chat: customer chats from LINE / Facebook / Telegram (web `/social-platform`).
@@ -65,6 +68,12 @@ class MenuAccess {
   ];
 
   static bool allow(SessionState session, String menuKey) => session.canAccess(menuKey);
+
+  /// Sharing into a team chat room: Camp is where the rooms are.
+  static bool campIn(BuildContext context) {
+    final config = Provider.of<AppConfig?>(context, listen: false);
+    return config == null || allow(config.session, camp);
+  }
 
   static bool any(SessionState session, Iterable<String> keys) =>
       keys.any((k) => allow(session, k));

@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/omni/omni.dart';
 import 'package:nextx_mobile/core/spaces.dart';
-import 'package:nextx_mobile/screens/chat/chat_home_screen.dart';
+import 'package:nextx_mobile/core/chat_list_events.dart';
 import 'package:nextx_mobile/services/api_client.dart';
 import 'package:nextx_mobile/services/device_push_service.dart';
 import 'package:nextx_mobile/services/realtime_service.dart';

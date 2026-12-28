@@ -32,12 +32,10 @@ List<String>? requiredMenusFor(String path) {
       return const [MenuAccess.job];
     case 'workspace':
       return const [MenuAccess.workspace];
-    case 'chat':
-      return const [MenuAccess.chat];
     case 'camp':
-      // A room is the same in Camp and Team Chat: either menu opens /camp/:id
-      // (it falls back to Team Chat without Camp).
-      return segs.length >= 2 ? const [MenuAccess.camp, MenuAccess.chat] : const [MenuAccess.camp];
+    // Older links to the same rooms: they open in Camp.
+    case 'chat':
+      return const [MenuAccess.camp];
     case 'omni-chat':
     case 'social-platform':
       return const [MenuAccess.omniChat];

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -54,13 +55,13 @@ void main() {
     test('new server: id = room, notification_id = bell row', () {
       expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp?room=5&mid=9', 'id': '5', 'notification_id': '880'}), '/camp/5?mid=9');
       expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp', 'id': '5', 'notification_id': '880'}), '/camp/5');
-      expect(notificationDeepLinkFromData({'event': 'chat_mention', 'url': '/community-chat', 'link_id': '6', 'id': '6', 'notification_id': '1'}), '/chat/6');
+      expect(notificationDeepLinkFromData({'event': 'chat_mention', 'url': '/community-chat', 'link_id': '6', 'id': '6', 'notification_id': '1'}), '/camp/6');
     });
 
     test('old server: id = bell row → the room of the url, never /chat/<bell row>', () {
       expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp?room=5&mid=9', 'id': '880', 'notification_id': '880'}), '/camp/5?mid=9');
-      expect(notificationDeepLinkFromData({'url': '/community-chat?room=6', 'id': '881', 'notification_id': '881'}), '/chat/6');
-      expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp', 'id': '880', 'notification_id': '880'}), AppRoutes.chatHome);
+      expect(notificationDeepLinkFromData({'url': '/community-chat?room=6', 'id': '881', 'notification_id': '881'}), '/camp/6');
+      expect(notificationDeepLinkFromData({'event': 'chat_message', 'url': '/camp', 'id': '880', 'notification_id': '880'}), AppRoutes.campHome);
       // Even with a different id, the url's room wins.
       expect(notificationDeepLinkFromData({'url': '/camp?room=5', 'id': '880'}), '/camp/5');
     });
@@ -353,6 +354,7 @@ void main() {
 
     test('not signed in: nothing is sent', () async {
       SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
       final config = AppConfig();
       final adapter = FakeNextxAdapter({});
       config.apiClient.debugSetHttpAdapter(adapter);

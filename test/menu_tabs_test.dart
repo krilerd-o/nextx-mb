@@ -32,7 +32,7 @@ void main() {
       expect(job.anyMenu, ['job']);
 
       // Every item of every (non-AI) group is offered: as a built-in tab or as menu:<id>.
-      final builtIn = {'workspace', 'approvals', 'calendar', 'lead', 'quotation', 'case', 'my-jobs', 'mail', 'omni-chat', 'camp', 'chat', 'hr', 'files', 'store'};
+      final builtIn = {'workspace', 'approvals', 'calendar', 'lead', 'quotation', 'case', 'my-jobs', 'mail', 'omni-chat', 'camp', 'hr', 'files', 'store'};
       for (final g in kMenuGroups.where((g) => !g.isaac)) {
         for (final sec in g.sections) {
           for (final it in sec.items) {

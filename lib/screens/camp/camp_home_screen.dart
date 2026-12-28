@@ -30,7 +30,7 @@ import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../../widgets/nx_split_view.dart';
 import '../chat/chat_activity_screen.dart';
-import '../chat/chat_home_screen.dart' show isChatListEvent;
+import '../../core/chat_list_events.dart';
 import '../chat/chat_saved_screen.dart';
 import '../chat/chat_search_screen.dart';
 import '../chat/home/chat_create.dart';

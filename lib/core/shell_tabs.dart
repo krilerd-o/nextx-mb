@@ -62,7 +62,6 @@ const shellTabCatalog = <ShellTabDef>[
   ShellTabDef(id: 'calendar', label: 'ปฏิทิน', icon: NxI.calendarBlank, selectedIcon: NxI.calendarCheck, anyMenu: [MenuAccess.calendar, MenuAccess.incoming, MenuAccess.pending], description: 'นัดหมายและเช็คอิน'),
   ShellTabDef(id: 'omni', label: 'Omni Chat', icon: NxI.chatsCircle, selectedIcon: NxI.chatsCircle, anyMenu: [MenuAccess.omniChat], description: 'LINE · Messenger · Telegram'),
   ShellTabDef(id: 'camp', label: 'แคมป์', icon: NxI.hash, selectedIcon: NxI.hash, anyMenu: [MenuAccess.camp], description: 'ช่องทีมแบบ Slack'),
-  ShellTabDef(id: 'chat', label: 'แชททีม', icon: NxI.chatCircle, selectedIcon: NxI.chatCircle, anyMenu: [MenuAccess.chat], description: 'แชททีม'),
   ShellTabDef(id: 'mail', label: 'กล่องจดหมาย', icon: NxI.envelope, selectedIcon: NxI.envelope, anyMenu: [MenuAccess.mailbox], description: 'อ่าน เขียน และตอบกลับเมล'),
   ShellTabDef(id: 'workspace', label: 'เวิร์กสเปซ', icon: NxI.kanban, selectedIcon: NxI.kanban, anyMenu: [MenuAccess.workspace], description: 'บอร์ดงาน Workspace'),
   ShellTabDef(id: 'approvals', label: 'รออนุมัติ', icon: NxI.checkCircle, selectedIcon: NxI.checkCircleFill, anyMenu: [MenuAccess.quotation, MenuAccess.leaveManagement, MenuAccess.pendingApprovals], description: 'รายการรออนุมัติ'),
@@ -90,7 +89,6 @@ const _builtInGroup = <String, String>{
   'jobs': 'งานบริการ',
   'omni': 'สื่อสาร',
   'camp': 'สื่อสาร',
-  'chat': 'สื่อสาร',
   'mail': 'สื่อสาร',
   'ai': 'ไอแซคเอไอ',
   'hr': 'เมนูอื่นๆ',
@@ -110,7 +108,6 @@ const _builtInFor = <String, String>{
   'mail': 'mail',
   'omni-chat': 'omni',
   'camp': 'camp',
-  'chat': 'chat',
   'hr': 'hr',
   'files': 'files',
   'store': 'commerce',
@@ -183,17 +180,23 @@ class WorkRole {
 
 const workRoles = <WorkRole>[
   WorkRole('sales', 'ทีมขาย', 'ผู้มุ่งหวัง ดีล ใบเสนอราคา นัดลูกค้า', NxI.handshake, ['dashboard', 'leads', 'quotation', 'calendar']),
-  WorkRole('service', 'ทีมบริการลูกค้า', 'เคส แชท ติดตามลูกค้า', NxI.headset, ['dashboard', 'cases', 'chat', 'calendar']),
-  WorkRole('field', 'ช่างภาคสนาม', 'งานช่าง เช็คอินหน้างาน ลงเวลา', NxI.wrench, ['jobs', 'calendar', 'hr', 'chat']),
-  WorkRole('marketing', 'ทีมการตลาด', 'ลูกค้า แคมเปญ เมล', NxI.flag, ['dashboard', 'crm', 'mail', 'chat']),
-  WorkRole('online', 'ทีมขายออนไลน์/ร้านค้า', 'ออเดอร์ สต็อก แชทลูกค้า', NxI.package, ['commerce', 'omni', 'chat', 'dashboard']),
+  WorkRole('service', 'ทีมบริการลูกค้า', 'เคส แชท ติดตามลูกค้า', NxI.headset, ['dashboard', 'cases', 'camp', 'calendar']),
+  WorkRole('field', 'ช่างภาคสนาม', 'งานช่าง เช็คอินหน้างาน ลงเวลา', NxI.wrench, ['jobs', 'calendar', 'hr', 'camp']),
+  WorkRole('marketing', 'ทีมการตลาด', 'ลูกค้า แคมเปญ เมล', NxI.flag, ['dashboard', 'crm', 'mail', 'camp']),
+  WorkRole('online', 'ทีมขายออนไลน์/ร้านค้า', 'ออเดอร์ สต็อก แชทลูกค้า', NxI.package, ['commerce', 'omni', 'camp', 'dashboard']),
   WorkRole('finance', 'ทีมบัญชี/การเงิน', 'ใบเสนอราคา ออเดอร์ อนุมัติ', NxI.receipt, ['dashboard', 'quotation', 'commerce', 'approvals']),
-  WorkRole('hr', 'ทีม HR', 'ลงเวลา การลา อนุมัติ', NxI.briefcase, ['hr', 'approvals', 'calendar', 'chat']),
-  WorkRole('manager', 'ผู้บริหาร/หัวหน้าทีม', 'ภาพรวม อนุมัติ ติดตามทีม', NxI.medal, ['dashboard', 'approvals', 'crm', 'chat']),
-  WorkRole('general', 'ทั่วไป/ทีมงาน', 'งาน แชท ปฏิทิน', NxI.users, ['dashboard', 'workspace', 'chat', 'calendar']),
+  WorkRole('hr', 'ทีม HR', 'ลงเวลา การลา อนุมัติ', NxI.briefcase, ['hr', 'approvals', 'calendar', 'camp']),
+  WorkRole('manager', 'ผู้บริหาร/หัวหน้าทีม', 'ภาพรวม อนุมัติ ติดตามทีม', NxI.medal, ['dashboard', 'approvals', 'crm', 'camp']),
+  WorkRole('general', 'ทั่วไป/ทีมงาน', 'งาน แชท ปฏิทิน', NxI.users, ['dashboard', 'workspace', 'camp', 'calendar']),
 ];
 
-const kFallbackTabs = ['dashboard', 'calendar', 'chat', 'search', 'notifications'];
+/// Tab id of Team Chat, removed from the app (Camp shows the same rooms). Still in saved bars.
+const _oldTeamChatTab = 'chat';
+
+/// The tab a saved id stands for today.
+String currentTabId(String id) => id == _oldTeamChatTab ? 'camp' : id;
+
+const kFallbackTabs = ['dashboard', 'calendar', 'camp', 'search', 'notifications'];
 
 /// Picks the bottom-bar tabs (without the fixed "เมนู" tab).
 ///
@@ -220,7 +223,10 @@ List<String> resolveShellTabs({
   }
 
   if (custom != null) {
-    custom.forEach(add);
+    // A Team Chat tab saved before it was removed is Camp now, in the same place.
+    for (final id in custom) {
+      add(currentTabId(id));
+    }
     if (out.isNotEmpty) return out;
   }
   for (final r in roles) {

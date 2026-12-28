@@ -262,7 +262,7 @@ class ChatUploadManager extends ChangeNotifier {
     List<int> mentionIds = const [],
     String? replyToId,
     bool alsoToChannel = false,
-    String sourceUi = 'community-chat',
+    String sourceUi = 'camp',
   }) async {
     final scope = _scope ?? '';
     final now = DateTime.now();

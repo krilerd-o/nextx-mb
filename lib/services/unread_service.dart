@@ -275,6 +275,6 @@ class ChatUnread extends ChangeNotifier {
 ({Listenable listenable, int Function() count})? menuItemCounter(String id) => switch (id) {
       'approvals' => (listenable: PendingApprovals.instance, count: () => PendingApprovals.instance.count),
       'omni-chat' => (listenable: OmniUnread.instance, count: () => OmniUnread.instance.count),
-      'chat' || 'camp' => (listenable: ChatUnread.instance, count: () => ChatUnread.instance.count),
+      'camp' => (listenable: ChatUnread.instance, count: () => ChatUnread.instance.count),
       _ => null,
     };
