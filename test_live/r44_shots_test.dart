@@ -60,7 +60,7 @@ void main() {
         'GET /api/users': {'list': [{'id': 2, 'first_name': '[QA]', 'last_name': 'Second'}]},
         'GET /api/entity/activity/7': {'id': 7, 'subject': '[QA] ทดสอบเข้าพบ', 'activitytype': 'Visit', 'date_start': '2026-11-09T23:30:00.000Z', 'date_end': '2026-11-10T00:30:00.000Z', 'attendees': [{'kind': 'user', 'user_id': 2, 'response': 'accepted'}]},
         'GET /api/entity/activity/7/comments': {'list': []},
-        'GET /api/activity/7/visit': {'checked_in': true, 'checkindate': '2026-11-09T23:55:00.000Z', 'checkin_lat': 13.7133845, 'checkin_lng': 100.7407911, 'photos': []},
+        'GET /api/activity/7/visit': {'checked_in': true, 'checkindate': '2026-11-09T16:55:00.000Z', 'checkin_lat': 13.7133845, 'checkin_lng': 100.7407911, 'photos': []},
       });
       final config = AppConfig();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));

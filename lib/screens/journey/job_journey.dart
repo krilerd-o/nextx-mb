@@ -40,12 +40,17 @@ int jobCurrentStep(Map<String, dynamic> row) {
   return kJobMain.indexOf(c);
 }
 
-String _fmt(Object? v) {
-  final d = parseThai(v);
+String _fmtAt(DateTime? d) {
   if (d == null) return '';
   String two(int n) => n.toString().padLeft(2, '0');
   return '${d.day}/${d.month}/${d.year + 543} ${two(d.hour)}:${two(d.minute)}';
 }
+
+/// A real instant (`signed_at` …) in Thai time.
+String _fmt(Object? v) => _fmtAt(parseThai(v));
+
+/// Plan / next activity: Thai wall clock (`plan_start`, activity `date_start`).
+String _fmtWall(Object? v) => _fmtAt(parseWall(v));
 
 int _n(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
 Map<String, dynamic> _m(Object? v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
@@ -152,8 +157,8 @@ class JobSummaryTab extends StatelessWidget {
             id: 'schedule',
             icon: NxI.calendarClock,
             label: tr('นัดหมาย'),
-            value: planStart == null ? tr('ยังไม่นัด') : _fmt(planStart),
-            hint: nextAt == null ? null : '${tr('กิจกรรมถัดไป')} ${_fmt(nextAt)}',
+            value: planStart == null ? tr('ยังไม่นัด') : _fmtWall(planStart),
+            hint: nextAt == null ? null : '${tr('กิจกรรมถัดไป')} ${_fmtWall(nextAt)}',
             tone: planStart == null ? 'warning' : 'neutral',
             onTap: () => onGoTab('ops'),
           ),

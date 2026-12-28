@@ -302,7 +302,7 @@ class _ApprovalSectionState extends State<_ApprovalSection> {
         return (
           '${r['job_no'] ?? ''} ${r['job_name'] ?? ''}'.trim(),
           // Priority in Thai like the web (Normal → ปกติ).
-          [r['customer_name'], jobPriorityLabel(r['job_priority']), if (r['plan_start'] != null) thaiDate(r['plan_start'], year: uiYear)].where((e) => e != null && '$e'.isNotEmpty).join(' · '),
+          [r['customer_name'], jobPriorityLabel(r['job_priority']), if (r['plan_start'] != null) formatThaiField(r['plan_start'], 'plan_start', dateOnly: true, year: uiYear)].where((e) => e != null && '$e'.isNotEmpty).join(' · '),
         );
       case 'leave':
         return (

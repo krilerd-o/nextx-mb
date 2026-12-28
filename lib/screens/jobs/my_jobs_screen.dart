@@ -362,7 +362,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                 key: ValueKey('awaiting-${j['id']}'),
                 contentPadding: EdgeInsets.zero,
                 title: Text('${j['job_no'] ?? ''} ${j['job_name'] ?? ''}'.trim(), maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text([j['customer_name'], if (j['plan_start'] != null) thaiDate(j['plan_start'])].where((e) => e != null && '$e'.isNotEmpty).join(' · ')),
+                subtitle: Text([j['customer_name'], if (j['plan_start'] != null) formatThaiField(j['plan_start'], 'plan_start', dateOnly: true)].where((e) => e != null && '$e'.isNotEmpty).join(' · ')),
                 onTap: () => _open(j),
                 trailing: _accepting.contains(strId(j['id']))
                     ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))

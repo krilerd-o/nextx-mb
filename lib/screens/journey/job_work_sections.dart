@@ -141,8 +141,8 @@ class _JobWorkInfoCardState extends State<JobWorkInfoCard> {
     final email = _s(r['customer_email']);
     final place = _s(r['location_name_snapshot']);
     final address = _s(r['site_address_snapshot']);
-    final planStart = parseThai(r['plan_start']);
-    final planEnd = parseThai(r['plan_end']);
+    final planStart = parseWall(r['plan_start']);
+    final planEnd = parseWall(r['plan_end']);
     final due = parseWall(r['due_datetime']);
     final overdue = due != null && due.isBefore(thaiNow()) && !const {'Completed', 'Cancelled'}.contains(canonicalJobStatus(r['job_status']));
     final assetName = _s(_asset['asset_name']).isNotEmpty ? _s(_asset['asset_name']) : _s(_asset['asset_no']);
@@ -582,8 +582,9 @@ class JobActivityTile extends StatelessWidget {
     final tone = jobActivityStatusColor(context, status);
     final start = parseWall(a['date_start']);
     final end = parseWall(a['date_end']);
-    final inAt = parseWall(a['checkindate']);
-    final outAt = parseWall(a['checkoutdate']);
+    // Check-in / out are UTC instants; date_start / date_end are Thai digits.
+    final inAt = parseThai(a['checkindate']);
+    final outAt = parseThai(a['checkoutdate']);
     final when = start == null
         ? tr('ยังไม่กำหนดเวลา')
         : (a['all_day'] == true ? '${start.day}/${start.month}/${uiYear(start.year)} · ${tr('ทั้งวัน')}' : '${_dt(start)}${end != null && end.isAfter(start) ? '–${_hm(end)}' : ''}');
