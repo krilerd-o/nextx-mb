@@ -28,6 +28,14 @@ class NxMotion {
   /// Approximates spring long-tail when a Curve is required.
   static const Curve settleCurve = Cubic(0.16, 1, 0.3, 1);
 
+  /// Menus and popovers: how long they take in / out and the size they grow from.
+  static const int popMs = 220;
+  static const int popOutMs = 160;
+  static const double popFrom = 0.92;
+
+  /// Something dragged and let go short of the mark slides back over this.
+  static const int springBackMs = 260;
+
   static bool reduced(BuildContext context) => MediaQuery.disableAnimationsOf(context);
 
   static Duration duration(BuildContext context, [int milliseconds = 400]) {

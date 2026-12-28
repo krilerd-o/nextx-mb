@@ -577,7 +577,7 @@ class _JourneyPhotoGridState extends State<JourneyPhotoGrid> {
                       errorBuilder: (_, _, _) => const SizedBox(),
                     ),
                   ),
-                Center(child: Text('+$hidden', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900))),
+                Center(child: Text('+$hidden', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
               ]),
             ),
           )),

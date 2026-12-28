@@ -11,6 +11,7 @@ import '../../widgets/fields/nx_pick_option.dart';
 import '../../widgets/nx_icons.dart';
 import '../../core/app_theme.dart';
 import '../../widgets/review/nx_star_rating.dart';
+import '../../widgets/nx_net_image.dart';
 
 Color leadAccent(Map<String, dynamic> theme) {
   final hex = (theme['accent']?.toString() ?? '#6366F1').replaceAll('#', '');
@@ -61,7 +62,7 @@ class LeadQuestionField extends StatelessWidget {
     }
     if (q.uitype == 'FormMedia') {
       if (q.mediaUrl.isEmpty) return const SizedBox.shrink();
-      return ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.network(q.mediaUrl, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()));
+      return ClipRRect(borderRadius: BorderRadius.circular(16), child: NxNetImage(q.mediaUrl, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()));
     }
     final control = _control(context);
     final usesFieldChrome = control is NxFormField;

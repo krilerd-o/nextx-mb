@@ -128,7 +128,7 @@ class MinuteTemplatePicker extends StatelessWidget {
                     children: [
                       Text(tr(e.value.$1), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700, color: value == e.key ? cs.primary : null)),
                       const SizedBox(height: 2),
-                      Text(tr(e.value.$2), maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
+                      Text(tr(e.value.$2), maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                     ],
                   ),
                 ),

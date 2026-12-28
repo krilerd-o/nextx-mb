@@ -6,6 +6,7 @@ import 'package:highlight/highlight.dart' show highlight, Node;
 
 import '../core/i18n.dart';
 import 'nx_icons.dart';
+import '../core/ui_font.dart';
 
 /// Code in rich text (task description, comments, chat, mail) drawn like the
 /// web's TipTap code block (`enhanceMoaiCodeBlocksHtml.js` + `index.css`):
@@ -56,10 +57,9 @@ class _NxRichCodeBlockState extends State<NxRichCodeBlock> {
     final code = widget.code.replaceAll('\t', '  ');
     const fontSize = 13.0;
     const lineHeight = 24.0; // web: text-sm leading-6
-    const strut = StrutStyle(fontFamily: 'monospace', fontSize: fontSize, height: lineHeight / fontSize, forceStrutHeight: true);
+    const strut = StrutStyle(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: fontSize, height: lineHeight / fontSize, forceStrutHeight: true);
     final base = TextStyle(
-      fontFamily: 'monospace',
-      fontFamilyFallback: const ['IBMPlexSansThai'],
+      fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback,
       fontSize: fontSize,
       height: lineHeight / fontSize,
       color: dark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B),
@@ -88,7 +88,7 @@ class _NxRichCodeBlockState extends State<NxRichCodeBlock> {
               height: lineHeight,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: Text('$i', style: TextStyle(fontFamily: 'monospace', fontSize: 11, color: dark ? const Color(0xFF64748B) : const Color(0xFF94A3B8))),
+                child: Text('$i', style: TextStyle(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: 11, color: dark ? const Color(0xFF64748B) : const Color(0xFF94A3B8))),
               ),
             ),
         ],
@@ -261,8 +261,7 @@ List<TextSpan> webCodeSpans(String code, String? language, {required bool dark})
 
 /// Inline `code` like the web (`:not(pre) > code`): monospace on a soft chip.
 TextStyle webInlineCodeStyle(TextStyle? base, {required bool dark}) => (base ?? const TextStyle()).copyWith(
-      fontFamily: 'monospace',
-      fontFamilyFallback: const ['IBMPlexSansThai'],
+      fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback,
       fontSize: (base?.fontSize ?? 14) * 0.875,
       fontWeight: FontWeight.w400,
       fontStyle: FontStyle.normal,

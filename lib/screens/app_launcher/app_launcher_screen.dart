@@ -67,7 +67,7 @@ class AppLauncherTile extends StatelessWidget {
               maxLines: 2,
               textAlign: TextAlign.center,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(height: 1.2, color: theme.colorScheme.onSurface),
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
             ),
           ]),
         ),

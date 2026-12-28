@@ -3,6 +3,7 @@
 // NEXTX frontend/src/ui/lucideCurated.js.
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../widgets/nx_net_image.dart';
 
 const Map<String, IconData> campLucideIcons = {
   'MessageSquare': LucideIcons.messageSquare,
@@ -340,7 +341,7 @@ Widget? campRoomCustomIcon(Map room, {required double size, required String Func
     if (url.isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(size * 0.22),
-        child: Image.network(
+        child: NxNetImage(
           resolveUrl(url),
           width: size,
           height: size,

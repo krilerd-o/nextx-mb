@@ -134,8 +134,8 @@ class _NextXMobileAppState extends State<NextXMobileApp>
           ),
           themeMode: sel.$2,
           // Theme/colour changes cross-fade instead of snapping.
-          themeAnimationDuration: const Duration(milliseconds: 420),
-          themeAnimationCurve: Curves.easeInOutCubic,
+          themeAnimationDuration: const Duration(milliseconds: 200),
+          themeAnimationCurve: Curves.easeOutCubic,
           builder: (context, child) => NxUiScale(
             scale: sel.$6,
             child: BackdropGroup(

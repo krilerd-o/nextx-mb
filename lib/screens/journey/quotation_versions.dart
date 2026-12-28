@@ -228,7 +228,7 @@ class _QuotationCompareScreenState extends State<QuotationCompareScreen> {
                         Text(
                           delta == 0 ? tr('เท่าเดิม') : '${delta > 0 ? '+' : '−'}${formatMoney(delta.abs())}',
                           style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: delta == 0 ? cs.onSurfaceVariant : (delta > 0 ? const Color(0xFF16A34A) : cs.error),
                           ),
                         ),

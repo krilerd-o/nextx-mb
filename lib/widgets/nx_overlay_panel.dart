@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../core/app_theme.dart';
 import '../core/effects.dart';
 import '../core/nx_motion.dart';
+import 'nx_pop_transition.dart';
 import 'nx_surface_card.dart';
 
 /// Remembers where the user last pressed, so a menu can grow out of the
@@ -94,9 +95,9 @@ class _PopoverRoute<T> extends PopupRoute<T> {
   @override
   String? get barrierLabel => 'ปิด';
   @override
-  Duration get transitionDuration => Duration(milliseconds: reduced ? 0 : 340);
+  Duration get transitionDuration => Duration(milliseconds: reduced ? 0 : NxMotion.popMs);
   @override
-  Duration get reverseTransitionDuration => Duration(milliseconds: reduced ? 0 : 200);
+  Duration get reverseTransitionDuration => Duration(milliseconds: reduced ? 0 : NxMotion.popOutMs);
   @override
   ui.ImageFilter? get filter => blur ? ui.ImageFilter.blur(sigmaX: 5, sigmaY: 5) : null;
 
@@ -138,7 +139,6 @@ class _Popover extends StatelessWidget {
         : anchor.top - _gap - pad.top - _margin;
     // Grow from the corner nearest the button.
     final grow = Alignment(onRight ? 1 : -1, below ? -1 : 1);
-    final curved = CurvedAnimation(parent: animation, curve: NxMotion.settleCurve, reverseCurve: Curves.easeInCubic);
     final dark = Theme.of(context).brightness == Brightness.dark;
 
     final card = Material(
@@ -170,21 +170,7 @@ class _Popover extends StatelessWidget {
           width: width,
           top: below ? (anchor.bottom + _gap).clamp(pad.top + _margin, size.height) : null,
           bottom: below ? null : (size.height - anchor.top + _gap).clamp(pad.bottom + _margin, size.height),
-          child: AnimatedBuilder(
-            animation: curved,
-            child: card,
-            builder: (context, child) {
-              final t = curved.value;
-              return Opacity(
-                opacity: t.clamp(0.0, 1.0),
-                child: Transform.scale(
-                  alignment: grow,
-                  scale: 0.35 + 0.65 * t,
-                  child: child,
-                ),
-              );
-            },
-          ),
+          child: NxPopTransition(animation: animation, alignment: grow, child: card),
         ),
       ],
     );

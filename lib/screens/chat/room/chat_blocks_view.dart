@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../../core/chat_blocks.dart';
 import 'camp_mrkdwn_view.dart';
 import 'chat_press_menus.dart';
+import '../../../core/ui_font.dart';
+import '../../../widgets/nx_net_image.dart';
 
 /// Block Kit content of an integration message (header, sections, fields, context, images, buttons).
 class ChatBlocks extends StatelessWidget {
@@ -41,7 +43,7 @@ class ChatBlocks extends StatelessWidget {
             'header' => Text('${b['text']}', style: theme.textTheme.titleSmall?.copyWith(color: fg, fontWeight: FontWeight.w700)),
             'divider' => Divider(height: 8, color: fg.withValues(alpha: 0.25)),
             'context' => md('${b['text']}', style: theme.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.75))),
-            'image' => ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network('${b['url']}', fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
+            'image' => ClipRRect(borderRadius: BorderRadius.circular(8), child: NxNetImage('${b['url']}', fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
             'actions' => Wrap(children: [for (final x in (b['buttons'] as List).whereType<Map>()) button(x)]),
             'rich_text' => ChatRichTextView(paragraphs: (b['paragraphs'] as List).cast<ChatRichParagraph>(), fg: fg, onOpenUrl: onOpenUrl),
             _ => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -108,7 +110,7 @@ class _ChatRichTextViewState extends State<ChatRichTextView> {
         fontStyle: r.italic ? FontStyle.italic : null,
         decoration: r.strike ? TextDecoration.lineThrough : null,
       );
-      if (r.code) st = st.copyWith(fontFamily: 'monospace', fontSize: (base.fontSize ?? 15) - 1.5, backgroundColor: fg.withValues(alpha: 0.10));
+      if (r.code) st = st.copyWith(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: (base.fontSize ?? 15) - 1.5, backgroundColor: fg.withValues(alpha: 0.10));
       if (r.mention) st = st.copyWith(color: accent, fontWeight: FontWeight.w600, backgroundColor: accent.withValues(alpha: onAccent ? 0.18 : 0.10));
       TapGestureRecognizer? tap;
       if (r.url != null) {
@@ -148,7 +150,7 @@ class _ChatRichTextViewState extends State<ChatRichTextView> {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: fg.withValues(alpha: 0.12)),
               ),
-              child: Text(p.text, style: base.copyWith(fontFamily: 'monospace', fontSize: (base.fontSize ?? 15) - 1.5, height: 1.4)),
+              child: Text(p.text, style: base.copyWith(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: (base.fontSize ?? 15) - 1.5, height: 1.4)),
             ),
           _ => Padding(padding: const EdgeInsets.only(bottom: 2), child: rich(p.runs)),
         },
