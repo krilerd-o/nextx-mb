@@ -184,7 +184,7 @@ class JobLinkCard extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(tr(module == 'case' ? (parent ? 'สร้างจากเคส' : 'เคส') : (parent ? 'สร้างจากสัญญาบริการ' : 'สัญญาบริการ')),
                 style: theme.textTheme.labelSmall?.copyWith(color: tint, fontWeight: FontWeight.w800)),
-            Text(view.heading.isEmpty ? '—' : view.heading, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.25)),
+            Text(view.heading.isEmpty ? '—' : view.heading, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
             if (view.customer.isNotEmpty) Text(view.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [

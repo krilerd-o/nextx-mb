@@ -14,6 +14,7 @@ import '../../widgets/nx_icons.dart';
 import '../../widgets/nx_markdown.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../chat/room/chat_message_bubble.dart' show chatThreadAgo;
+import '../../core/ui_font.dart';
 
 /// Internal share link (business members only), same as the web's `canvasLinkUrl`.
 String campCanvasLinkUrl(String base, String token) =>
@@ -253,7 +254,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                     key: const ValueKey('canvas-share-url'),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
-                    child: Text(_url, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                    child: Text(_url, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: 12)),
                   ),
                   const SizedBox(height: 6),
                   Wrap(spacing: 8, children: [

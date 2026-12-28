@@ -233,7 +233,7 @@ class _CommAiHistoryScreenState extends State<CommAiHistoryScreen> {
                 '${it['headline'] ?? (type == 'chat' ? tr('สรุปแชท') : pending ? tr('ไอแซคกำลังสรุป…') : tr('บทสนทนา (ยังไม่มีสรุป)'))}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600, height: 1.3),
+                style: const TextStyle(fontWeight: FontWeight.w600, height: 1.42),
               ),
               const SizedBox(height: 3),
               Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: hint)),

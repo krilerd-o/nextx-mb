@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'nx_field_chrome.dart';
 import '../../core/i18n.dart';
+import '../nx_net_image.dart';
 
 class NxCanvasField extends StatefulWidget {
   const NxCanvasField({
@@ -121,7 +122,7 @@ class _NxCanvasFieldState extends State<NxCanvasField> {
             padding: const EdgeInsets.only(bottom: 8),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.network(
+              child: NxNetImage(
                 widget.value!,
                 height: 72,
                 fit: BoxFit.contain,

@@ -14,6 +14,7 @@ import '../../services/minutes/minute_board_controller.dart';
 import '../../services/minutes/minute_recorder.dart';
 import '../../services/minutes/minute_uploader.dart';
 import '../../services/notebook/notebook_recorder.dart' show LiveState;
+import '../../widgets/nx_ticking.dart';
 import '../../widgets/nx_confirm_sheet.dart';
 import '../../widgets/nx_icons.dart';
 import 'minute_record_flow.dart';
@@ -79,7 +80,6 @@ class MinuteRecordScreen extends StatefulWidget {
 
 class _MinuteRecordScreenState extends State<MinuteRecordScreen> {
   MinuteRecorder get r => widget.recorder;
-  Timer? _tick;
   MinuteCamera? _cam;
   bool _camOn = false;
   bool _stopping = false;
@@ -91,7 +91,6 @@ class _MinuteRecordScreenState extends State<MinuteRecordScreen> {
     r.screenShown();
     r.addListener(_changed);
     r.lines.addListener(_follow);
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
     if (widget.video) _startCamera();
   }
 
@@ -139,7 +138,6 @@ class _MinuteRecordScreenState extends State<MinuteRecordScreen> {
   @override
   void dispose() {
     _board?.dispose();
-    _tick?.cancel();
     r.removeListener(_changed);
     r.lines.removeListener(_follow);
     r.screenHidden();
@@ -228,7 +226,6 @@ class _MinuteRecordScreenState extends State<MinuteRecordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final lines = r.lines.value;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -260,7 +257,9 @@ class _MinuteRecordScreenState extends State<MinuteRecordScreen> {
                   child: ClipRRect(borderRadius: BorderRadius.circular(20), child: AspectRatio(aspectRatio: 3 / 4, child: _cam!.preview())),
                 ),
               const SizedBox(height: 10),
-              Text(minuteClock(r.elapsed.inMilliseconds), key: const ValueKey('minute-rec-timer'), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w300, fontFeatures: [FontFeature.tabularFigures()])),
+              NxTicking(
+                builder: (_) => Text(minuteClock(r.elapsed.inMilliseconds), key: const ValueKey('minute-rec-timer'), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w300, fontFeatures: [FontFeature.tabularFigures()])),
+              ),
               const SizedBox(height: 6),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -308,38 +307,41 @@ class _MinuteRecordScreenState extends State<MinuteRecordScreen> {
                         ),
                       ),
                       Expanded(
-                        child: lines.isEmpty
-                            ? Center(child: Text(tr('เริ่มพูดได้เลย ไอแซคกำลังฟัง…'), style: const TextStyle(color: Colors.white38)))
-                            : ValueListenableBuilder<Map<int, String>>(
-                                valueListenable: r.translated,
-                                builder: (_, tr0, _) => ListView.builder(
-                                  controller: _scroll,
-                                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                                  itemCount: lines.length,
-                                  itemBuilder: (_, i) {
-                                    final l = lines[i];
-                                    return Padding(
-                                      key: ValueKey('minute-rec-line-${l.seq}'),
-                                      padding: const EdgeInsets.symmetric(vertical: 5),
-                                      child: Row(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          SizedBox(width: 44, child: Text(minuteClock(l.startMs), style: const TextStyle(color: Colors.white38, fontSize: 11.5))),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Text(l.text, style: TextStyle(color: l.partial ? Colors.white54 : Colors.white, height: 1.4)),
-                                                if (tr0[l.seq] != null) Text(tr0[l.seq]!, style: const TextStyle(color: Color(0xFFA5B4FC), height: 1.4, fontSize: 13)),
-                                              ],
+                        child: ValueListenableBuilder<List<MinuteLine>>(
+                          valueListenable: r.lines,
+                          builder: (_, lines, _) => lines.isEmpty
+                              ? Center(child: Text(tr('เริ่มพูดได้เลย ไอแซคกำลังฟัง…'), style: const TextStyle(color: Colors.white38)))
+                              : ValueListenableBuilder<Map<int, String>>(
+                                  valueListenable: r.translated,
+                                  builder: (_, tr0, _) => ListView.builder(
+                                    controller: _scroll,
+                                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                                    itemCount: lines.length,
+                                    itemBuilder: (_, i) {
+                                      final l = lines[i];
+                                      return Padding(
+                                        key: ValueKey('minute-rec-line-${l.seq}'),
+                                        padding: const EdgeInsets.symmetric(vertical: 5),
+                                        child: Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            SizedBox(width: 44, child: Text(minuteClock(l.startMs), style: const TextStyle(color: Colors.white38, fontSize: 11.5))),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(l.text, style: TextStyle(color: l.partial ? Colors.white54 : Colors.white, height: 1.4)),
+                                                  if (tr0[l.seq] != null) Text(tr0[l.seq]!, style: const TextStyle(color: Color(0xFFA5B4FC), height: 1.4, fontSize: 13)),
+                                                ],
+                                              ),
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  },
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 ),
-                              ),
+                        ),
                       ),
                     ],
                   ),

@@ -133,7 +133,7 @@ class DocDraftWatermark extends StatelessWidget {
                     key: ValueKey('doc-draft-watermark'),
                     maxLines: 1,
                     textScaler: TextScaler.noScaling,
-                    style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 100, height: 1, letterSpacing: 2),
+                    style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 100, height: 1, letterSpacing: 2),
                   ),
                 ),
               ),

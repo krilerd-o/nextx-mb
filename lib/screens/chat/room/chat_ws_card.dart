@@ -14,6 +14,7 @@ import '../../../services/realtime_service.dart';
 import '../../../widgets/nx_avatar.dart';
 import '../../../widgets/nx_icons.dart';
 import 'chat_rich.dart' show ChatWsRef;
+import '../../../core/ui_font.dart';
 
 /// One store for every workspace card in every room (batched lookups, LRU + TTL).
 WsItemStore? _store;
@@ -328,7 +329,7 @@ class _ChatWsItemCardState extends State<ChatWsItemCard> {
     final border = BorderSide(color: cs.outlineVariant);
     final item = _s.peek(widget.itemKey);
     final muted = TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant);
-    final keyStyle = TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.w700, color: cs.onSurfaceVariant);
+    final keyStyle = TextStyle(fontFamily: kCodeFont, fontFamilyFallback: kCodeFontFallback, fontSize: 12, fontWeight: FontWeight.w700, color: cs.onSurfaceVariant);
 
     Widget shell(Widget child, {bool dashed = false}) => Container(
           key: ValueKey('ws-item-card-${widget.itemKey}'),

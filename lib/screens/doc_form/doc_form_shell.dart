@@ -519,7 +519,7 @@ class DocKeyValue extends StatelessWidget {
               value.isEmpty ? '—' : value,
               key: valueKey,
               textAlign: TextAlign.right,
-              style: (strong ? theme.textTheme.titleMedium : theme.textTheme.bodyMedium)?.copyWith(fontWeight: strong ? FontWeight.w900 : FontWeight.w600),
+              style: (strong ? theme.textTheme.titleMedium : theme.textTheme.bodyMedium)?.copyWith(fontWeight: strong ? FontWeight.w700 : FontWeight.w600),
             ),
           ),
         ),

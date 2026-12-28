@@ -24,6 +24,7 @@ import 'journey_photos.dart';
 import '../docs/document_preview.dart';
 import 'journey_widgets.dart';
 import 'status_followups.dart';
+import '../../widgets/nx_net_image.dart';
 
 export 'job_activity_gen.dart' show showJobActivityGenSheet;
 export 'job_sign_link.dart' show showPublicLinkSheet, PublicLinkHooks;
@@ -470,7 +471,7 @@ class _JobSignaturesTabState extends State<JobSignaturesTab> {
                     height: 110,
                     decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: cs.outlineVariant)),
                     padding: const EdgeInsets.all(8),
-                    child: Image.network(
+                    child: NxNetImage(
                       (s['signature_path'].toString().startsWith('data:'))
                           ? s['signature_path'].toString()
                           : api.absoluteUrl(s['signature_url']?.toString() ?? '/uploads/${s['signature_path'].toString().replaceFirst(RegExp(r'^/+'), '')}'),

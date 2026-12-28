@@ -181,7 +181,7 @@ class EntityDetailHead extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.2),
+          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
         if (kind.isNotEmpty)
           Padding(

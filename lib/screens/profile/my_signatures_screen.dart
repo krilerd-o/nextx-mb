@@ -12,6 +12,7 @@ import '../../widgets/nx_skeleton.dart';
 import '../../widgets/settings_tiles.dart';
 import '../journey/job_report_signatures.dart' show JobSignPage, JobSignResult;
 import 'profile_ui.dart';
+import '../../widgets/nx_net_image.dart';
 
 /// Opens the full-screen, rotatable signing page (the same one Job detail's
 /// summary uses) and returns the PNG, or null when cancelled.
@@ -223,7 +224,7 @@ class _MySignaturesScreenState extends State<MySignaturesScreen> {
                           )
                         : Padding(
                             padding: const EdgeInsets.all(10),
-                            child: Image.network(url, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Center(child: Icon(NxI.image, color: Color(0xFF94A3B8)))),
+                            child: NxNetImage(url, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Center(child: Icon(NxI.image, color: Color(0xFF94A3B8)))),
                           ),
                   ),
                   const Positioned(left: 22, right: 22, bottom: 18, child: Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0))),

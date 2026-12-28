@@ -26,6 +26,7 @@ import '../chat/room/chat_v4.dart' show chatRemindMe;
 import 'camp_customer.dart' show openCampCaseCreate;
 import 'camp_home_parts.dart';
 import 'camp_hub.dart';
+import '../../widgets/nx_net_image.dart';
 
 /// Activity filters (Slack: All · DMs · Mentions · Threads · Reactions).
 const campActivityFilters = <(String, String, IconData)>[
@@ -372,7 +373,7 @@ class _CampActivityTabState extends State<CampActivityTab> {
                     padding: const EdgeInsets.only(top: 6),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(10),
-                      child: Image.network(
+                      child: NxNetImage(
                         _api.chatFileUrl('${image['file_path'] ?? ''}'),
                         height: 110,
                         width: 160,

@@ -83,7 +83,7 @@ class NotebookBookCard extends StatelessWidget {
         info.shownTitle,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.3, fontSize: 14.5),
+        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, fontSize: 14.5),
       );
       final bottom = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (!gradient) ...[
@@ -419,7 +419,7 @@ class _ScopeChip extends StatelessWidget {
         Icon(icon, size: 10.5, color: fg),
         const SizedBox(width: 3),
         Flexible(
-          child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: fg, height: 1.2)),
+          child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: fg, height: 1.42)),
         ),
       ]),
     );
