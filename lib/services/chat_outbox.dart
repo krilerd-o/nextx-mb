@@ -138,7 +138,7 @@ class ChatOutbox {
         replyToId: item['reply_to_id']?.toString(),
         threadRootId: (item['thread_root_id'] ?? '').toString().isEmpty ? null : '${item['thread_root_id']}',
         mentionIds: mentions,
-        sourceUi: item['source_ui']?.toString() ?? 'community-chat',
+        sourceUi: item['source_ui']?.toString() ?? 'camp',
         alsoToChannel: item['also_to_channel'] == true,
         clientMsgId: cid,
       );

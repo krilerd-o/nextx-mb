@@ -132,22 +132,25 @@ void main() {
     test('roles merge in order, capped at 4', () {
       final tabs = resolveShellTabs(roles: ['sales', 'hr'], allowed: all);
       expect(tabs, ['dashboard', 'leads', 'quotation', 'calendar']);
-      expect(resolveShellTabs(roles: ['field'], allowed: all), ['jobs', 'calendar', 'hr', 'chat']);
+      expect(resolveShellTabs(roles: ['field'], allowed: all), ['jobs', 'calendar', 'hr', 'camp']);
     });
 
     test('tabs without menu permission are dropped and topped up', () {
       // Only chat allowed besides always-on tabs.
-      bool onlyChat(List<String> keys) => keys.contains('community-chat');
+      bool onlyChat(List<String> keys) => keys.contains('camp');
       final tabs = resolveShellTabs(roles: ['sales'], allowed: onlyChat);
       expect(tabs.contains('leads'), isFalse);
       expect(tabs.first, 'dashboard');
       expect(tabs.length, greaterThanOrEqualTo(2));
-      expect(tabs, contains('chat'));
+      expect(tabs, contains('camp'));
     });
 
     test('custom arrangement wins, unknown ids ignored', () {
       final tabs = resolveShellTabs(roles: ['sales'], custom: ['chat', 'nope', 'dashboard'], allowed: all);
-      expect(tabs, ['chat', 'dashboard']);
+      expect(tabs, ['camp', 'dashboard'], reason: 'a saved Team Chat tab is Camp now');
+      expect(resolveShellTabs(roles: const [], custom: ['camp', 'dashboard', 'chat'], allowed: all), ['camp', 'dashboard']);
+      expect(resolveShellTabs(roles: ['field'], allowed: (k) => k.contains('community-chat')), isNot(contains('camp')));
+      expect(shellTabById('chat'), isNull);
     });
 
     test('config round-trips', () {

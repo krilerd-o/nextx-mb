@@ -373,14 +373,12 @@ class _TaskRecordLoaderState extends State<_TaskRecordLoader> {
 }
 
 class ChatByIdLoader extends StatefulWidget {
-  const ChatByIdLoader({super.key, required this.roomId, this.camp = false, this.focusMessageId, this.threadRootId});
+  const ChatByIdLoader({super.key, required this.roomId, this.focusMessageId, this.threadRootId});
   final String roomId;
 
   /// Opens this thread instead of the room (`?thread=`).
   final String? threadRootId;
 
-  /// Open in Camp (channel tools, `source_ui: camp`).
-  final bool camp;
   final String? focusMessageId;
 
   @override
@@ -424,11 +422,10 @@ class _ChatByIdLoaderState extends State<ChatByIdLoader> {
             room: room,
             threadRoot: {'id': thread},
             focusMessageId: widget.focusMessageId,
-            sourceUi: widget.camp ? 'camp' : 'community-chat',
+            sourceUi: 'camp',
           );
         }
-        if (widget.camp) return CampChannelScreen(room: room, focusMessageId: widget.focusMessageId);
-        return ChatRoomScreen(room: room, focusMessageId: widget.focusMessageId);
+        return CampChannelScreen(room: room, focusMessageId: widget.focusMessageId);
       },
     );
   }

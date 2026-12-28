@@ -1194,7 +1194,7 @@ class _EntityDetailScreenState extends State<EntityDetailScreen> {
         menu: loggedIn && !_loading
             ? [
                 NxHeaderMenuItem(label: 'แชร์ลิงก์', icon: NxI.shareNetwork, onTap: _shareLink),
-                if (MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.chat) || MenuAccess.allow(context.read<AppConfig>().session, MenuAccess.camp))
+                if (MenuAccess.campIn(context))
                   NxHeaderMenuItem(
                     label: 'แชร์เข้าแชท',
                     icon: NxI.chatCircle,

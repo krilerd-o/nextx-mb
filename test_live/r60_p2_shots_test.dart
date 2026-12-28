@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nextx_mobile/core/server_profile.dart';
 import 'package:nextx_mobile/screens/chat/chat_activity_screen.dart';
-import 'package:nextx_mobile/screens/chat/chat_home_screen.dart';
 import 'package:nextx_mobile/screens/chat/chat_room_screen.dart';
 import 'package:nextx_mobile/screens/chat/chat_search_screen.dart';
 import 'package:nextx_mobile/screens/chat/room/chat_room_info_screen.dart';
@@ -115,22 +114,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await settleFrames(tester, 4);
   }
-
-  testWidgets('p2 chat list light/dark', (tester) async {
-    await run(tester, _home, const ChatHomeScreen(), 'p2_1_list');
-    await run(tester, _home, const ChatHomeScreen(), 'p2_2_list_dark', dark: true);
-  });
-
-  testWidgets('p2 chat list filtered + sheet', (tester) async {
-    await run(tester, _home, const ChatHomeScreen(), 'p2_3_filter_unread', then: () async {
-      await tester.tap(find.byKey(const ValueKey('chat-filter-unread')));
-      await settleFrames(tester, 6);
-    });
-    await run(tester, _home, const ChatHomeScreen(), 'p2_4_filter_sheet', then: () async {
-      await tester.tap(find.byKey(const ValueKey('chat-filter-sheet')));
-      await settleFrames(tester, 12);
-    });
-  });
 
   testWidgets('p2 search', (tester) async {
     final replies = {

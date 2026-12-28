@@ -46,7 +46,7 @@ import 'home/chat_list_widgets.dart' show ChatRoomAvatar;
 /// A chat room (or one thread when [threadRoot] is set): Slack/LINE-like bubbles for every message type,
 /// long press actions, swipe to reply, rich composer, calls from the header.
 class ChatRoomScreen extends StatefulWidget {
-  const ChatRoomScreen({super.key, required this.room, this.embedded = false, this.threadRoot, this.focusMessageId, this.sourceUi = 'community-chat', this.topStrip});
+  const ChatRoomScreen({super.key, required this.room, this.embedded = false, this.threadRoot, this.focusMessageId, this.sourceUi = 'camp', this.topStrip});
   final Map<String, dynamic> room;
   final bool embedded;
   final Map<String, dynamic>? threadRoot;
@@ -55,7 +55,7 @@ class ChatRoomScreen extends StatefulWidget {
   final Widget Function(BuildContext context, Map<String, dynamic> room)? topStrip;
   final String? focusMessageId;
 
-  /// `community-chat` (แชททีม) or `camp`: where the web opens notification links.
+  /// Where notification links of what is sent here open (`camp`; the app has no Team Chat).
   final String sourceUi;
 
   @override
@@ -127,7 +127,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   ApiClient get _api => context.read<AppConfig>().apiClient;
   bool get _isThread => widget.threadRoot != null;
 
-  /// Camp shows Slack-style flat rows; Team Chat keeps bubbles.
+  /// Slack-style flat rows.
   bool get _flat => widget.sourceUi == 'camp';
 
   /// Thread replies: also post the reply to the channel (Slack's checkbox).

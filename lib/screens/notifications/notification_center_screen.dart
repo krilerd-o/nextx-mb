@@ -6,6 +6,7 @@ import '../../widgets/nx_scroll_scaffold.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/push_navigation.dart';
 import '../../core/app_config.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/navigation/notification_deep_link.dart';
@@ -66,11 +67,14 @@ String relativeTime(dynamic raw, {DateTime? now}) {
 }
 
 class NotificationCenterScreen extends StatefulWidget {
-  const NotificationCenterScreen({super.key, this.focusId});
+  const NotificationCenterScreen({super.key, this.focusId, this.tapText});
 
   /// Notification to open on arrival (a tapped push about an announcement /
   /// system notice): marked read and shown in full.
   final String? focusId;
+
+  /// A tapped push that arrived without its link: open the row with this text.
+  final PushTapText? tapText;
 
   @override
   State<NotificationCenterScreen> createState() => _NotificationCenterScreenState();
@@ -92,6 +96,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   @override
   void initState() {
     super.initState();
+    _tapText = widget.tapText;
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
     });
@@ -184,7 +189,23 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
 
   bool _focusDone = false;
 
+  /// Kept here: the route builder hands it over once, later rebuilds have none.
+  late final PushTapText? _tapText;
+
+  /// Rows with the tapped text: opened only when they all lead to the same place.
+  void _openTapTextOnce() {
+    final text = _tapText;
+    if (_focusDone || text == null) return;
+    _focusDone = true;
+    final rows = _items.where(text.matches).toList();
+    if (rows.isEmpty || {for (final r in rows) notificationItemRoute(r)}.length != 1) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _open(rows.first);
+    });
+  }
+
   void _openFocusOnce() {
+    _openTapTextOnce();
     final id = widget.focusId;
     if (_focusDone || id == null || id.isEmpty) return;
     _focusDone = true;

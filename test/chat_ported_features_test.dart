@@ -204,12 +204,12 @@ void main() {
 
   group('deep links', () {
     test('chat and Camp links keep the message and the thread', () {
-      expect(notificationDeepLink('/community-chat?room=6&mid=1'), '/chat/6?mid=1');
-      expect(notificationDeepLink('/community-chat?room=6&mid=1&thread=4'), '/chat/6?mid=1&thread=4');
+      expect(notificationDeepLink('/community-chat?room=6&mid=1'), '/camp/6?mid=1');
+      expect(notificationDeepLink('/community-chat?room=6&mid=1&thread=4'), '/camp/6?mid=1&thread=4');
       expect(notificationDeepLink('/camp?room=5&mid=9&thread=7'), '/camp/5?mid=9&thread=7');
-      expect(notificationDeepLink('/community-chat?room=6'), '/chat/6');
-      expect(AppRoutes.chatRoom('6'), '/chat/6');
-      expect(AppRoutes.chatRoom('6', mid: '1', thread: ''), '/chat/6?mid=1');
+      expect(notificationDeepLink('/community-chat?room=6'), '/camp/6');
+      expect(AppRoutes.campRoom('6'), '/camp/6');
+      expect(AppRoutes.campRoom('6', mid: '1', thread: ''), '/camp/6?mid=1');
     });
 
     testWidgets('opening at an old message loads the window around it; "latest" goes back to the newest', (tester) async {

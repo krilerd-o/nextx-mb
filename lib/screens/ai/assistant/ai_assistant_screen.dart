@@ -1464,7 +1464,7 @@ bool handleInAppWebLink(BuildContext context, String href) {
   return true;
 }
 
-const _inAppPrefixes = ['modules', 'calendar', 'workspace', 'crm', 'fsm', 'jobs', 'chat'];
+const _inAppPrefixes = ['modules', 'calendar', 'workspace', 'crm', 'fsm', 'jobs', 'chat', 'camp', 'community-chat'];
 
 /// App route for a link in an AI answer, or null when it should open outside.
 String? aiInAppRoute(String href, {String? serverOrigin}) {

@@ -758,7 +758,7 @@ class _DealHandoffSheetState extends State<_DealHandoffSheet> {
               value: _camp,
               onChanged: (v) => setState(() => _camp = v ?? false),
               title: Text(tr('สร้างห้อง Camp ตามรหัสบอร์ด')),
-              subtitle: Text(tr(_code.text.trim().isEmpty ? 'ห้องแชททีมของงานนี้' : 'ห้อง #${_code.text.trim().toLowerCase()}')),
+              subtitle: Text(tr(_code.text.trim().isEmpty ? 'ห้องแคมป์ของงานนี้' : 'ห้อง #${_code.text.trim().toLowerCase()}')),
             ),
             if (_camp) CampMembersPicker(value: _campMembers, allowBoard: false, onChanged: (v) => setState(() => _campMembers = v)),
           ] else

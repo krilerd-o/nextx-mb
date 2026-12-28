@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../push_navigation.dart';
+import 'app_routes.dart';
 import 'notification_deep_link.dart';
 
 /// What tapping one push notification does (from its `data`, all strings):
@@ -85,6 +88,12 @@ Map<String, dynamic> normalizePushData(Map<String, dynamic> data) {
   return out;
 }
 
+/// The push says what it is about: a link, a record or its bell row.
+bool pushHasLink(Map<String, dynamic> raw) {
+  final d = normalizePushData(raw);
+  return ['url', 'link_path', 'id', 'link_id', 'notification_id'].any((k) => '${d[k] ?? ''}'.trim().isNotEmpty);
+}
+
 PushTap pushTapFromData(Map<String, dynamic> raw, {bool? ios}) {
   final data = normalizePushData(raw);
   String? s(String k) {
@@ -148,14 +157,55 @@ class PushTapLog extends ChangeNotifier {
       location: location,
     );
     notifyListeners();
+    unawaited(_save());
+  }
+
+  static const _prefsKey = 'push_last_tap_v1';
+
+  /// Kept over a restart: a tap on a closed app is checked after opening it
+  /// again. Only which keys came and where it went — no message text.
+  Future<void> _save() async {
+    final r = last;
+    if (r == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefsKey, jsonEncode({
+        'at': r.at.toIso8601String(),
+        'source': r.source,
+        'keys': [for (final e in r.data.entries) if (e.value.isNotEmpty) e.key],
+        'location': r.location,
+      }));
+    } catch (_) {}
+  }
+
+  Future<void> restore() async {
+    if (last != null) return;
+    try {
+      final m = jsonDecode((await SharedPreferences.getInstance()).getString(_prefsKey) ?? 'null');
+      final at = m is Map ? DateTime.tryParse('${m['at']}') : null;
+      if (last != null || m is! Map || at == null) return;
+      last = PushTapRecord(
+        at: at,
+        source: '${m['source'] ?? ''}',
+        data: {for (final k in (m['keys'] as List? ?? const [])) '$k': ''},
+        location: m['location']?.toString(),
+      );
+      notifyListeners();
+    } catch (_) {}
   }
 }
 
 /// Acts on a tapped push: the store for an app update, otherwise its screen
 /// (after switching Space when the notification is from another business).
 /// [source] = how it arrived (fcm / local / hms / link), for [PushTapLog].
-Future<void> handlePushTap(Map<String, dynamic> data, {String source = 'push'}) async {
-  final tap = pushTapFromData(data);
+/// [title] / [body] = what the notification showed: used when its link did not
+/// arrive, to find the same notification in the bell.
+Future<void> handlePushTap(Map<String, dynamic> data, {String source = 'push', String? title, String? body}) async {
+  var tap = pushTapFromData(data);
+  if (tap.location == AppRoutes.notifications && !pushHasLink(data) && (title ?? '').trim().isNotEmpty) {
+    PushTapText.pending = PushTapText(title!, body ?? '');
+    tap = PushTap(location: AppRoutes.notificationsFromTap, businessId: tap.businessId);
+  }
   PushTapLog.instance.record(source, data, tap.location);
   final store = tap.storeUrl;
   if (store != null) {
@@ -169,9 +219,11 @@ Future<void> handlePushTap(Map<String, dynamic> data, {String source = 'push'}) 
 }
 
 /// Payload of a local (foreground) notification: the push data as JSON.
-String encodePushPayload(Map<String, dynamic> data) => jsonEncode({
+/// [title] / [body] are kept only when the push has no link (see [handlePushTap]).
+String encodePushPayload(Map<String, dynamic> data, {String? title, String? body}) => jsonEncode({
       for (final k in pushDataKeys)
         if (data[k] != null && '${data[k]}'.isNotEmpty) k: '${data[k]}',
+      if (title != null && !pushHasLink(data)) ...{'title': title, 'body': body ?? ''},
     });
 
 /// Tap on a local notification: a JSON push payload, or (birthday reminders,
@@ -183,7 +235,7 @@ Future<void> handleNotificationPayload(String? payload) async {
     try {
       final m = jsonDecode(p);
       if (m is Map) {
-        await handlePushTap(m.map((k, v) => MapEntry('$k', v)), source: 'local');
+        await handlePushTap(m.map((k, v) => MapEntry('$k', v)), source: 'local', title: m['title']?.toString(), body: m['body']?.toString());
         return;
       }
     } catch (_) {}

@@ -17,7 +17,7 @@ SessionState _s(List<String> keys, {bool admin = false}) =>
 
 void main() {
   test('groups follow the web nav rail order; empty groups are hidden', () {
-    final g = visibleMenuGroups(_s(['lead', 'deal', 'case', 'mailbox', 'community-chat', 'workspace', 'calendar', 'product']));
+    final g = visibleMenuGroups(_s(['lead', 'deal', 'case', 'mailbox', 'camp', 'workspace', 'calendar', 'product']));
     expect(g.map((x) => x.def.id), ['work', 'customers', 'sales', 'service', 'comms', 'apps']);
     final cust = g.firstWhere((x) => x.def.id == 'customers');
     expect(cust.items.map((i) => i.id), ['lead']); // account / contact not allowed
@@ -103,7 +103,7 @@ void main() {
   });
 
   testWidgets('group cards in the grid all have the same height', (tester) async {
-    await pumpHub(tester, ['workspace', 'calendar', 'quotation', 'lead', 'account', 'contact', 'deal', 'case', 'job', 'mailbox', 'community-chat', 'product']);
+    await pumpHub(tester, ['workspace', 'calendar', 'quotation', 'lead', 'account', 'contact', 'deal', 'case', 'job', 'mailbox', 'camp', 'product']);
     final heights = {
       for (final id in ['work', 'customers', 'sales', 'service', 'comms', 'apps'])
         tester.getSize(find.byKey(ValueKey('menu-group-$id'))).height.round(),

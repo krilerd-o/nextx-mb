@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/menu_access.dart';
 import '../../core/i18n.dart';
 import '../../core/thai_time.dart';
 import '../../core/workspace_chat.dart' show wsShareItemsFromRows;
@@ -446,7 +447,7 @@ class _WsBulkDockState extends State<WsBulkDock> {
       ('labels', NxI.tag, tr('ป้าย'), _labels),
       if (hasTop && widget.epics.isNotEmpty) ('epic', NxI.lightning, 'Epic', _epic),
       if (hasSub && widget.parentOptions.isNotEmpty) ('parent', NxI.gitBranch, tr('งานแม่'), _parent),
-      ('camp', NxI.chatShare, tr('ส่งไป Camp'), _sendToCamp),
+      if (MenuAccess.campIn(context)) ('camp', NxI.chatShare, tr('ส่งไป Camp'), _sendToCamp),
       ('duplicate', NxI.copySimple, tr('ทำซ้ำ'), _duplicate),
       ('delete', NxI.trash, tr('ลบ'), _delete),
       ('more', NxI.dotsThree, tr('เพิ่มเติม'), _more),
