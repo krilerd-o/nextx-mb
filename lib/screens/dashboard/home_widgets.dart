@@ -93,7 +93,7 @@ const kHomeQuickMenuKeys = <String>[
   MenuAccess.quotation,
   MenuAccess.leaveManagement,
   MenuAccess.pendingApprovals,
-  MenuAccess.chat,
+  MenuAccess.camp,
   MenuAccess.calendar,
   MenuAccess.incoming,
   MenuAccess.pending,

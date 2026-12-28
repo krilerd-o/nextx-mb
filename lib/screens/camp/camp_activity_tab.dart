@@ -18,7 +18,7 @@ import '../../widgets/nx_refresh.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import '../../widgets/nx_skeleton.dart';
 import '../chat/chat_activity_screen.dart' show chatFeedName;
-import '../chat/chat_home_screen.dart' show isChatListEvent;
+import '../../core/chat_list_events.dart';
 import '../chat/home/chat_list_widgets.dart';
 import '../chat/room/chat_message_bubble.dart' show chatSenderName;
 import '../chat/room/chat_task_sheet.dart';

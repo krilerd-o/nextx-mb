@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/menu_access.dart';
 import '../../core/entity_display.dart';
 import '../../core/i18n.dart';
 import '../../widgets/app_bottom_sheet.dart';
@@ -92,7 +93,7 @@ class EntityRowActionGrid extends StatelessWidget {
         color: const Color(0xFF0EA5E9),
         onTap: () => Navigator.pop(context, EntityRowAction.comment),
       ),
-      _ActionTile(
+      if (MenuAccess.campIn(context)) _ActionTile(
         key: const ValueKey('row-act-share-chat'),
         icon: NxI.chatShare,
         label: 'แชร์เข้าแชท',

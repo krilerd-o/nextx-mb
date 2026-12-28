@@ -18,7 +18,7 @@ import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/app_theme.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/screens/calls/call_overlay.dart';
-import 'package:nextx_mobile/screens/chat/chat_home_screen.dart';
+import 'package:nextx_mobile/screens/camp/camp_home_screen.dart';
 import 'package:nextx_mobile/screens/chat/chat_room_screen.dart';
 import 'package:nextx_mobile/services/calls/call_service.dart';
 
@@ -108,7 +108,7 @@ void main() {
       'GET /api/chat/unfurl': {},
     });
     for (final dark in [false, true]) {
-      await tester.pumpWidget(_app(const ChatHomeScreen(), c, dark: dark));
+      await tester.pumpWidget(_app(const CampHomeScreen(), c, dark: dark));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 80));
       }

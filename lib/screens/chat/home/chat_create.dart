@@ -7,7 +7,7 @@ import '../../../core/i18n.dart';
 import '../../../services/api_client.dart';
 import 'chat_user_picker.dart';
 
-/// Shared "new chat" flows for แชททีม and Camp.
+/// Shared "new chat" flows for Camp.
 class ChatCreate {
   ChatCreate._();
 

@@ -16,7 +16,6 @@ import 'package:nextx_mobile/core/effects.dart';
 import 'package:nextx_mobile/core/home_layout.dart';
 import 'package:nextx_mobile/core/session_state.dart';
 import 'package:nextx_mobile/screens/calendar/calendar_home_screen.dart';
-import 'package:nextx_mobile/screens/chat/chat_home_screen.dart';
 import 'package:nextx_mobile/screens/crm/entity_detail_screen.dart';
 import 'package:nextx_mobile/screens/crm/entity_list_screen.dart';
 import 'package:nextx_mobile/screens/dashboard/home_chart_data.dart';
@@ -207,14 +206,6 @@ void main() {
     await _pump(tester, const NotificationPrefsScreen(), {});
     expect(find.byKey(const ValueKey('notif-prefs-skeleton')), findsOneWidget);
     expect(find.byType(NxSkeletonSettingsGroup), findsWidgets);
-    await _end(tester);
-  });
-
-  testWidgets('chat home: the real search box and filter chips stay above the row skeleton', (tester) async {
-    await _pump(tester, const ChatHomeScreen(), {'GET /api/chat/rooms': []}, menus: ['chat']);
-    expect(find.byKey(const ValueKey('chat-home-skeleton')), findsOneWidget);
-    expect(find.byKey(const ValueKey('chat-search-input')), findsOneWidget);
-    expect(find.byKey(const ValueKey('chat-filter-unread')), findsOneWidget);
     await _end(tester);
   });
 

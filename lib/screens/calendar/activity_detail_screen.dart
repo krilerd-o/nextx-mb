@@ -3,6 +3,7 @@ import '../../widgets/nx_scroll_tabs.dart';
 import '../../widgets/nx_scroll_scaffold.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/menu_access.dart';
 import '../../core/app_config.dart';
 import '../chat/room/chat_message_actions.dart' show showChatShareRecordSheet;
 import '../docs/document_preview.dart';
@@ -502,7 +503,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             icon: NxI.shareNetwork,
             onTap: _export,
           ),
-          NxHeaderMenuItem(
+          if (MenuAccess.campIn(context)) NxHeaderMenuItem(
             label: 'แชร์เข้าแชท',
             icon: NxI.chatCircle,
             onTap: () async {

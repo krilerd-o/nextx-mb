@@ -44,6 +44,8 @@ import 'session_state.dart';
 import 'ui_font.dart';
 import 'shell_tabs.dart';
 import 'push_navigation.dart';
+import 'hub_selection.dart';
+import 'navigation/app_routes.dart';
 import 'spaces.dart';
 import 'account_servers.dart';
 import '../widgets/nx_avatar.dart' show nxPhotoBase;
@@ -863,7 +865,8 @@ class AppConfig extends ChangeNotifier {
       return;
     }
     _shell = ShellTabsConfig.decode(prefs.getString(_shellKey));
-    _lastTab = prefs.getString(_lastTabKey);
+    final last = prefs.getString(_lastTabKey);
+    _lastTab = last == null ? null : currentTabId(last);
     // Users who finished the old "getting started" keep a working default bar.
     if (_shell == null && _gettingStartedDone) {
       _shell = const ShellTabsConfig(roles: ['general']);
@@ -931,7 +934,7 @@ class AppConfig extends ChangeNotifier {
     UnreadNotifications.instance.refresh(apiClient);
     PendingApprovals.instance.refresh(apiClient, userId: _session.userId);
     if (_session.canAccess('social-platform')) OmniUnread.instance.refresh(apiClient);
-    if (_session.canAccess('community-chat') || _session.canAccess('camp')) {
+    if (_session.canAccess(MenuAccess.camp)) {
       ChatUnread.instance.refresh(apiClient);
       // files that were still going up when the app was closed carry on now (not only when the room opens)
       unawaited(ChatUploadManager.instance.attach(apiClient, businessScope));
@@ -2022,28 +2025,74 @@ class AppConfig extends ChangeNotifier {
 
   bool _pushSwitching = false;
 
-  /// A tapped push belongs to another Space's business: switch there first
-  /// (once). True while the app should keep the push waiting; the router
-  /// opens it after the other Space has loaded.
+  /// What the router does around a business switch for a tapped push.
+  PushSwitchUi? pushSwitchUi;
+
+  /// A tapped push belongs to another business: go there first — its own
+  /// Space, or the same account's other business. True while the app should
+  /// keep the push waiting; the router opens it after the switch.
   bool holdPushForSpace() {
     final nav = PushNavigation.instance;
     final bid = nav.pendingBusinessId;
     if (bid == null || nav.pending == null) return false;
     if (_pushSwitching) return true;
     final sp = spaceForPushBusiness(bid);
-    if (sp == null) {
-      // This business, or one the user has no Space for: open it here.
+    if (sp == null && (bid == _session.businessId || !_needsBusiness(nav.pending!))) {
+      // This business, or a page of the user (the bell, an announcement): open it here.
       nav.clearBusiness(notify: false);
       return false;
     }
     _pushSwitching = true;
-    unawaited(switchSpace(sp.id).catchError((Object e) {
-      debugPrint('[push] switch space: $e');
-    }).whenComplete(() {
+    final run = sp != null
+        ? switchSpace(sp.id).catchError((Object e) => debugPrint('[push] switch space: $e'))
+        : _enterPushBusiness(bid);
+    unawaited(run.whenComplete(() {
       _pushSwitching = false;
       nav.clearBusiness();
     }));
     return true;
+  }
+
+  static bool _needsBusiness(String location) {
+    final first = Uri.tryParse(location)?.pathSegments.firstOrNull ?? '';
+    return first.isNotEmpty && first != 'notifications' && first != 'announcements' && first != 'main';
+  }
+
+  /// Another business of this account. Without access to it (or when the
+  /// switch fails) the record cannot open: the bell opens instead, with the reason.
+  Future<void> _enterPushBusiness(String bid) async {
+    final nav = PushNavigation.instance;
+    void giveUp(String why) {
+      nav.remember(AppRoutes.notifications);
+      pushSwitchUi?.message(why);
+    }
+
+    try {
+      final biz = visibleBusinesses(await apiClient.getBusinesses()).where((b) => (b['business_id'] ?? b['id'])?.toString() == bid).firstOrNull;
+      if (biz == null) return giveUp(tr('แจ้งเตือนนี้เป็นของธุรกิจที่คุณไม่มีสิทธิ์เข้า'));
+      final name = (biz['business_name'] ?? biz['name'] ?? '').toString();
+      if (!(await pushSwitchUi?.confirm(name) ?? true)) {
+        nav.take();
+        return;
+      }
+      Map<String, dynamic>? pkg;
+      try {
+        pkg = autoPackage(
+          visiblePackages(await apiClient.getPackagesFor(bid)),
+          lastCode: await lastPackageFor(bid),
+          userDefaultId: biz['user_default_package_id']?.toString(),
+          businessDefaultId: biz['default_package_id']?.toString(),
+        );
+      } catch (_) {
+        // The package page asks; the push opens after it.
+      }
+      pushSwitchUi?.closePages();
+      await selectBusiness(businessId: bid, businessName: name, packageCode: pkg?['code']?.toString(), packageId: pkg?['id']?.toString());
+      pushSwitchUi?.message(tr('สลับไปธุรกิจ $name'));
+    } catch (e) {
+      debugPrint('[push] switch business: $e');
+      giveUp(tr('สลับไปธุรกิจของแจ้งเตือนนี้ไม่สำเร็จ ลองอีกครั้ง'));
+    }
   }
 
   /// Switches to another signed-in Space. Each Space keeps its own server,

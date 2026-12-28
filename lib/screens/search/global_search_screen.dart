@@ -77,8 +77,7 @@ const _commands = [
   _Command('รายการลาของฉัน', NxI.calendarCheck, AppRoutes.leaveList, ['ลา', 'leave'], menu: MenuAccess.leave),
   _Command('ปฏิทินกิจกรรม', NxI.calendarBlank, AppRoutes.calendar, ['ปฏิทิน', 'นัด', 'กิจกรรม', 'calendar'], menu: MenuAccess.calendar),
   _Command('รออนุมัติ', NxI.checkCircle, AppRoutes.approvals, ['อนุมัติ', 'approve'], menu: MenuAccess.pendingApprovals),
-  _Command('แคมป์', NxI.hash, AppRoutes.campHome, ['แคมป์', 'camp', 'ช่อง', 'slack', 'เธรด'], menu: MenuAccess.camp),
-  _Command('แชท', NxI.chatCircle, AppRoutes.chatHome, ['แชท', 'ข้อความ', 'chat'], menu: MenuAccess.chat),
+  _Command('แคมป์', NxI.hash, AppRoutes.campHome, ['แคมป์', 'camp', 'ช่อง', 'slack', 'เธรด', 'แชท', 'ข้อความ', 'chat'], menu: MenuAccess.camp),
   _Command('อีเมล', NxI.envelope, AppRoutes.mail, ['เมล', 'อีเมล', 'mail'], menu: MenuAccess.mailbox),
   _Command('ไฟล์', NxI.folder, AppRoutes.files, ['ไฟล์', 'เอกสาร', 'file'], menu: MenuAccess.files),
   _Command('Workspace', NxI.kanban, AppRoutes.workspaceHome, ['งาน', 'บอร์ด', 'workspace', 'task'], menu: MenuAccess.workspace),
@@ -220,7 +219,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
         ];
       });
     }
-    if (MenuAccess.allow(session, MenuAccess.chat)) {
+    if (MenuAccess.allow(session, MenuAccess.camp)) {
       _pending++;
       add('chat', () async {
         final rows = await api.searchChat(q, limit: perSource, cancel: cancel);
@@ -231,7 +230,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
               title: stripHtmlPreview(m['body']?.toString() ?? m['content']?.toString() ?? '', maxLen: 90),
               subtitle: [m['sender_name']?.toString() ?? '', thaiDate(m['created_at'], year: uiYear)].where((e) => e.isNotEmpty).join(' · '),
               icon: NxI.chatCircle,
-              open: m['room_id'] == null ? null : (c) => c.push(AppRoutes.chatRoom('${m['room_id']}', mid: m['id']?.toString())),
+              open: m['room_id'] == null ? null : (c) => c.push(AppRoutes.campRoom('${m['room_id']}', mid: m['id']?.toString())),
             ),
         ];
       });

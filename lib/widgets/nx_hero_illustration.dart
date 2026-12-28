@@ -19,7 +19,7 @@ class NxHeroChip {
 const kDefaultHeroChips = [
   NxHeroChip(NxI.clock, 'ลงเวลาแล้ว 08:58', 'เข้างานตรงเวลา', Alignment(-0.92, -0.35), color: Color(0xFF10B981)),
   NxHeroChip(NxI.handshake, 'ดีลใหม่ ฿120k', 'บริษัท เอ จำกัด', Alignment(0.95, -0.05), color: Color(0xFFF59E0B)),
-  NxHeroChip(NxI.chatCircle, 'แชททีม · 3 ข้อความ', 'ประชุมบ่ายนี้ 14:00', Alignment(-0.55, 0.72), color: Color(0xFF0EA5E9)),
+  NxHeroChip(NxI.chatCircle, 'แคมป์ · 3 ข้อความ', 'ประชุมบ่ายนี้ 14:00', Alignment(-0.55, 0.72), color: Color(0xFF0EA5E9)),
 ];
 
 /// Code-drawn hero art for the welcome / login screens: soft gradient,

@@ -9,7 +9,6 @@ import 'package:nextx_mobile/core/app_config.dart';
 import 'package:nextx_mobile/core/app_theme.dart';
 import 'package:nextx_mobile/core/chat_format.dart';
 import 'package:nextx_mobile/core/session_state.dart';
-import 'package:nextx_mobile/screens/chat/chat_home_screen.dart';
 import 'package:nextx_mobile/screens/chat/chat_room_screen.dart';
 import 'package:nextx_mobile/screens/chat/room/chat_call_hooks.dart';
 
@@ -171,22 +170,6 @@ void main() {
       expect(chatAttachmentKind('audio/webm'), 'audio');
       expect(chatAttachmentKind(null, 'clip.MOV'), 'video');
     });
-  });
-
-  testWidgets('chat list: peer name, preview, time, unread, muted, starred on top, one search', (tester) async {
-    await _pump(tester, const ChatHomeScreen(), _roomApi());
-    expect(find.text('[QA] Second'), findsOneWidget);
-    expect(find.text('แชทกับ [QA] Google Tester'), findsNothing);
-    expect(find.text('[QA] สวัสดีครับ'), findsOneWidget);
-    expect(find.byKey(const ValueKey('chat-unread-1')), findsOneWidget);
-    expect(find.text('คุณ: 📷 รูปภาพ'), findsOneWidget);
-    // starred room is first
-    final y3 = tester.getTopLeft(find.byKey(const ValueKey('chat-room-3'))).dy;
-    final y1 = tester.getTopLeft(find.byKey(const ValueKey('chat-room-1'))).dy;
-    expect(y3, lessThan(y1));
-    // header has a single "new chat" action (search lives in the toolbar)
-    expect(find.byTooltip('แชทใหม่'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('room: every message type renders; long press → reply sends reply_to_id', (tester) async {

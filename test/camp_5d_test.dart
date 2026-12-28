@@ -240,7 +240,7 @@ void main() {
 
   testWidgets('community chat (not Camp) has no case tools', (tester) async {
     final a = FakeNextxAdapter(_replies());
-    await _pump(tester, ChatRoomScreen(room: _room), a);
+    await _pump(tester, ChatRoomScreen(room: _room, sourceUi: 'community-chat'), a);
     await _openMore(tester);
     expect(find.byKey(const ValueKey('chat-more-customer')), findsNothing);
     await _closeMore(tester);

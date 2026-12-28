@@ -16,7 +16,7 @@ import '../../widgets/nx_shell_bar_override.dart';
 import '../../widgets/nx_sliding_segmented.dart';
 import '../../widgets/nx_split_view.dart';
 import '../../widgets/nx_tab_nav.dart';
-import '../chat/chat_home_screen.dart' show isChatListEvent;
+import '../../core/chat_list_events.dart';
 import '../chat/chat_search_screen.dart';
 import 'camp_activity_tab.dart';
 import 'camp_channel.dart';

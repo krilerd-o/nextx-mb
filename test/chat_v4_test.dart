@@ -160,7 +160,7 @@ void main() {
       ChatUnread.instance.reset();
       await ChatUnread.instance.refresh(config.apiClient);
       expect(ChatUnread.instance.count, 4);
-      expect(menuItemCounter('chat')!.count(), 4);
+      expect(menuItemCounter('camp')!.count(), 4);
       expect(menuItemCounter('camp')!.count(), 4);
       ChatUnread.instance.reset();
     });
@@ -185,7 +185,7 @@ void main() {
       await _settle(tester);
       final body = _json(a, 'POST', '/api/chat/rooms/2/scheduled');
       expect(body['body'], 'ส่งตอนเช้านะ');
-      expect(body['source_ui'], 'community-chat');
+      expect(body['source_ui'], 'camp');
       final at = DateTime.parse(body['send_at'] as String);
       expect(at.difference(DateTime.now()).inMinutes, inInclusiveRange(58, 60));
       expect(a.callKeys, isNot(contains('POST /api/chat/rooms/2/messages')));

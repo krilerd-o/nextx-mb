@@ -195,7 +195,7 @@ void main() {
 
   testWidgets('community chat (no case access): sheet has no customer row', (tester) async {
     final room = {'id': 2, 'name': _name, 'room_type': 'channel', 'member_count': 2};
-    await _pump(tester, ChatRoomScreen(room: room), FakeNextxAdapter(_replies()));
+    await _pump(tester, ChatRoomScreen(room: room, sourceUi: 'community-chat'), FakeNextxAdapter(_replies()));
     await _openMore(tester);
     expect(find.byKey(const ValueKey('chat-more-customer')), findsNothing);
     expect(find.byKey(const ValueKey('chat-more-info')), findsOneWidget);

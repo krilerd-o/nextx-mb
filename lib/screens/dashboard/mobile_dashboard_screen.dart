@@ -874,8 +874,8 @@ class _MobileDashboardScreenState extends State<MobileDashboardScreen>
         MenuAccess.pendingApprovals,
       ]))
         const _QuickAction(NxI.checkCircle, 'รออนุมัติ', AppRoutes.approvals),
-      if (MenuAccess.allow(session, MenuAccess.chat))
-        const _QuickAction(NxI.chatCircle, 'แชท', AppRoutes.chatHome),
+      if (MenuAccess.allow(session, MenuAccess.camp))
+        const _QuickAction(NxI.hash, 'แคมป์', AppRoutes.campHome),
       if (MenuAccess.anyCalendar(session))
         const _QuickAction(NxI.calendarBlank, 'ปฏิทิน', AppRoutes.calendar),
       if (MenuAccess.allow(session, MenuAccess.job))

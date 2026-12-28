@@ -21,7 +21,7 @@ void main() {
   test('record routes map to the module menu key', () {
     expect(requiredMenusFor('/crm/lead/42'), [MenuAccess.lead]);
     expect(requiredMenusFor('/fsm/service_contract/7'), [MenuAccess.serviceContract]);
-    expect(requiredMenusFor('/chat/9'), [MenuAccess.chat]);
+    expect(requiredMenusFor('/chat/9'), [MenuAccess.camp]);
     // ISAAC AI การสื่อสาร is its own Package menu (not every chat package has it).
     expect(requiredMenusFor('/comm-ai'), [MenuAccess.commAi]);
     expect(requiredMenusFor('/comm-ai/settings'), [MenuAccess.commAi]);

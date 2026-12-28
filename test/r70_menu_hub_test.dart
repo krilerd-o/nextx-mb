@@ -194,7 +194,7 @@ void main() {
     });
 
     testWidgets('every visible menu of every group has a row (same rules as the grid)', (tester) async {
-      final s = _s(['workspace', 'calendar', 'lead', 'account', 'deal', 'case', 'job', 'mailbox', 'community-chat', 'product', 'mini-store-stock']);
+      final s = _s(['workspace', 'calendar', 'lead', 'account', 'deal', 'case', 'job', 'mailbox', 'camp', 'product', 'mini-store-stock']);
       final groups = visibleMenuGroups(s, isaac: const IsaacAccess(aiChat: true));
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: MenuHubListView(groups: groups)))));
       for (final g in groups) {

@@ -1265,7 +1265,7 @@ const Map<String, String> enStrings = {
   'เข้างานตรงเวลา': 'On time',
   'ดีลใหม่ ฿120k': 'New deal ฿120k',
   'บริษัท เอ จำกัด': 'Company A Ltd.',
-  'แชททีม · 3 ข้อความ': 'Team chat · 3 messages',
+  'แคมป์ · 3 ข้อความ': 'Camp · 3 messages',
   'ประชุมบ่ายนี้ 14:00': 'Meeting this afternoon 14:00',
   'เข้าร่วมธุรกิจจากลิงก์เชิญ': 'Join a business from an invite link',
   'ไม่ใช่ตอนนี้': 'Not now',
@@ -2042,7 +2042,6 @@ const Map<String, String> enStrings = {
   'ตรวจรับงาน': 'Work inspection',
   'สัญญาและรอบบริการ': 'Contracts and service cycles',
   'ผลการโทรและงานที่เกี่ยวข้อง': 'Call results and related work',
-  'แชททีมแบบเรียลไทม์': 'Real-time team chat',
   'หน้า HR': 'HR home',
   'ภาพรวมลงเวลาและการลา': 'Attendance and leave overview',
   'เข้างาน / ออกงาน': 'Clock in / out',
@@ -6805,7 +6804,7 @@ const Map<String, String> enStrings = {
   'ค่าเริ่มต้นคือรหัสดีล · ห้ามซ้ำกับบอร์ดอื่น': 'Defaults to the deal code · must be unique across boards',
   'รหัสนี้ถูกใช้แล้ว': 'This code is already taken',
   'สร้างห้อง Camp ตามรหัสบอร์ด': 'Create a Camp room named after the board code',
-  'ห้องแชททีมของงานนี้': 'Team chat room for this work',
+  'ห้องแคมป์ของงานนี้': 'Camp room for this work',
   'ลืมลงเวลาออก': 'Missed check-out',
   'ขาด': 'Absent',
   'วันหยุด': 'Day off',
@@ -7458,6 +7457,9 @@ const Map<String, String> enStrings = {
   'สร้างเคสจากเมลนี้': 'Create a case from this email',
   'คุณตั้งสถานะเป็น "ไม่อยู่" ไว้ — ระบบจะไม่เปลี่ยนเป็นออนไลน์ให้อัตโนมัติ': 'Your status is set to "Away" — it will not switch to online automatically',
   'กลับมาออนไลน์': 'Be online again',
+  'แจ้งเตือนนี้เป็นของธุรกิจที่คุณไม่มีสิทธิ์เข้า': 'This notification belongs to a business you cannot open',
+  'สลับไปธุรกิจของแจ้งเตือนนี้ไม่สำเร็จ ลองอีกครั้ง': 'Could not switch to this notification\'s business. Try again',
+  'แจ้งเตือนนี้อยู่ในอีกธุรกิจ หน้าที่เปิดอยู่จะถูกปิด ข้อมูลที่ยังไม่บันทึกจะหายไป': 'This notification is in another business. The open page will close and unsaved input is lost',
 };
 
 /// Thai templates with `{}` holes (from interpolated strings) → English.
@@ -8538,4 +8540,5 @@ const Map<String, String> enHistory = {
   'ข้อ {}': 'Line {}',
   '<strong>จาก:</strong> {}': '<strong>From:</strong> {}',
   '<strong>วันที่:</strong> {}': '<strong>Date:</strong> {}',
+  'สลับไปธุรกิจ {}': 'Switch to {}',
 };

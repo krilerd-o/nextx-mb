@@ -906,8 +906,19 @@ class _ChannelSwitch extends StatelessWidget {
 /// The last notification tapped on this phone: when, how it arrived (fcm / hms /
 /// local / link), where it opened and the keys it carried — to check on a real
 /// phone that a tap reaches the right screen (and which keys the transport kept).
-class PushTapInfo extends StatelessWidget {
+class PushTapInfo extends StatefulWidget {
   const PushTapInfo({super.key});
+
+  @override
+  State<PushTapInfo> createState() => _PushTapInfoState();
+}
+
+class _PushTapInfoState extends State<PushTapInfo> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(PushTapLog.instance.restore());
+  }
 
   @override
   Widget build(BuildContext context) {
