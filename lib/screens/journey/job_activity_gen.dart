@@ -632,7 +632,7 @@ class _JobActivityGenScreenState extends State<JobActivityGenScreen> {
   Widget _templateCard(ThemeData theme, Map<String, dynamic> t) {
     final cs = theme.colorScheme;
     final items = jobGenItems(t['items']);
-    final name = '${(L10n.isEn ? (t['name_en'] ?? t['name']) : t['name']) ?? ''}';
+    final name = trPair(t['name'], t['name_en']);
     final desc = '${t['description'] ?? ''}'.trim();
     final cat = '${t['category'] ?? ''}'.trim();
     return _choiceCard(

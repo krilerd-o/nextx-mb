@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/i18n.dart';
 
 class NxPickOption {
   const NxPickOption({
@@ -23,14 +24,16 @@ class NxPickOption {
             map['code'] ??
             '')
         .toString();
-    final label = (map['value_th'] ??
-            map['label_th'] ??
-            map['label'] ??
-            map['name'] ??
-            map['value'] ??
-            map['user_name'] ??
-            value)
-        .toString();
+    final label = firstText([
+      map['value_th'],
+      map['label_th'],
+      map['label'],
+      map['name'],
+      map['label_en'],
+      map['value'],
+      map['user_name'],
+      value,
+    ]);
     final first = map['first_name']?.toString() ?? '';
     final last = map['last_name']?.toString() ?? '';
     final full = '$first $last'.trim();

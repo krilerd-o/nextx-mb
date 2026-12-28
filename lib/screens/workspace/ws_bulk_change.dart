@@ -292,13 +292,13 @@ class _WorkspaceBulkChangeScreenState extends State<WorkspaceBulkChangeScreen> {
         Text(tr('จับคู่สถานะ'), style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
         for (final m in mapping)
           Row(children: [
-            Expanded(child: Text('${(m['source_status'] is Map ? (m['source_status']['label_th'] ?? m['source_status']['name']) : m['source_status_id'])} (${m['count'] ?? 0})')),
+            Expanded(child: Text('${(m['source_status'] is Map ? firstText([m['source_status']['label_th'], m['source_status']['name']]) : m['source_status_id'])} (${m['count'] ?? 0})')),
             const Icon(NxI.arrowRight, size: 16),
             const SizedBox(width: 8),
             DropdownButton<String>(
               value: _statusMap['${m['source_status_id']}'],
               hint: Text(tr('เลือก')),
-              items: [for (final s in _targetStatuses) DropdownMenuItem(value: '${s['id']}', child: Text('${s['label_th'] ?? s['name'] ?? s['id']}'))],
+              items: [for (final s in _targetStatuses) DropdownMenuItem(value: '${s['id']}', child: Text(firstText([s['label_th'], s['name'], s['id']])))],
               onChanged: (v) => setState(() => _statusMap['${m['source_status_id']}'] = v ?? ''),
             ),
           ]),

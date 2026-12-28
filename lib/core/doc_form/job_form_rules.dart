@@ -6,6 +6,7 @@ library;
 
 import '../../widgets/fields/field_validate.dart' show unwrapFieldValue;
 import 'doc_form_rules.dart';
+import '../i18n.dart';
 
 String _s(Object? v) {
   final u = unwrapFieldValue(v);
@@ -104,8 +105,8 @@ List<JobChoice> jobChoices(String name, Map<String, List<Map<String, dynamic>>> 
   for (final o in picklists[name] ?? const <Map<String, dynamic>>[]) {
     final v = _s(o['value'] ?? o['id']);
     if (v.isEmpty || '${o['presence'] ?? 1}' == '0') continue;
-    final th = _s(o['value_th'] ?? o['label_th'] ?? o['label']);
-    final eng = _s(o['value_en'] ?? o['label_en']);
+    final th = firstText([o['value_th'], o['label_th'], o['label']]);
+    final eng = firstText([o['value_en'], o['label_en']]);
     final label = en ? (eng.isNotEmpty ? eng : (th.isNotEmpty ? th : v)) : (th.isNotEmpty ? th : (eng.isNotEmpty ? eng : v));
     out.add(JobChoice(v, label, help: name == 'job_type' ? kJobTypeHelp[v] : null));
   }

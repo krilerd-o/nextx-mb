@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../i18n.dart';
 
 /// Fields per document layout (template1 / template2 / request1) — the
 /// server sends them as `template_fields` in the form context
@@ -99,14 +100,14 @@ bool serviceRequestOn(Map<String, dynamic> ctx) {
 
 String layoutTitle(Map<String, dynamic> ctx, String docType, String layout, {bool en = false}) {
   final info = _serverInfo(ctx, layout);
-  if (info != null) return _s(en ? info['en'] : info['th']).isNotEmpty ? _s(en ? info['en'] : info['th']) : layout;
+  if (info != null) return firstText([trPair(info['th'], info['en'], english: en), layout]);
   final b = _kLayoutInfo[docType]?[layout];
   return b == null ? layout : (en ? b.en : b.th);
 }
 
 String layoutHint(Map<String, dynamic> ctx, String docType, String layout, {bool en = false}) {
   final info = _serverInfo(ctx, layout);
-  if (info != null) return _s(en ? info['hint_en'] : info['hint_th']);
+  if (info != null) return trPair(info['hint_th'], info['hint_en'], english: en);
   final b = _kLayoutInfo[docType]?[layout];
   return b == null ? '' : (en ? b.hintEn : b.hintTh);
 }
@@ -141,10 +142,12 @@ List<String> tickList(Object? v) {
 
 /// Tick options from `document.options[group]` (job-form-context).
 List<({String key, String label})> docTickOptions(Map<String, dynamic> ctx, String group, {bool en = false}) {
+  // System names have only an English label (`label_th: ""`) on some servers.
+  String tick(Map o) => firstText([trPair(o['label_th'], o['label_en'], english: en), o['key']]);
   if (group == 'acknowledgement') {
     final tf = ctx['template_fields'];
     final raw = tf is Map ? tf['acknowledgement_options'] : null;
-    if (raw is List) return [for (final o in raw) if (o is Map) (key: _s(o['key']), label: _s(en ? o['label_en'] ?? o['label_th'] : o['label_th'] ?? o['label_en']))];
+    if (raw is List) return [for (final o in raw) if (o is Map) (key: _s(o['key']), label: tick(o))];
     return const [];
   }
   final d = ctx['document'];
@@ -153,7 +156,7 @@ List<({String key, String label})> docTickOptions(Map<String, dynamic> ctx, Stri
   if (list is! List) return const [];
   return [
     for (final o in list)
-      if (o is Map && _s(o['key']).isNotEmpty) (key: _s(o['key']), label: _s(en ? (o['label_en'] ?? o['label_th']) : (o['label_th'] ?? o['label_en'])))
+      if (o is Map && _s(o['key']).isNotEmpty) (key: _s(o['key']), label: tick(o))
       else if (o is String && o.isNotEmpty) (key: o, label: o),
   ];
 }

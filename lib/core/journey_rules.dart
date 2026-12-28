@@ -394,7 +394,7 @@ String jobPriorityLabel(Object? v, {List<Map<String, dynamic>> options = const [
   if (s.isEmpty || s == 'null') return '';
   for (final o in options) {
     if (_norm(o['value']) == s) {
-      final l = L10n.isEn ? (o['value_en'] ?? o['label_en']) : (o['value_th'] ?? o['label_th']);
+      final l = L10n.isEn ? firstText([o['value_en'], o['label_en']]) : firstText([o['value_th'], o['label_th']]);
       if (_norm(l).isNotEmpty) return _norm(l);
     }
   }
@@ -421,7 +421,7 @@ String jobPickLabel(Object? v, {List<Map<String, dynamic>> options = const []}) 
   if (s.isEmpty || s == 'null') return '';
   for (final o in options) {
     if (_norm(o['value']) == s) {
-      final l = L10n.isEn ? (o['value_en'] ?? o['label_en']) : (o['value_th'] ?? o['label_th']);
+      final l = L10n.isEn ? firstText([o['value_en'], o['label_en']]) : firstText([o['value_th'], o['label_th']]);
       if (_norm(l).isNotEmpty) return _norm(l);
     }
   }
